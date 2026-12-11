@@ -7,10 +7,18 @@ representation; domains own business rules and transitions, flows coordinate,
 and framework adapters map/persist. Keep existing key/wire values compatible and
 follow the documented separate rollout for legacy public contract renames.
 
-Use feature branches and the owner-authorized delivery process. Inspect existing
-workflow triggers before submission, verify available checks, native review and
-a separate genuine approval, and monitor any resulting publication/deployment.
-Do not push main, fabricate status, self-approve, or mutate production data.
+## PR review and delivery
+
+Follow the [PR approval handoff](docs/pr-approval-handoff.md) for feature branches
+and reviewed merges into `main`. When `niobium-nz` authored the PR, request
+`5he11` as reviewer. If the current head lacks a valid formal approval,
+explicitly start a separate `pr_approver` agent or session to make an independent
+GitHub review decision. Requesting a reviewer in GitHub only assigns the account.
+
+Keep implementation and approval in separate sessions. The delivery session
+owns verification, review fixes, the merge after approval, and monitoring the
+resulting deployment. Preserve the restrictions on direct pushes to `main`,
+fabricated status, self-approval, and production data changes.
 
 ## Azure resource naming
 
