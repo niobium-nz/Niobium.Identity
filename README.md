@@ -1,25 +1,26 @@
-# Introduction 
-TODO: Give a short introduction of your project. Let this section explain the objectives or the motivation behind this project. 
+# Niobium.Identity
 
-# Getting Started
-TODO: Guide users through getting your code up and running on their own system. In this section you can talk about:
-1.	Installation process
-2.	Software dependencies
-3.	Latest releases
-4.	API references
+Niobium.Identity is the central authentication and profile service used by Niobium integrations. The approved architecture keeps it headless: an integrating service owns its login experience, business authorization and, where needed, its OAuth authorization server.
 
-# Build and Test
-TODO: Describe and show how to build your code and run the tests. 
+## Authentication redesign
 
-# Contribute
-TODO: Explain how other users and developers can contribute to make your code better. 
+Start with the [authentication documentation](docs/authentication/README.md). It contains the shared architecture, editable Mermaid diagrams, the observed authentication assertion contract, RFC 8693 integration guidance, Profile workload trust and a coordinated rollout checklist.
 
-If you want to learn more about creating good readme files then refer the following [guidelines](https://docs.microsoft.com/en-us/azure/devops/repos/git/create-a-readme?view=azure-devops). You can also seek inspiration from the below readme files:
-- [ASP.NET Core](https://github.com/aspnet/Home)
-- [Visual Studio Code](https://github.com/Microsoft/vscode)
-- [Chakra Core](https://github.com/Microsoft/ChakraCore)
+The shared exchange shipped in Niobium 5.0.0. Identity service adoption and Invoicing's authorization server follow the coordinated rollout. [Rollout guide](docs/authentication/rollout-and-acceptance.md) · [Niobium PR #10](https://github.com/niobium-nz/Niobium/pull/10)
+
+| Guide | Purpose |
+| --- | --- |
+| [Architecture and ownership](docs/authentication/architecture.md) | Headless Identity, multiple integrations, service-owned OAuth and trust boundaries |
+| [Authentication and assertion contract](docs/authentication/authentication-contract.md) | Current API behavior, challenge limitations, token semantics and exchange contract |
+| [Profile workload trust](docs/authentication/profile-workload-trust.md) | Service authorization without forwarding end-user tokens |
+| [Rollout and acceptance](docs/authentication/rollout-and-acceptance.md) | Repository dependencies, configuration ownership and evidence required before cutover |
+
+## Source layout and development
+
+`src/Niobium.Identity.API.Abstractions` defines authentication contracts. `src/Niobium.Identity.API.Core` implements handlers, domains and Profile authorization. `src/Niobium.Identity.API.Server` exposes Azure Functions. `src/Niobium.Identity.API.Core.Tests` contains the MSTest project. See the solution and `global.json` for the supported SDK.
+
+Read [AGENTS.md](AGENTS.md) before making changes. Use feature branches and inspect workflow triggers: documentation changes are not a guarantee of a deployment-free pull request. Do not copy signing keys, bearer tokens or operational credentials into examples.
+
 ## Model conventions
 
-Read [model names and contract ownership](docs/model-contracts.md) before adding
-models or examples. The framework owns storage mapping; models own their data
-formats and domains own business rules.
+Read [model names and contract ownership](docs/model-contracts.md) before adding models or examples. The framework owns storage mapping; models own their data formats and domains own business rules.
