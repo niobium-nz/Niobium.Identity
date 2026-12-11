@@ -6,21 +6,21 @@ This is the canonical shared documentation for the owner-approved Niobium authen
 
 1. [Architecture and ownership](architecture.md): responsibilities, trust boundaries and a second integration.
 2. [Authentication and assertion contract](authentication-contract.md): observed API behavior, target requirements and RFC 8693 exchange.
-3. [Profile workload trust](profile-workload-trust.md): server-to-server authorization independent of user authentication.
+3. [Profile workload trust](profile-workload-trust.md) and [implemented authorization/activation](profile-authorization-implementation.md): separate workload authentication, caller/partition/operation grants and required environment configuration.
 4. [Rollout and acceptance](rollout-and-acceptance.md): package/service dependencies, outstanding work and verification.
 
 The diagrams are Mermaid source embedded in Markdown for review and rendering by compatible repository viewers. The surrounding text explains each diagram without depending on a renderer.
 
 ## Status and evidence
 
-The design decisions come from the owner-supplied **Niobium authentication and MCP OAuth redesign review**, reviewed on 11 December 2026. These guides describe the current service source, the published framework release and the target service design.
+The design decisions come from the owner-supplied **Niobium authentication and MCP OAuth redesign review**, reviewed on 11 December 2026. These guides distinguish the published framework, the service implementation candidate and actual deployment/activation evidence.
 
 | Repository | Inspected reference | What it establishes |
 | --- | --- | --- |
-| Niobium.Identity | `1b9ca0103e583fa0a667f0bdb38251b85820dcf6` | Existing authentication handlers, Profile routes and service composition |
-| Niobium | [Merge `15f1f77`](https://github.com/niobium-nz/Niobium/commit/15f1f77b19f4880993d32459e706adbaa0ca22cc), published as [5.0.0](https://www.nuget.org/packages/Niobium.Platform.Identity/5.0.0) | Released shared RFC 8693 exchange |
-| Niobium.Invoicing | `9b1a661f5fa9decb1bf5833265adac10d73cf8f2` | Existing service composition, MCP token paths and Entra configuration |
+| Niobium.Identity | Main `e8766c4ff52102c45e9aef4dd436616b41db3005`; [Profile implementation PR #4](https://github.com/niobium-nz/Niobium.Identity/pull/4) | Existing service and the new caller/partition/operation authorization implementation |
+| Niobium | [Merge `15f1f77`](https://github.com/niobium-nz/Niobium/commit/15f1f77b19f4880993d32459e706adbaa0ca22cc), published as [5.0.0](https://www.nuget.org/packages/Niobium.Platform.Identity/5.0.0) | Released RFC 8693 exchange, corrected RSA key lifetime and shared redirect protection |
+| Niobium.Invoicing | Main `1771a4ba67b7b9c35f04e0f98a5cc15154ccd0e5` | Pre-OAuth service implementation with the patched cryptography dependency |
 
-Identity Core currently references `Niobium.Platform.Identity` **4.0.61** and `Niobium.Platform.StorageTable` **4.0.60** in its [project file](../../src/Niobium.Identity.API.Core/Niobium.Identity.API.Core.csproj). Invoicing Server references Platform.Identity **4.2.80**. A current framework checkout is not evidence of the code in those resolved packages. The rollout must verify package metadata and the actual restored dependency graph.
+The Profile implementation upgrades Identity's existing direct Niobium references together to **5.0.0**, without substituting source-project references. Profile authorization tests use signed synthetic tokens and an intercepted metadata transport. The current PR checks remain the authority for the latest head's build, tests and TEST deployment.
 
-The [rollout guide](rollout-and-acceptance.md) lists the evidence required before adopting the new exchange in each service.
+A successful pipeline does not supply the real `ProfileWorkloadClients` allowlist or prove that a live integrating service is authorized. Empty/default workload policy denies access. Complete the [activation checks](profile-authorization-implementation.md) before approving production rollout. The central email challenge-delivery implementation and Invoicing's own OAuth deployment are separate workstreams.
