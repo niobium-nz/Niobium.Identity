@@ -24,3 +24,5 @@ Read [AGENTS.md](AGENTS.md) before making changes. Use feature branches and insp
 ## Model conventions
 
 Read [model names and contract ownership](docs/model-contracts.md) before adding models or examples. The framework owns storage mapping; models own their data formats and domains own business rules.
+
+[Identity Profile environment isolation](docs/identity-profile-environments.md) maps the TEST and production hosts, authorization boundaries and backing accounts, and explains the deployment and runtime checks.

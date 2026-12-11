@@ -35,4 +35,8 @@
     <ProjectReference Include="..\Niobium.Identity.API.Abstractions\Niobium.Identity.API.Abstractions.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="../../config/identity-profile-environments.json" LogicalName="Niobium.Identity.ProfileEnvironments.json" />
+  </ItemGroup>
+
 </Project>

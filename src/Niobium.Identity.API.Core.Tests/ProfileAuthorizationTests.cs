@@ -30,6 +30,20 @@ namespace Niobium.Identity.API.Core.Tests
         }
 
         [TestMethod]
+        public async Task Same_resource_and_directory_do_not_authorize_a_different_environments_caller()
+        {
+            using Fixture fixture = new();
+            string token = fixture.WorkloadToken("2.0");
+            using (var sameTier = fixture.CreateAuthorizor())
+                Assert.IsTrue(await sameTier.CheckPermissionAsync(token, fixture.ProfileTenant, fixture.User, ProfileOperation.Read, CancellationToken.None));
+
+            // Simulate the other deployment: same resource, directory, keys and partition, independently owned caller ACL.
+            fixture.Options.ProfileWorkloadClients[0].ClientId = Guid.NewGuid();
+            using var otherTier = fixture.CreateAuthorizor();
+            Assert.IsFalse(await otherTier.CheckPermissionAsync(token, fixture.ProfileTenant, fixture.User, ProfileOperation.Read, CancellationToken.None));
+        }
+
+        [TestMethod]
         [DataRow("unknown-client")]
         [DataRow("delegated")]
         [DataRow("missing-idtyp")]
