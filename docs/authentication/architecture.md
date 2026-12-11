@@ -75,7 +75,7 @@ flowchart TB
     RA -.->|"A token presented to B"| DENY
 ```
 
-Identity integration registration, a service's exchange-client registration and its MCP OAuth-client registration are different concepts. A public client ID is an identifier, not a secret. Map each registered exchange client to its permitted Identity audience, service resource and grant policy. The initial generic framework candidate has a service-wide public-client allowlist and one configured assertion audience/resource; it is not a general confidential-client or per-client multi-resource registry.
+Identity integration registration, a service's exchange-client registration and its MCP OAuth-client registration are different concepts. A public client ID is an identifier, not a secret. Map each registered exchange client to its permitted Identity audience, service resource and grant policy. The generic exchange in framework 5.0.0 uses a service-wide public-client allowlist and one configured assertion audience and resource. Integrating services own confidential-client authentication and per-client resource policy.
 
 Prove isolation with two synthetic integrations. An assertion for A must fail at B; A's access token must fail at B's API even when the same Identity subject uses both. Do not use production identifiers or customers for these tests.
 

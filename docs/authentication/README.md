@@ -13,14 +13,14 @@ The diagrams are Mermaid source embedded in Markdown for review and rendering by
 
 ## Status and evidence
 
-The design decisions come from the owner-supplied **Niobium authentication and MCP OAuth redesign review**, reviewed on 11 December 2026. They are requirements, not proof of deployed behavior. This set distinguishes **observed source**, **framework candidate** and **required target**. It does not assume that the separate handoff artifact mentioned in that report is present in this repository.
+The design decisions come from the owner-supplied **Niobium authentication and MCP OAuth redesign review**, reviewed on 11 December 2026. These guides describe the current service source, the published framework release and the target service design.
 
 | Repository | Inspected reference | What it establishes |
 | --- | --- | --- |
 | Niobium.Identity | `1b9ca0103e583fa0a667f0bdb38251b85820dcf6` | Existing authentication handlers, Profile routes and service composition |
-| Niobium | main `ba660a5c12ca92ae0026625b368eb03e631a34e3`; [PR #10](https://github.com/niobium-nz/Niobium/pull/10) initially at `20ce75b5d05b50e8afbd943d2ecbf468eaf0f560` | Shared implementation baseline and an unverified RFC 8693 candidate |
+| Niobium | [Merge `15f1f77`](https://github.com/niobium-nz/Niobium/commit/15f1f77b19f4880993d32459e706adbaa0ca22cc), published as [5.0.0](https://www.nuget.org/packages/Niobium.Platform.Identity/5.0.0) | Released shared RFC 8693 exchange |
 | Niobium.Invoicing | `9b1a661f5fa9decb1bf5833265adac10d73cf8f2` | Existing service composition, MCP token paths and Entra configuration |
 
 Identity Core currently references `Niobium.Platform.Identity` **4.0.61** and `Niobium.Platform.StorageTable` **4.0.60** in its [project file](../../src/Niobium.Identity.API.Core/Niobium.Identity.API.Core.csproj). Invoicing Server references Platform.Identity **4.2.80**. A current framework checkout is not evidence of the code in those resolved packages. The rollout must verify package metadata and the actual restored dependency graph.
 
-The new documents do not change packages, runtime code, client registrations, signing keys, Azure configuration or production data. They must remain labelled as design documentation until the acceptance evidence is recorded.
+The [rollout guide](rollout-and-acceptance.md) lists the evidence required before adopting the new exchange in each service.

@@ -27,7 +27,7 @@ Documentation PRs can be reviewed in parallel. Runtime deployment must not treat
 
 | Repository | Documentation owner | Implementation still required or unverified |
 | --- | --- | --- |
-| Niobium | Shared-package APIs, transport behavior, package graph and migration notes | Finish PR #10 review, restore/build/test, regression coverage, breaking version and affected-consumer inventory |
+| Niobium | Shared-package APIs, transport behavior, package graph and migration notes | Framework 5.0.0 is published. Verify resolved package versions when each consumer adopts it. |
 | Niobium.Identity | Canonical authentication/assertion/challenge/Profile contracts | Verify packaged signing behavior, integration registration enforcement, working challenge delivery, Profile caller policy, key lifecycle and package adoption |
 | Niobium.Invoicing | Service issuer/resource, static MCP clients, scopes, login transaction, biller policy and cutover | Authorization Code with S256 PKCE, code store with atomic redemption, service-owned login, scope-aware exchange, metadata, business mapping and removal of customer Entra path at cutover |
 
@@ -66,8 +66,8 @@ The existing option names are not a completed new registry schema. Operator-supp
 
 ## Test and delivery status
 
-This documentation change does not add or run these runtime tests. At the initial framework head `20ce75b5d05b50e8afbd943d2ecbf468eaf0f560`, [Publish run 48725472887](https://github.com/niobium-nz/Niobium/actions/runs/48725472887) failed during restore with package vulnerability audit errors; build and platform tests did not run. Its code review also recorded unresolved RSA verification-provider lifetime and redirect-policy findings. Consult the PR for subsequent status rather than treating this dated observation as a permanent result.
+The framework PR resolved the RSA validation and redirect findings and passed 51 platform tests. The main Publish run released 37 framework packages at 5.0.0 from `15f1f77b19f4880993d32459e706adbaa0ca22cc`. [Framework PR #10](https://github.com/niobium-nz/Niobium/pull/10) · [Publish run](https://github.com/niobium-nz/Niobium/actions/runs/48729157829)
 
-Identity's existing Azure Deployment workflow has PR-triggered test deployment and a main-only production job. Invoicing's feature pushes trigger its normal test pipeline. Documentation work does not bypass those workflows or their review gates. No merge, package publication, production migration or production data mutation is established by this documentation.
+Identity's Azure Deployment workflow deploys PRs to TEST and enables its production job on `main`. Invoicing's feature pushes run its TEST pipeline. The environments each require their own evidence for service adoption and the coordinated cutover.
 
 Record actual current-head CI URLs, test counts, deployed versions, native review receipts, independent approval and test/production results in the implementation PRs. A pending review, skipped test, local mock or documentation diagram is not evidence of a completed authentication rollout.

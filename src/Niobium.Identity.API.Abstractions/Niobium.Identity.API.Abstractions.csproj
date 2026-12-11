@@ -17,6 +17,8 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Abstractions" Version="2.3.12" />
+    <!-- Set the patched minimum for IdentityModel's transitive cryptography dependency. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Niobium.Identity" Version="4.0.61" />
   </ItemGroup>
   

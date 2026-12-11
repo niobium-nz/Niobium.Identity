@@ -6,7 +6,7 @@ Niobium.Identity is the central authentication and profile service used by Niobi
 
 Start with the [authentication documentation](docs/authentication/README.md). It contains the shared architecture, editable Mermaid diagrams, the observed authentication assertion contract, RFC 8693 integration guidance, Profile workload trust and a coordinated rollout checklist.
 
-**Status:** this documentation describes the approved target and identifies gaps in the inspected source. It does not deliver or certify the completed redesign. The framework implementation is tracked in [Niobium PR #10](https://github.com/niobium-nz/Niobium/pull/10); Identity service changes and Invoicing's authorization server require their own implementation and verification.
+The shared exchange shipped in Niobium 5.0.0. Identity service adoption and Invoicing's authorization server follow the coordinated rollout. [Rollout guide](docs/authentication/rollout-and-acceptance.md) · [Niobium PR #10](https://github.com/niobium-nz/Niobium/pull/10)
 
 | Guide | Purpose |
 | --- | --- |
