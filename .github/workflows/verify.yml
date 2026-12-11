@@ -1,0 +1,32 @@
+name: Build and security regression tests
+
+on:
+  push:
+    branches: ['feature/**']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.x.x'
+      - name: Restore with vulnerability auditing
+        run: dotnet restore Niobium.Identity.API.slnx --nologo
+      - name: Build
+        run: dotnet build Niobium.Identity.API.slnx --configuration Release --no-restore --nologo
+      - name: Test authentication and Profile authorization
+        run: dotnet run --project src/Niobium.Identity.API.Core.Tests --configuration Release --no-build -- --report-trx --results-directory artifacts/identity-tests
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: identity-tests-${{ github.sha }}
+          path: artifacts/identity-tests
+          if-no-files-found: warn
