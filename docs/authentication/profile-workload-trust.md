@@ -57,3 +57,5 @@ The [implementation guide](profile-authorization-implementation.md) specifies `I
 | Signing-key rotation, refresh failure and independent configurations | Required operational verification beyond the static synthetic fixture |
 
 No production Profile mutation is authorized as a verification shortcut. Current-head CI and deployment results belong in the PR evidence; code, passing tests and live authorization configuration are distinct deliverables.
+
+[Provider environment isolation](../identity-profile-environments.md) explains why the shared Entra audience is not an environment boundary and how deployment, exact workload grants and data routing fit together.

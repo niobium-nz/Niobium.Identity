@@ -1,0 +1,14 @@
+{
+  "test": {
+    "resourceGroup": "rg-niobium-identity-test",
+    "functionApp": "niobiumidentity-func-test",
+    "publicHost": "test.api.identity.niobium.co.nz",
+    "dataAccount": "niobiumidentitystdtest"
+  },
+  "prod": {
+    "resourceGroup": "rg-niobium-identity-prod",
+    "functionApp": "niobiumidentity-func-prod",
+    "publicHost": "api.identity.niobium.co.nz",
+    "dataAccount": "niobiumidentitystdprod"
+  }
+}

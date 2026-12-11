@@ -16,6 +16,8 @@ namespace Niobium.Identity.API
 
         public static TBuilder AddCore<TBuilder>(this TBuilder builder, Action<IdentityAPIOptions>? options) where TBuilder : IHostApplicationBuilder
         {
+            ProfileEnvironmentBoundary.RequireSameEnvironment(builder.Configuration);
+
             if (loaded)
             {
                 return builder;

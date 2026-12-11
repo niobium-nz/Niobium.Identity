@@ -3,8 +3,13 @@ resourceGroup: rg-niobium-identity-${AZURE_ENV_NAME}
 
 hooks:
   preprovision:
-    shell: pwsh
-    run: ./infra/scripts/SetAppSettings.ps1
+    - shell: sh
+      run: python3 scripts/check_identity_environment.py "$AZURE_ENV_NAME"
+    - shell: pwsh
+      run: ./infra/scripts/SetAppSettings.ps1
+  predeploy:
+    shell: sh
+    run: python3 scripts/check_identity_environment.py "$AZURE_ENV_NAME" --verify-resources
   postprovision:
     - shell: pwsh
       run: ./infra/scripts/SetKeyVaultSecrets.ps1
