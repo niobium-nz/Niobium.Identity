@@ -164,7 +164,16 @@ jobs:
           APPSETTING_IDENTITYSERVICEOPTIONS__TOKENVALIDITY: '720'
           APPSETTING_IDENTITYAPIOPTIONS__TENANTID: '0bc0ab9b-a65a-4435-830b-9f66e52b5769'
           APPSETTING_IDENTITYAPIOPTIONS__APPLICATIONID: 'e514f381-77cd-4ce9-ab6c-1a960fc7d9ed'
+          APPSETTING_IDENTITYAPIOPTIONS__PROFILEWORKLOADCLIENTS__0__CLIENTID: ${{ vars.PROD_INVOICING_PROFILE_WORKLOAD_CLIENT_ID }}
+          APPSETTING_IDENTITYAPIOPTIONS__PROFILEWORKLOADCLIENTS__0__PROFILETENANTS__0: ${{ vars.PROD_INVOICING_PROFILE_PARTITION_ID }}
+          APPSETTING_IDENTITYAPIOPTIONS__PROFILEWORKLOADCLIENTS__0__CANREAD: 'true'
+          APPSETTING_IDENTITYAPIOPTIONS__PROFILEWORKLOADCLIENTS__0__CANWRITE: 'false'
         run: |
+          if [[ -z "$APPSETTING_IDENTITYAPIOPTIONS__PROFILEWORKLOADCLIENTS__0__CLIENTID" ||
+                -z "$APPSETTING_IDENTITYAPIOPTIONS__PROFILEWORKLOADCLIENTS__0__PROFILETENANTS__0" ]]; then
+            echo 'Production Invoicing Profile workload and partition configuration is required.' >&2
+            exit 1
+          fi
           azd package --no-prompt
           if [[ "${{ inputs.force_provision }}" == "true" || "${{ steps.infra-changes.outputs.changed }}" == "true" ]]; then
             azd provision --no-state --no-prompt
