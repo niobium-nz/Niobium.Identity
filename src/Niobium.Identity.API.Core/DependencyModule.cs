@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Niobium.Database.StorageTable;
+using Niobium.Platform;
 using Niobium.Platform.Identity;
 
 namespace Niobium.Identity.API
@@ -27,7 +28,7 @@ namespace Niobium.Identity.API
 
             builder.Services.Configure<IdentityAPIOptions>(o => options?.Invoke(o));
 
-            builder.Services.AddTransient<ProfileServiceAuthorizor>();
+            builder.Services.AddSingleton<ProfileServiceAuthorizor>();
             builder.Services.AddTransient<IAuthenticator, Authenticator>();
             builder.Services.AddTransient<ILoginRequestHandler, EmailLoginRequestHandler>();
             builder.Services.AddTransient<ILoginRequestHandler, PasswordLoginRequestHandler>();
@@ -44,7 +45,7 @@ namespace Niobium.Identity.API
             IHttpClientBuilder httpClientBuilder = builder.Services.AddHttpClient(Constants.DefaultHttpClientName, httpClient =>
             {
                 httpClient.BaseAddress = new Uri("https://login.microsoftonline.com/");
-            });
+            }).ConfigureAutoRedirect(false);
 
             bool devMode = builder.Configuration.IsDevelopmentEnvironment();
             if (!devMode)

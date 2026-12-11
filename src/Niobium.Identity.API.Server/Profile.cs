@@ -2,7 +2,6 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
-using Microsoft.Extensions.Logging;
 using Niobium.Platform;
 
 namespace Niobium.Identity.API.Server
@@ -16,6 +15,7 @@ namespace Niobium.Identity.API.Server
             Guid user,
             CancellationToken cancellationToken)
         {
+            req.HttpContext.Response.Headers.CacheControl = "no-store";
             if (!req.TryParseAuthorizationHeader(out string inputScheme, out string token)
                 || inputScheme != AuthenticationScheme.BearerLoginScheme
                 || String.IsNullOrWhiteSpace(token))
@@ -23,14 +23,13 @@ namespace Niobium.Identity.API.Server
                 return new UnauthorizedResult();
             }
 
-            bool permissionGrant = await authorizor.CheckPermissionAsync(token, tenant, user, cancellationToken);
+            bool permissionGrant = await authorizor.CheckPermissionAsync(token, tenant, user, ProfileOperation.Read, cancellationToken);
             if (!permissionGrant)
             {
                 return new BearerForbidResult();
             }
 
             Dictionary<string, object>? profile = await repo.RetrieveAsync(tenant.ToString(), user.ToString(), cancellationToken: cancellationToken);
-
             if (profile == null)
             {
                 return new NotFoundResult();
@@ -52,6 +51,7 @@ namespace Niobium.Identity.API.Server
             Guid user,
             CancellationToken cancellationToken)
         {
+            req.HttpContext.Response.Headers.CacheControl = "no-store";
             if (!req.TryParseAuthorizationHeader(out string inputScheme, out string token)
                 || inputScheme != AuthenticationScheme.BearerLoginScheme
                 || String.IsNullOrWhiteSpace(token))
@@ -59,10 +59,10 @@ namespace Niobium.Identity.API.Server
                 return new UnauthorizedResult();
             }
 
-            bool permissionGrant = await authorizor.CheckPermissionAsync(token, tenant, user, cancellationToken);
+            bool permissionGrant = await authorizor.CheckPermissionAsync(token, tenant, user, ProfileOperation.Write, cancellationToken);
             if (!permissionGrant)
             {
-                return new ForbidResult();
+                return new BearerForbidResult();
             }
 
             Dictionary<string, object>? profile = await req.ReadFromJsonAsync<Dictionary<string, object>>(cancellationToken: cancellationToken);
@@ -84,15 +84,12 @@ namespace Niobium.Identity.API.Server
                 if (!String.IsNullOrWhiteSpace(eTagStringValue))
                 {
                     preconditionCheck = true;
-
-                    // Workaround for ETag as it can be potentially parsed as a JsonElement
                     profile.Remove(nameof(EntityKeyKind.ETag));
                     profile.Add(nameof(EntityKeyKind.ETag), eTagStringValue);
                 }
             }
 
             await repo.UpdateAsync(profile, preconditionCheck: preconditionCheck, mergeIfExists: true, cancellationToken: cancellationToken);
-
             return new OkResult();
         }
     }

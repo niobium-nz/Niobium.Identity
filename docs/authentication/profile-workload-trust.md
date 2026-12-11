@@ -1,10 +1,10 @@
 # Profile service-to-service trust
 
-[Documentation index](README.md) | [Architecture](architecture.md)
+[Documentation index](README.md) | [Architecture](architecture.md) | [Implementation and activation](profile-authorization-implementation.md)
 
 ## Required boundary
 
-An integrating service validates its own end-user access token and authorizes the requested Profile operation. Its server then obtains an Entra workload token for the Identity Profile resource. Identity validates that workload token and authorizes the calling service. Identity does not need to receive or validate an Invoicing-issued user token.
+An integrating service validates its own end-user access token and authorizes the requested Profile operation. Its server then obtains an Entra workload token for the Identity Profile resource. Identity validates that workload token and authorizes the calling service. Identity does not receive or validate an Invoicing-issued user token as a Profile credential.
 
 ```mermaid
 sequenceDiagram
@@ -26,35 +26,34 @@ sequenceDiagram
     end
 ```
 
-The Profile route's application/user identifiers must be authorized deliberately. A valid workload token does not imply access to every application's profiles. Specify which registered workloads may access which integration namespaces and operations; do not equate an Entra tenant ID, Identity application ID and an Invoicing management-group ID.
+The Profile route's partition/user identifiers must be authorized deliberately. A valid workload token does not imply access to every application's profiles. An Entra tenant ID, Identity application ID and Invoicing management-group ID are different identities.
 
-## Observed source
+## Implemented authorization
 
-[Profile](../../src/Niobium.Identity.API.Server/Profile.cs) exposes GET and PUT for `profile/{tenant}/{user}` and delegates authorization to [ProfileServiceAuthorizor](../../src/Niobium.Identity.API.Core/ProfileServiceAuthorizor.cs). The current authorizor first attempts an Identity client-token path, then an Entra service-principal path. The latter validates the configured tenant issuer and Profile audience but does not itself establish the complete allowed-caller app-role/ACL policy required by the redesign.
+[Profile](../../src/Niobium.Identity.API.Server/Profile.cs) exposes GET and PUT for `profile/{tenant}/{user}` and passes separate Read/Write operations to [ProfileServiceAuthorizor](../../src/Niobium.Identity.API.Core/ProfileServiceAuthorizor.cs).
 
-The direct client-token branch calls the legacy assertion parser without an audience and compares user/application claims with the route. That is a distinct existing capability, not proof of the target workload-only service-to-service contract. Inventory direct Profile consumers before deciding how to retire or isolate that path. Do not change browser consumers silently while migrating Invoicing.
+The own-profile path uses the published strict Identity assertion parser with the exact route partition as its application audience, then requires the asserted user to match the route user. The previous blank-audience validation is no longer used. This retains explicitly bounded direct Identity-client access; it does not accept a service-issued user token or make it a workload token.
 
-Invoicing already registers `AddProfile(useServicePrincipalAuthentication: true)` in its service composition. Preserve that mode while upgrading the shared packages. `Niobium.Platform.Profile.ServicePrincipalProfileService` acquires a workload token; the separate client-token adapter forwards an Identity token from `X-IDT`. The target Invoicing path must not select the forwarding adapter, and must never substitute the incoming Invoicing access token for a Profile workload token.
+The workload path validates RS256 signatures, lifetime, a version-specific exact Entra issuer/audience and application client ID. It requires the configured directory tenant, `idtyp=app`, no delegated `scp`, an explicit registered caller, an allowed Profile partition and the requested read/write permission. An optional app-role requirement further restricts that ACL grant. Missing, duplicate or malformed registration fails closed.
 
-## Implementation requirements
+Signing-key discovery now uses an instance-owned IdentityModel configuration manager rather than a process-static key set. Metadata requests carry no incoming user token and use the framework's explicit no-redirect policy. Refresh, rollover and live credential configuration still require environment verification; a local static-key test is not rollover evidence.
 
-Validate signature, accepted signing algorithm, expiry, exact resource audience and trusted tenant/issuer using the intended Entra token version. Establish workload identity and reject delegated-user tokens on a workload-only path. Authorize the actual caller using an explicit application identity/app-role/ACL policy. Define caller-to-integration and read/write boundaries; a token structurally valid for Profile is not a blanket service authorization grant.
+Invoicing registers `AddProfile(useServicePrincipalAuthentication: true)`. Preserve that mode. The separate client-token adapter that forwards `X-IDT` must not be selected for this service-to-service path. The shared Profile token cache must also be reviewed for resource/credential isolation when operating multiple configurations in one process; this service change does not modify that separate adapter.
 
-The source signing-key cache is process-static and fetched from the configured tenant discovery endpoint. Test key rollover, refresh failure and tenant/configuration changes. The shared Profile token cache must also be reviewed for resource/credential isolation. A cached token for one resource or service identity must not be reused as authority for another integration.
+## Configuration and remaining rollout evidence
 
-Do not publish operational tenant IDs, client IDs, keys or tokens in this guide. Deploy real assignments through the approved environment configuration and managed identity or credential path. The registry/app-role details remain implementation and operator-supplied configuration; this documentation does not invent a working allowlist.
+The [implementation guide](profile-authorization-implementation.md) specifies `IdentityAPIOptions.ProfileWorkloadClients`, exact caller client IDs, allowed Profile partitions, separate operations, optional required roles and the Entra `idtyp` configuration. It intentionally contains no invented live registrations or credentials. Verify the allowlist before production activation; an empty list denies all workload calls.
 
-## Acceptance evidence
-
-| Test | Required outcome |
+| Boundary | Verification in this change or still required |
 | --- | --- |
-| Correct workload, Profile audience, permitted integration and operation | Requested authorized operation succeeds |
-| Valid token for a different API or tenant | Denied |
-| Token valid for Profile but unapproved caller | Denied |
-| Delegated user token on workload-only path | Denied |
-| Approved workload accessing another integration or forbidden operation | Denied by explicit policy |
-| Invoicing-issued user token presented directly to Identity | Denied |
-| Invoicing server calls Profile after an authorized user request | Captured outbound bearer is the workload token, not the inbound user token |
-| Signing-key rotation and separate service configurations | Valid authorized calls continue without cross-configuration token/key reuse |
+| Correct signed v1/v2 workload, partition and read operation | Synthetic regression test |
+| Wrong issuer, tenant, audience, signature, algorithm, version or lifetime | Synthetic denial tests |
+| Valid token but unapproved client, delegated token or wrong partition | Synthetic denial tests |
+| Read-only caller attempts PUT; explicitly write-enabled caller | Separate synthetic operation tests |
+| Exact Identity assertion application and own user | Synthetic positive and cross-application/user denial tests |
+| Invoicing-issued user token presented directly to Identity | Synthetic denial test |
+| Metadata transport receives no incoming bearer token | Captured synthetic HTTP request test |
+| Actual Invoicing workload identity and configured allowed partition | Required live TEST activation evidence |
+| Signing-key rotation, refresh failure and independent configurations | Required operational verification beyond the static synthetic fixture |
 
-These are required tests, not recorded passing results. Use synthetic local tokens and approved test resources; do not mutate production profiles as a verification shortcut.
+No production Profile mutation is authorized as a verification shortcut. Current-head CI and deployment results belong in the PR evidence; code, passing tests and live authorization configuration are distinct deliverables.
