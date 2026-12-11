@@ -1,6 +1,6 @@
 # Identity Profile: keep the whole request in one environment
 
-**Niobium-wide convention:** every service-to-service integration stays in the originating environment, from the caller and its workload identity through the receiving host, authorization policy, storage and fixtures. Missing or inconsistent configuration must fail closed. Do not fall back to a production/default service or copy a production row, token or grant to get TEST passing. Apply this rule when adding or changing any Niobium project. The checks described here cover this repository, not a fleet-wide audit. See the [Invoicing consumer contract](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/docs/identity-profile-environments.md) for the caller's independently reviewed controls.
+**Niobium-wide convention:** every service-to-service integration stays in the originating environment, from the caller and its workload identity through the receiving host, authorization policy, storage and fixtures. Missing or inconsistent configuration must fail closed. Do not fall back to a production/default service or copy a production row, token or grant to get TEST passing. Apply this rule when adding or changing any Niobium project. The checks described here cover this repository, not a fleet-wide audit. Invoicing's reviewed TEST change records the caller's endpoint and workload identity. [Invoicing TEST Profile routing](https://github.com/niobium-nz/Niobium.Invoicing/pull/79)
 
 ## What selects the data?
 
