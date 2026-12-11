@@ -1,4 +1,6 @@
+using System.Text;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Moq;
 
 namespace Niobium.Identity.API.Core.Tests
@@ -17,6 +19,23 @@ namespace Niobium.Identity.API.Core.Tests
             this.configurationMock.Setup(x => x.GetSettingAsStringAsync(PasswordLoginRequestHandler.SETTING_PASSWORD_HASH_KEY, It.IsAny<bool>()))
                 .ReturnsAsync("abcdefghijklmnopqrstuvwxyz0123456789");
             this.subject = new PasswordLoginRequestHandler(new Lazy<IRepository<Login>>(() => this.repositoryMock.Object), this.configurationMock.Object);
+        }
+
+        [TestMethod]
+        public void Basic_authorization_preserves_the_password_credential()
+        {
+            string identity = $"{Guid.NewGuid():D}|test-user";
+            const string credential = "PIN:synthetic:password";
+            string encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{identity}:{credential}"));
+            HttpRequest request = new DefaultHttpContext().Request;
+            request.Headers.Authorization = $"Basic {encoded}";
+
+            bool parsed = request.TryGetAuthorizationCredentials(out string scheme, out string user, out string? password);
+
+            parsed.Should().BeTrue();
+            user.Should().Be(identity);
+            password.Should().Be(credential);
+            this.subject.CanHandle(scheme, user, password).Should().BeTrue();
         }
 
         [DataRow(AuthenticationScheme.BearerLoginScheme, "anything", "anything")]

@@ -18,7 +18,7 @@ namespace Niobium.Identity.API
 
             scheme = scheme.ToLowerInvariant();
             byte[] base64EncodedBytes = Convert.FromBase64String(parameter);
-            string[] credentials = Encoding.UTF8.GetString(base64EncodedBytes).Split(':');
+            string[] credentials = Encoding.UTF8.GetString(base64EncodedBytes).Split(':', 2);
             identity = credentials[0];
             if (credentials.Length >= 2)
             {
