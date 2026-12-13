@@ -36,7 +36,32 @@ sequenceDiagram
 
 PROD follows the same sequence with its own host, provider configuration, calling identity, grants, data account and production records. Both deployments currently declare the **same** Entra directory/resource application in source. A valid token for that resource is **not** proof of environment, a right to fetch any Profile, or an invoice entitlement. Do not substitute the DNS name for the configured Entra audience or assume separate audiences exist.
 
-The existing [workload authorizer](../src/Niobium.Identity.API.Core/ProfileServiceAuthorizor.cs) validates signed tokens and the version-specific issuer/audience, requires a single app-only identity and rejects delegated scopes. It authorizes the exact workload *client ID* (v1 `appid`, v2 `azp`), permitted Profile tenant, GET/PUT operation and any required app role. An empty or invalid ACL denies workloads. Each environment's approved grants are authoritative; there is no second caller database. Validate the app's managed identity **client ID**, not the deployment GitHub identity, the user's identity, a principal/object ID or the audience. The deployment workflow now projects the approved Invoicing caller and partition from separate `TEST_INVOICING_PROFILE_*` and `PROD_INVOICING_PROFILE_*` settings, with read enabled and write disabled. These source declarations are not a readback of other grants. Do not copy the other environment's ACL. Until an inventory of all legitimate clients is approved, this change does not independently determine which environment each arbitrarily configured client belongs to. A mistaken explicit grant still needs operator detection and correction. The direct Identity user-assertion route is separate: it binds the assertion to its application audience and the requested user. [Full authorization contract](authentication/profile-authorization-implementation.md).
+The existing [workload authorizer](../src/Niobium.Identity.API.Core/ProfileServiceAuthorizor.cs) validates signed tokens and the version-specific issuer/audience, requires a single app-only identity and rejects delegated scopes. It authorizes the exact workload *client ID* (v1 `appid`, v2 `azp`), permitted Profile tenant, GET/PUT operation and any required app role. An empty or invalid ACL denies workloads. Each environment's approved grants are authoritative; there is no second caller database. Validate the app's managed identity **client ID**, not the deployment GitHub identity, the user's identity, a principal/object ID or the audience. The deployment workflow now projects the approved Invoicing caller and partition from the selected GitHub environment, with read enabled and write disabled. These source declarations are not a readback of other grants. Do not copy the other environment's ACL. Until an inventory of all legitimate clients is approved, this change does not independently determine which environment each arbitrarily configured client belongs to. A mistaken explicit grant still needs operator detection and correction. The direct Identity user-assertion route is separate: it binds the assertion to its application audience and the requested user. [Full authorization contract](authentication/profile-authorization-implementation.md).
+
+## Invoicing Profile settings
+
+In the [Identity repository environments](https://github.com/niobium-nz/Niobium.Identity/settings/environments),
+use the same name for a shared variable or secret. Each environment supplies
+its own value. Reserve `TEST_` or `PROD_` for a task exclusive to that environment.
+Keep grants out of repository and organization defaults.
+
+| New variable in each environment | Previous name in test | Previous name in prod |
+| --- | --- | --- |
+| `INVOICING_PROFILE_WORKLOAD_CLIENT_ID` | `TEST_INVOICING_PROFILE_WORKLOAD_CLIENT_ID` | `PROD_INVOICING_PROFILE_WORKLOAD_CLIENT_ID` |
+| `INVOICING_PROFILE_PARTITION_ID` | `TEST_INVOICING_PROFILE_PARTITION_ID` | `PROD_INVOICING_PROFILE_PARTITION_ID` |
+
+1. In one environment at a time, between deployments, create **both** new
+   variables with the existing workload client and its approved partition.
+   These are Identity settings. Leave the Invoicing repository and the
+   customer OAuth client out of this grant.
+2. The [deployment workflow](../.github/workflows/azure-deploy.yml) accepts
+   the previous pair only when both new names are absent. A partial new
+   pair or conflicting values stop publishing before provisioning. Correct
+   the pair together or restore the previous pair in the same environment.
+3. Check the deployment for that environment, including provisioning, and
+   confirm the expected read-only grant. After old runs finish, remove the
+   old pair. Remove the compatibility lookups in a reviewed follow-up once
+   both environments use the new names.
 
 ## Failure and diagnosis
 

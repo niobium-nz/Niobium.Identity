@@ -74,11 +74,45 @@ class IdentityEnvironmentTests(unittest.TestCase):
                 with self.subTest(stage=stage, hosts=hosts), self.assertRaises(check.BoundaryError):
                     verify(hosts, ep)
 
+    def test_shared_profile_settings_and_isolated_legacy_grants(self):
+        test, prod = (self.root / ".github/workflows/azure-deploy.yml").read_text().split("\n  prod:")
+        for stage, job in (("test", test), ("prod", prod)):
+            self.assertIn(f"environment: '{stage}'", job)
+            for field in ("WORKLOAD_CLIENT_ID", "PARTITION_ID"):
+                self.assertIn(f"PROFILE_{field}: " + "${{ vars.INVOICING_PROFILE_" + field + " }}", job)
+                self.assertIn(f"LEGACY_{field}: " + "${{ vars." + stage.upper() + "_INVOICING_PROFILE_" + field + " }}", job)
+            self.assertNotIn("vars." + ("TEST" if stage == "prod" else "PROD") + "_", job)
+            self.assertIn("PROFILEWORKLOADCLIENTS__0__CANREAD: 'true'", job)
+            self.assertIn("PROFILEWORKLOADCLIENTS__0__CANWRITE: 'false'", job)
+
+        self.assertIn("run: *publish", prod)
+        check_grant = test.split("run: &publish |\n", 1)[1].split("azd package", 1)[0]
+        prefix = "APPSETTING_IDENTITYAPIOPTIONS__PROFILEWORKLOADCLIENTS__0__"
+        check_grant += f'echo "${prefix}CLIENTID" "${prefix}PROFILETENANTS__0"'
+        for client, partition, old_client, old_partition, valid in (
+            ("caller", "partition", "", "", True),
+            ("", "", "caller", "partition", True),
+            ("caller", "partition", "caller", "partition", True),
+            ("caller", "partition", "other", "partition", False),
+            ("caller", "partition", "caller", "other", False),
+            ("caller", "", "caller", "partition", False),
+            ("", "partition", "caller", "partition", False),
+            ("", "", "caller", "", False),
+            ("", "", "", "", False),
+        ):
+            with self.subTest(client=client, partition=partition, legacy=(old_client, old_partition)):
+                settings = {"PROFILE_WORKLOAD_CLIENT_ID": client, "PROFILE_PARTITION_ID": partition,
+                            "LEGACY_WORKLOAD_CLIENT_ID": old_client, "LEGACY_PARTITION_ID": old_partition}
+                result = subprocess.run(["bash", "-ec", check_grant], env=settings, capture_output=True)
+                self.assertEqual(valid, result.returncode == 0, result.stderr)
+                self.assertEqual(b"caller partition" if valid else b"", result.stdout.strip())
+
     def test_normal_pipelines_use_mandatory_azd_hooks(self):
         jobs = (self.root / ".github/workflows/azure-deploy.yml").read_text().split("\n  prod:", 1)
         self.assertEqual(len(jobs), 2)
+        publish = jobs[0].split("run: &publish |", 1)[1]
         for stage, job in zip(("test", "prod"), jobs):
-            lines = [s.strip() for s in job.splitlines()]
+            lines = [s.strip() for s in job.replace("run: *publish", publish).splitlines()]
             self.assertTrue(f"AZURE_ENV_NAME: '{stage}'" in lines, "Publish step must pin its tier.")
             self.assertTrue(f"AZURE_RESOURCE_GROUP: '{self.policy[stage]['resourceGroup']}'" in lines, "Publish step must pin its resource group.")
             self.assertLess(lines.index("azd package --no-prompt"), lines.index("azd provision --no-state --no-prompt"))
