@@ -83,27 +83,14 @@ jobs:
           APPSETTING_IDENTITYAPIOPTIONS__TENANTID: '0bc0ab9b-a65a-4435-830b-9f66e52b5769'
           APPSETTING_IDENTITYAPIOPTIONS__APPLICATIONID: 'e514f381-77cd-4ce9-ab6c-1a960fc7d9ed'
           PROFILE_WORKLOAD_CLIENT_ID: ${{ vars.INVOICING_PROFILE_WORKLOAD_CLIENT_ID }}
-          LEGACY_WORKLOAD_CLIENT_ID: ${{ vars.TEST_INVOICING_PROFILE_WORKLOAD_CLIENT_ID }}
           PROFILE_PARTITION_ID: ${{ vars.INVOICING_PROFILE_PARTITION_ID }}
-          LEGACY_PARTITION_ID: ${{ vars.TEST_INVOICING_PROFILE_PARTITION_ID }}
           APPSETTING_IDENTITYAPIOPTIONS__PROFILEWORKLOADCLIENTS__0__CANREAD: 'true'
           APPSETTING_IDENTITYAPIOPTIONS__PROFILEWORKLOADCLIENTS__0__CANWRITE: 'false'
           APPSETTING_PASSWORD_HASH_KEY: '@Microsoft.KeyVault(SecretUri=https://niobiumidentity-kv-test.vault.azure.net/secrets/PASSWORD-HASH-KEY/)'
         run: &publish |
-          # Keep the two grant fields together during the environment variable rename.
-          if [[ -z "$PROFILE_WORKLOAD_CLIENT_ID" &&
-                -z "$PROFILE_PARTITION_ID" ]]; then
-            PROFILE_WORKLOAD_CLIENT_ID="$LEGACY_WORKLOAD_CLIENT_ID"
-            PROFILE_PARTITION_ID="$LEGACY_PARTITION_ID"
-          fi
-          if [[ -z "$PROFILE_WORKLOAD_CLIENT_ID" ||
-                -z "$PROFILE_PARTITION_ID" ]]; then
-            echo 'Both Invoicing Profile workload and partition settings are required.' >&2
-            exit 1
-          fi
-          if [[ ( -n "$LEGACY_WORKLOAD_CLIENT_ID" && "$LEGACY_WORKLOAD_CLIENT_ID" != "$PROFILE_WORKLOAD_CLIENT_ID" ) ||
-                ( -n "$LEGACY_PARTITION_ID" && "$LEGACY_PARTITION_ID" != "$PROFILE_PARTITION_ID" ) ]]; then
-            echo 'Conflicting Invoicing Profile settings. Check the grant in this environment.' >&2
+          if [[ -z "${PROFILE_WORKLOAD_CLIENT_ID//[[:space:]]/}" ||
+                -z "${PROFILE_PARTITION_ID//[[:space:]]/}" ]]; then
+            echo 'INVOICING_PROFILE_WORKLOAD_CLIENT_ID and INVOICING_PROFILE_PARTITION_ID are required.' >&2
             exit 1
           fi
           export APPSETTING_IDENTITYAPIOPTIONS__PROFILEWORKLOADCLIENTS__0__CLIENTID="$PROFILE_WORKLOAD_CLIENT_ID"
@@ -180,9 +167,7 @@ jobs:
           APPSETTING_IDENTITYAPIOPTIONS__TENANTID: '0bc0ab9b-a65a-4435-830b-9f66e52b5769'
           APPSETTING_IDENTITYAPIOPTIONS__APPLICATIONID: 'e514f381-77cd-4ce9-ab6c-1a960fc7d9ed'
           PROFILE_WORKLOAD_CLIENT_ID: ${{ vars.INVOICING_PROFILE_WORKLOAD_CLIENT_ID }}
-          LEGACY_WORKLOAD_CLIENT_ID: ${{ vars.PROD_INVOICING_PROFILE_WORKLOAD_CLIENT_ID }}
           PROFILE_PARTITION_ID: ${{ vars.INVOICING_PROFILE_PARTITION_ID }}
-          LEGACY_PARTITION_ID: ${{ vars.PROD_INVOICING_PROFILE_PARTITION_ID }}
           APPSETTING_IDENTITYAPIOPTIONS__PROFILEWORKLOADCLIENTS__0__CANREAD: 'true'
           APPSETTING_IDENTITYAPIOPTIONS__PROFILEWORKLOADCLIENTS__0__CANWRITE: 'false'
         run: *publish
