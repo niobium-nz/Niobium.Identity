@@ -45,23 +45,17 @@ use the same name for a shared variable or secret. Each environment supplies
 its own value. Reserve `TEST_` or `PROD_` for a task exclusive to that environment.
 Keep grants out of repository and organization defaults.
 
-| New variable in each environment | Previous name in test | Previous name in prod |
-| --- | --- | --- |
-| `INVOICING_PROFILE_WORKLOAD_CLIENT_ID` | `TEST_INVOICING_PROFILE_WORKLOAD_CLIENT_ID` | `PROD_INVOICING_PROFILE_WORKLOAD_CLIENT_ID` |
-| `INVOICING_PROFILE_PARTITION_ID` | `TEST_INVOICING_PROFILE_PARTITION_ID` | `PROD_INVOICING_PROFILE_PARTITION_ID` |
+| Required variable in each environment | Value |
+| --- | --- |
+| `INVOICING_PROFILE_WORKLOAD_CLIENT_ID` | The client ID of that environment's Invoicing Function App workload identity |
+| `INVOICING_PROFILE_PARTITION_ID` | Its approved Profile tenant partition in the same Identity environment |
 
-1. In one environment at a time, between deployments, create **both** new
-   variables with the existing workload client and its approved partition.
-   These are Identity settings. Leave the Invoicing repository and the
-   customer OAuth client out of this grant.
-2. The [deployment workflow](../.github/workflows/azure-deploy.yml) accepts
-   the previous pair only when both new names are absent. A partial new
-   pair or conflicting values stop publishing before provisioning. Correct
-   the pair together or restore the previous pair in the same environment.
-3. Check the deployment for that environment, including provisioning, and
-   confirm the expected read-only grant. After old runs finish, remove the
-   old pair. Remove the compatibility lookups in a reviewed follow-up once
-   both environments use the new names.
+The [deployment workflow](../.github/workflows/azure-deploy.yml) requires both
+values before packaging or provisioning. If either is missing or blank, restore
+the approved pair in that Identity environment. The caller can read Profiles
+only in that partition. Keep write access disabled. Check both TEST and PROD
+deployments when changing these inputs. The ChatGPT client ID has a separate
+purpose and confers no Profile grant.
 
 ## Failure and diagnosis
 

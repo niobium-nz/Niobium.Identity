@@ -74,14 +74,13 @@ class IdentityEnvironmentTests(unittest.TestCase):
                 with self.subTest(stage=stage, hosts=hosts), self.assertRaises(check.BoundaryError):
                     verify(hosts, ep)
 
-    def test_shared_profile_settings_and_isolated_legacy_grants(self):
+    def test_profile_requires_both_environment_scoped_settings(self):
         test, prod = (self.root / ".github/workflows/azure-deploy.yml").read_text().split("\n  prod:")
         for stage, job in (("test", test), ("prod", prod)):
             self.assertIn(f"environment: '{stage}'", job)
             for field in ("WORKLOAD_CLIENT_ID", "PARTITION_ID"):
                 self.assertIn(f"PROFILE_{field}: " + "${{ vars.INVOICING_PROFILE_" + field + " }}", job)
-                self.assertIn(f"LEGACY_{field}: " + "${{ vars." + stage.upper() + "_INVOICING_PROFILE_" + field + " }}", job)
-            self.assertNotIn("vars." + ("TEST" if stage == "prod" else "PROD") + "_", job)
+            self.assertNotRegex(job, r"(?:vars|secrets)\.(?:TEST|PROD)_INVOICING_PROFILE_")
             self.assertIn("PROFILEWORKLOADCLIENTS__0__CANREAD: 'true'", job)
             self.assertIn("PROFILEWORKLOADCLIENTS__0__CANWRITE: 'false'", job)
 
@@ -89,20 +88,16 @@ class IdentityEnvironmentTests(unittest.TestCase):
         check_grant = test.split("run: &publish |\n", 1)[1].split("azd package", 1)[0]
         prefix = "APPSETTING_IDENTITYAPIOPTIONS__PROFILEWORKLOADCLIENTS__0__"
         check_grant += f'echo "${prefix}CLIENTID" "${prefix}PROFILETENANTS__0"'
-        for client, partition, old_client, old_partition, valid in (
-            ("caller", "partition", "", "", True),
-            ("", "", "caller", "partition", True),
-            ("caller", "partition", "caller", "partition", True),
-            ("caller", "partition", "other", "partition", False),
-            ("caller", "partition", "caller", "other", False),
-            ("caller", "", "caller", "partition", False),
-            ("", "partition", "caller", "partition", False),
-            ("", "", "caller", "", False),
-            ("", "", "", "", False),
+        for client, partition, valid in (
+            ("caller", "partition", True),
+            ("", "", False),
+            ("caller", "", False),
+            ("", "partition", False),
+            (" ", "partition", False),
+            ("caller", " ", False),
         ):
-            with self.subTest(client=client, partition=partition, legacy=(old_client, old_partition)):
-                settings = {"PROFILE_WORKLOAD_CLIENT_ID": client, "PROFILE_PARTITION_ID": partition,
-                            "LEGACY_WORKLOAD_CLIENT_ID": old_client, "LEGACY_PARTITION_ID": old_partition}
+            with self.subTest(client=client, partition=partition):
+                settings = {"PROFILE_WORKLOAD_CLIENT_ID": client, "PROFILE_PARTITION_ID": partition}
                 result = subprocess.run(["bash", "-ec", check_grant], env=settings, capture_output=True)
                 self.assertEqual(valid, result.returncode == 0, result.stderr)
                 self.assertEqual(b"caller partition" if valid else b"", result.stdout.strip())
