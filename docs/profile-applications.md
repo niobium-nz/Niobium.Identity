@@ -1,108 +1,145 @@
-# How applications share Niobium.Identity profiles
+# Applications, accounts and profiles in Niobium.Identity
 
-Niobium.Identity provides authentication and profile storage for multiple
-applications. A **Profile grant** pairs the Azure managed identity client ID
-of a calling application with that application's registered App ID. The
-App ID is the partition key. A deployment must support many such pairs
-at the same time.
+Niobium.Identity is a centralized authentication and Profile service.
+An **App ID** identifies one logical application registered with Identity.
+Several applications can run on one host. The hostname locates a service.
+It does not decide which application owns a login or a profile.
 
-This is the [design and documentation record](https://github.com/niobium-nz/Niobium.Identity/issues/12).
-At `eef5e4e`, the authorizer supports multiple callers, but the deployment
-workflow projects only one read-only pair. The field names below describe
-the target configuration. Follow [the settings rename](https://github.com/niobium-nz/Niobium.Identity/issues/10)
-and [multiple-pair deployment](https://github.com/niobium-nz/Niobium.Identity/issues/11)
+Invoicing uses this model to serve multiple management groups. It registers
+each group as a separate Identity application and uses the group's GUID as
+the App ID. For group A1, **management group ID, Identity App ID, expected
+Identity assertion audience and Profile partition all equal A1**. A second
+group A2 on the same host uses A2 throughout. Identity treats A1 and A2 as
+generic applications. Invoicing gives them their business meaning.
+
+This guide records the [provider and consumer design](https://github.com/niobium-nz/Niobium.Identity/issues/12)
+and [storage contract](https://github.com/niobium-nz/Niobium.Identity/issues/13)
+clarified on 16 December 2026 NZDT. See [deployment status](#deployment-status)
+before configuring an environment.
+
+## How Identity stores registrations
+
+The following examples use A1, U1 and C1 as short labels for GUIDs.
+Use actual GUIDs in API calls.
+
+| Table | Partition key | Row key | Meaning |
+| --- | --- | --- | --- |
+| `Login` | `<authentication kind>\|<App ID>` | Trimmed login identity | The `User` column points to the account GUID. |
+| `User` | First eight hexadecimal characters of the user GUID | Full user GUID | The account. Its partition prefix comes from its ID. |
+| `Profile` | App ID | Consumer-selected Profile ID | Optional data for an entity the app identifies. |
+
+### A registered user without a profile
+
+1. A user registers under A1 using the synthetic address `person@example.invalid`.
+   [Email has authentication kind 60](https://github.com/niobium-nz/Niobium/blob/15f1f77b19f4880993d32459e706adbaa0ca22cc/Niobium.Identity/AuthenticationKind.cs#L23-L29).
+   The Login partition is `60|A1`. Splitting on `|` gives the numeric kind
+   first and the app selected at registration second. The login identity
+   is the row key. Other kinds can use a username or phone number.
+2. Suppose the account GUID U1 is `1a2b3c4d-1111-4000-8000-000000000001`.
+   The User partition is `1a2b3c4d`, the User row key is the complete GUID
+   and the Login record's `User` field contains that same GUID.
+3. [Registration](../src/Niobium.Identity.API.Core/LoginRequestHandler.cs)
+   creates the User and Login rows. It does not require or create a Profile.
+   [Authentication](../src/Niobium.Identity.API.Core/Authenticator.cs)
+   follows the account reference. The [assertion issuer](../src/Niobium.Identity.API.Core/AuthenticationDomain.cs)
+   uses the selected app for the application claim and audience and the
+   authenticated user for the subject.
+
+Use the existing [Login](../src/Niobium.Identity.API.Core/Login.cs) and
+[User](../src/Niobium.Identity.API.Core/User.cs) key builders. Login lookup
+includes the app and authentication kind. The same login text under A2
+does not establish a link to U1. Check each deployment separately for
+the sign-up and challenge methods it supports.
+
+### A profile without an account
+
+The consumer chooses a meaningful, unique GUID for each Profile row in its
+application. A Profile ID has no general foreign key to the User table.
+A consumer may store tenant, business, user or customer data. It owns the
+meaning of each row and must avoid reusing an ID for unrelated entities
+in the same partition.
+
+| Key pair | Example |
+| --- | --- |
+| `(A1, U1)` | An optional user profile. The consumer chose the user GUID as the Profile ID. |
+| `(A1, C1)` | A customer profile keyed by the consumer's customer GUID. The customer can have no Login and no User row. |
+| `(A2, C1)` | A separate profile in A2, even with the same row GUID. |
+
+Creating a profile grants no login, management-group membership or invoice
+permissions. The customer example illustrates a storage option. It does not
+change where Invoicing currently stores its own customer records.
+
+## How Identity authorizes Profile access
+
+The [Profile API](../src/Niobium.Identity.API.Server/Profile.cs) uses
+`/profile/{tenant}/{user}` for GET and PUT. Read the historical parameter
+names as `/profile/{appId}/{profileId}`. Both must be nonempty GUIDs.
+The [repository](../src/Niobium.Identity.API.Core/DependencyModule.cs)
+uses the physical table `Profile`. The selected environment determines
+the storage account before lookup.
+
+[Identity checks authorization](../src/Niobium.Identity.API.Core/ProfileServiceAuthorizor.cs)
+before accessing a row.
+
+- **Direct own-profile access** uses a validated Identity assertion for the
+  route's App ID and requires the subject to equal the Profile ID. This
+  path supports an own-profile request such as U1 reading `(A1, U1)`.
+- **Service access** uses an app-only token for the Profile API. Identity
+  checks the verified caller client ID, requested App ID, operation and any
+  required role. The consumer authorizes the end user's business action.
+  An authorized service can work with C1 without requiring C1 to sign in.
+
+### Workload grants
+
+| Setting | Purpose |
+| --- | --- |
+| `PROFILE_APP_CLIENT_ID` | Client ID of the Azure managed identity the application uses for service calls. |
+| `PROFILE_APP_ID` | Registered logical application whose Profile partition the workload may access. |
+| Read and write permissions | Grant GET and PUT independently. A required role adds a condition to the grant. |
+
+Authorize complete pairs. For example, a host serving A1 and A2 can use
+workload W with explicit read grants for `(W, A1)` and `(W, A2)`.
+Those grants do not permit PUT or access to A3. Removing the first grant
+must preserve the second. A different workload needs its own registrations.
+Sharing a host never grants access by itself.
+
+## Integrating a consumer
+
+1. Identify the logical applications you serve. Register each with Identity.
+   Select the appropriate application for registration and sign-in. For
+   Invoicing, use the intended management group's registered GUID.
+2. Validate the signed assertion against that expected application. Verify
+   issuer, signature, lifetime, audience and matching application claim.
+   Reject a token for A1 in an A2 transaction. Enforce the user's authority
+   over the requested business records separately.
+3. Register the workload client ID and allowed App IDs and operations for
+   each environment. Obtain an app-only token for the Profile API. The SDK's
+   [`ProfileOptions.ProfileAppID`](https://github.com/niobium-nz/Niobium/blob/15f1f77b19f4880993d32459e706adbaa0ca22cc/Niobium.Platform.Profile/ServicePrincipalProfileService.cs#L41-L47)
+   selects the Entra resource receiving that token. It serves a different
+   purpose from the logical App ID, the directory tenant, a deployment
+   principal or an OAuth client.
+4. Send the authorized App ID and Profile ID to the
+   [same-environment endpoint](identity-profile-environments.md).
+   The [shared client](https://github.com/niobium-nz/Niobium/blob/15f1f77b19f4880993d32459e706adbaa0ca22cc/Niobium.Profile/GenericProfileService.cs#L20-L32)
+   places both arguments directly in the route. Invoicing uses
+   `(managementGroupId, billerId)` for a biller profile. A user account
+   alone does not confer permission to act for a particular biller.
+5. In TEST verify authorized reads, rejected operations, cross-app
+   isolation and missing rows. Keep credentials and profile data out of
+   logs. Never try a different partition or environment to recover a
+   missing record.
+
+## Deployment status
+
+At `eef5e4e`, [the options](../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
+allow several distinct clients and several application partitions per
+client. Permissions currently apply across a client's listed partitions.
+The [workflow](../.github/workflows/azure-deploy.yml) supplies one read-only
+pair. The field names above describe the target configuration. Track the
+[rename](https://github.com/niobium-nz/Niobium.Identity/issues/10) and
+[multiple-pair deployment](https://github.com/niobium-nz/Niobium.Identity/issues/11)
 before changing live settings.
 
-## What Identity provides
-
-The workload grant answers two questions. Which application is calling?
-Which application's profiles may it read or update? Each registration keeps
-the answers together with the permitted operations.
-
-| Field | Source and purpose |
-| --- | --- |
-| `PROFILE_APP_CLIENT_ID` | The consuming service's managed identity **client ID**. Identity identifies the caller from the verified app-only token. |
-| `PROFILE_APP_ID` | The consumer's registered App ID in Niobium.Identity. It selects the application's profile partition. |
-| Read and write permissions | GET and PUT are separate permissions. Grant only the operations the consumer needs. An additional required role must also match. |
-
-The Profile API has its own Entra resource identifier. That value tells
-Entra which API will receive the token. It is distinct from both values in
-the pair. The directory tenant, managed identity object ID, deployment
-principal and OAuth client ID also have different roles.
-
-### Request and storage contract
-
-The [existing route](../src/Niobium.Identity.API.Server/Profile.cs) is
-`/profile/{tenant}/{user}`. The route name `tenant` is historical.
-A consumer reads it as `/profile/{appId}/{profileUserId}`.
-
-| Route parameter | Meaning | Table key |
-| --- | --- | --- |
-| `tenant` | Registered consumer App ID | `PartitionKey` |
-| `user` | User whose profile is requested within that application | `RowKey` |
-
-[The repository registration](../src/Niobium.Identity.API.Core/DependencyModule.cs)
-uses the physical table name `Profile`. Profiles for the same user under
-different App IDs are independent rows. The environment selects the
-storage account before lookup. There is no environment prefix on the keys.
-
-[Identity authorizes the request](../src/Niobium.Identity.API.Core/ProfileServiceAuthorizor.cs)
-before looking up a row.
-
-- For a workload, validate the app-only token for this API, match its client
-  ID to the requested App ID and enforce the operation and optional role.
-  An unknown caller or unlisted pair has no access.
-- For a direct own-profile request, validate the Identity assertion for
-  the requested application and check the exact user. The assertion
-  cannot authorize access to another user's row.
-
-### Example with two registered applications
-
-These symbolic examples describe a single environment. Client A has read
-access to App A. Client B has read and write access to App B.
-
-| Workload | Request | Outcome |
-| --- | --- | --- |
-| Client A | GET `/profile/AppA/U` | Read App A's profile for U |
-| Client B | GET `/profile/AppB/U` | Read App B's separate profile for U |
-| Client A | GET `/profile/AppB/U` | Deny the mismatched pair |
-| Client B | PUT `/profile/AppA/U` | Deny the mismatched pair |
-| Client A | PUT `/profile/AppA/U` | Deny the ungranted operation |
-| Client B | PUT `/profile/AppB/U` | Permit the authorized update |
-
-An implementation must match complete grants. Combining an independent
-list of client IDs with a list of App IDs would also allow unregistered
-combinations. Removing A's grant must leave B's permissions unchanged.
-
-## What an integrating application needs to do
-
-1. Register your application with Identity. Obtain its App ID. Find the
-   client ID of the managed identity the deployed application actually
-   uses. Give the Identity operator the pair and the operations needed in
-   that environment. Repeat independently for TEST and production.
-2. Authenticate users through Identity for your application. Validate the
-   returned assertion, including its signature, issuer, audience and
-   lifetime. Authorize each business action using your service's own
-   ownership and membership rules. Adding a user must not require a new
-   workload registration.
-3. For a server-side Profile operation, determine which user's profile
-   the action is allowed to access. Request an app-only token for the
-   same environment's Profile API using your managed identity.
-   The SDK's [`ProfileOptions.ProfileAppID`](https://github.com/niobium-nz/Niobium/blob/15f1f77b19f4880993d32459e706adbaa0ca22cc/Niobium.Platform.Profile/ServicePrincipalProfileService.cs#L41-L47)
-   selects the Entra token resource. Keep that setting independent of
-   `PROFILE_APP_ID`.
-4. Call the [same-environment Identity endpoint](identity-profile-environments.md)
-   using your registered App ID and the authorized user key. The
-   [shared client](https://github.com/niobium-nz/Niobium/blob/15f1f77b19f4880993d32459e706adbaa0ca22cc/Niobium.Profile/GenericProfileService.cs#L20-L32)
-   places the two arguments directly in the route. Keep access tokens,
-   passwords and profile data out of logs.
-5. In TEST, verify allowed requests, cross-application denials and the
-   difference between an unauthorized request and a missing row. Do not
-   retry against another application or environment.
-
-For example, Invoicing can serve many billers through one application
-grant. Invoicing determines who can act for a biller and which management
-group owns its invoices. That management group must never be inferred from
-the Profile partition. See the consumer work on
-[public onboarding](https://github.com/niobium-nz/Niobium.Invoicing/issues/94)
-and [Profile lookups](https://github.com/niobium-nz/Niobium.Invoicing/issues/95).
+For Invoicing, see [public onboarding](https://github.com/niobium-nz/Niobium.Invoicing/issues/94),
+[validation across groups](https://github.com/niobium-nz/Niobium.Invoicing/issues/95)
+and the [consumer documentation task](https://github.com/niobium-nz/Niobium.Invoicing/issues/97).
