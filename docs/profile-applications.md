@@ -89,6 +89,38 @@ before accessing a row.
   required role. The consumer authorizes the end user's business action.
   An authorized service can work with C1 without requiring C1 to sign in.
 
+### Reading and creating a Profile
+
+Use HTTPS and a bearer credential. A missing or malformed bearer header
+returns 401. Identity returns 403 for a denied operation. Stop on either.
+
+| Request | Result |
+| --- | --- |
+| GET | 200 returns the row and ETag. Only an authorized lookup that finds no row returns 404 with `Niobium-Profile: missing`. |
+| PUT with `If-None-Match: *` | 201 creates the row. An existing row, concurrent winner or retry returns 412 and leaves the row intact. |
+| PUT without a creation condition | 200 merges supplied properties into an existing row. Include the current `ETag` in the JSON object for optimistic concurrency. A stale ETag returns 412. An absent row returns 404. |
+
+For example, an authorized workload can create a customer with no login.
+
+```http
+PUT /profile/aaaa1111-1111-4111-8111-111111111111/cccc1111-1111-4111-8111-111111111111 HTTP/1.1
+Authorization: Bearer <workload-token>
+Content-Type: application/json
+If-None-Match: *
+
+{"Name":"Example customer","Active":true}
+```
+
+Use a JSON object containing Table-compatible scalar properties. The server
+takes both keys from the authorized route and ignores keys and timestamps
+in the body. Null fields are omitted. Empty data, nested objects, conflicting
+preconditions and an ETag on create return 400. Check HTTP status explicitly.
+After 412 or an uncertain response, read the same authorized pair and validate
+the existing data against the consumer's schema before proceeding. Never
+retry registration as an unconditional merge. Treat an unmarked 404, denied
+access, malformed response or outage as a failed lookup. The SDK's shared
+merge helper does not enforce create-only semantics.
+
 ### Workload grants
 
 | Setting | Purpose |
@@ -173,18 +205,16 @@ private queue. A browser user cannot claim W1 by supplying its ID.
 
 ## Deployment status
 
-At `eef5e4e`, [the options](../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
-allow several distinct clients and several application partitions per
-client. Permissions currently apply across a client's listed partitions.
-The [workflow](../.github/workflows/azure-deploy.yml) supplies one read-only
-pair. The field names above describe the target configuration. Track the
-[rename](https://github.com/niobium-nz/Niobium.Identity/issues/10) and
-[multiple-pair deployment](https://github.com/niobium-nz/Niobium.Identity/issues/11)
-before changing live settings.
+The [runtime policy](../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
+supports different rights per client and application. The
+[deployment guide](identity-profile-environments.md#profile-grants)
+distinguishes runtime capability from the grants supplied by the release.
+Track [environment naming](https://github.com/niobium-nz/Niobium.Identity/issues/10)
+and [multi-application provisioning](https://github.com/niobium-nz/Niobium.Identity/issues/11).
 
-The self-registration flow also needs [first-time SetProfile creation](https://github.com/niobium-nz/Niobium.Identity/issues/14)
-and an explicit write grant for the registering workload and App ID.
-The existing read-only grant supports GetProfile but cannot authorize PUT.
+Self-registration requires a workload grant for both GET and PUT in the
+selected application. [Create-only SetProfile](https://github.com/niobium-nz/Niobium.Identity/issues/14)
+does not grant write access by itself.
 
 For Invoicing, see [public onboarding](https://github.com/niobium-nz/Niobium.Invoicing/issues/94),
 [validation across groups](https://github.com/niobium-nz/Niobium.Invoicing/issues/95)

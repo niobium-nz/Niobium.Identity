@@ -17,7 +17,8 @@ namespace Niobium.Identity.API
                 && client.ProfileTenants.All(tenant => tenant != Guid.Empty)
                 && (client.CanRead || client.CanWrite)
                 && (client.RequiredRole == null || !String.IsNullOrWhiteSpace(client.RequiredRole)))
-            && ProfileWorkloadClients.Select(client => client.ClientId).Distinct().Count() == ProfileWorkloadClients.Length;
+            && ProfileWorkloadClients.SelectMany(client => client.ProfileTenants.Select(app => (client.ClientId, app)))
+                .GroupBy(pair => pair).All(group => group.Count() == 1);
     }
 
     /// <summary>Authorizes a service identity for specific Profile partitions and operations.</summary>

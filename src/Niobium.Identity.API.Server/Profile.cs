@@ -1,4 +1,6 @@
-using System.Net.Http.Json;
+using System.Net;
+using System.Text.Json;
+using Azure;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
@@ -32,6 +34,8 @@ namespace Niobium.Identity.API.Server
             Dictionary<string, object>? profile = await repo.RetrieveAsync(tenant.ToString(), user.ToString(), cancellationToken: cancellationToken);
             if (profile == null)
             {
+                // Consumers must distinguish an authorized miss from an unknown route.
+                req.HttpContext.Response.Headers["Niobium-Profile"] = "missing";
                 return new NotFoundResult();
             }
 
@@ -65,32 +69,96 @@ namespace Niobium.Identity.API.Server
                 return new BearerForbidResult();
             }
 
-            Dictionary<string, object>? profile = await req.ReadFromJsonAsync<Dictionary<string, object>>(cancellationToken: cancellationToken);
-            if (profile == null || profile.Count == 0)
+            bool create = req.Headers.ContainsKey("If-None-Match");
+            if ((create && req.Headers.IfNoneMatch.ToString() != "*") || req.Headers.ContainsKey("If-Match"))
+                return new BadRequestResult();
+
+            Dictionary<string, object>? profile;
+            try
+            {
+                profile = await ReadProfileAsync(req, create, cancellationToken);
+            }
+            catch (JsonException)
             {
                 return new BadRequestResult();
             }
+            if (profile == null)
+                return new BadRequestResult();
 
-            profile.Remove(nameof(EntityKeyKind.PartitionKey));
-            profile.Remove(nameof(EntityKeyKind.RowKey));
-            profile.Remove(nameof(EntityKeyKind.Timestamp));
-            profile.Add(nameof(EntityKeyKind.PartitionKey), tenant.ToString());
-            profile.Add(nameof(EntityKeyKind.RowKey), user.ToString());
-
-            bool preconditionCheck = false;
-            if (profile.TryGetValue(nameof(EntityKeyKind.ETag), out object? etag))
+            profile[nameof(EntityKeyKind.PartitionKey)] = tenant.ToString();
+            profile[nameof(EntityKeyKind.RowKey)] = user.ToString();
+            try
             {
-                string? eTagStringValue = etag.ToString();
-                if (!String.IsNullOrWhiteSpace(eTagStringValue))
+                if (create)
                 {
-                    preconditionCheck = true;
-                    profile.Remove(nameof(EntityKeyKind.ETag));
-                    profile.Add(nameof(EntityKeyKind.ETag), eTagStringValue);
+                    // A single Table Add arbitrates simultaneous registrations. Never replace a winner.
+                    await repo.CreateAsync(profile, replaceIfExist: false, cancellationToken: cancellationToken);
+                    return new StatusCodeResult(StatusCodes.Status201Created);
                 }
-            }
 
-            await repo.UpdateAsync(profile, preconditionCheck: preconditionCheck, mergeIfExists: true, cancellationToken: cancellationToken);
-            return new OkResult();
+                await repo.UpdateAsync(profile, preconditionCheck: profile.ContainsKey(nameof(EntityKeyKind.ETag)),
+                    mergeIfExists: true, cancellationToken: cancellationToken);
+                return new OkResult();
+            }
+            catch (RequestFailedException e) when (!create && e.Status == StatusCodes.Status404NotFound)
+            {
+                return new NotFoundResult();
+            }
+            catch (RequestFailedException e) when (e.Status == StatusCodes.Status412PreconditionFailed
+                || (create && e.Status == StatusCodes.Status409Conflict))
+            {
+                return new StatusCodeResult(StatusCodes.Status412PreconditionFailed);
+            }
+            catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.PreconditionFailed
+                || (create && e.StatusCode == HttpStatusCode.Conflict))
+            {
+                return new StatusCodeResult(StatusCodes.Status412PreconditionFailed);
+            }
+        }
+
+        private static async Task<Dictionary<string, object>?> ReadProfileAsync(HttpRequest request, bool create,
+            CancellationToken cancellationToken)
+        {
+            if (!request.HasJsonContentType())
+                return null;
+
+            JsonElement body = await request.ReadFromJsonAsync<JsonElement>(cancellationToken);
+            if (body.ValueKind != JsonValueKind.Object)
+                return null;
+
+            // The generic Table dictionary requires CLR scalar values, not boxed JsonElements.
+            Dictionary<string, object> result = new(StringComparer.OrdinalIgnoreCase);
+            foreach (JsonProperty field in body.EnumerateObject())
+            {
+                string name = field.Name;
+                if (name.Equals(nameof(EntityKeyKind.PartitionKey), StringComparison.OrdinalIgnoreCase)
+                    || name.Equals(nameof(EntityKeyKind.RowKey), StringComparison.OrdinalIgnoreCase)
+                    || name.Equals(nameof(EntityKeyKind.Timestamp), StringComparison.OrdinalIgnoreCase)
+                    || field.Value.ValueKind == JsonValueKind.Null)
+                    continue;
+
+                if (name.Equals(nameof(EntityKeyKind.ETag), StringComparison.OrdinalIgnoreCase))
+                {
+                    if (create || field.Value.ValueKind != JsonValueKind.String)
+                        return null;
+                    if (String.IsNullOrWhiteSpace(field.Value.GetString()))
+                        continue;
+                    name = nameof(EntityKeyKind.ETag);
+                }
+
+                object? scalar = field.Value.ValueKind switch
+                {
+                    JsonValueKind.String => field.Value.GetString(),
+                    JsonValueKind.True or JsonValueKind.False => field.Value.GetBoolean(),
+                    JsonValueKind.Number when field.Value.TryGetInt64(out long integer) => integer,
+                    JsonValueKind.Number when field.Value.TryGetDouble(out double number) && Double.IsFinite(number) => number,
+                    _ => null,
+                };
+                if (scalar == null || String.IsNullOrWhiteSpace(name) || name.Contains('@')
+                    || name.StartsWith("odata.", StringComparison.OrdinalIgnoreCase) || !result.TryAdd(name, scalar))
+                    return null;
+            }
+            return result.Count > (result.ContainsKey(nameof(EntityKeyKind.ETag)) ? 1 : 0) ? result : null;
         }
     }
 }

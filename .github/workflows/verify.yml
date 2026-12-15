@@ -12,6 +12,11 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      azurite:
+        image: mcr.microsoft.com/azure-storage/azurite:3.35.0
+        ports:
+          - 10002:10002
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v6
@@ -24,6 +29,8 @@ jobs:
       - name: Build
         run: dotnet build Niobium.Identity.API.slnx --configuration Release --no-restore --nologo
       - name: Test authentication and Profile authorization
+        env:
+          IDENTITY_AZURITE: 'true'
         run: dotnet run --project src/Niobium.Identity.API.Core.Tests --configuration Release --no-build -- --report-trx --results-directory artifacts/identity-tests
       - name: Upload test evidence
         if: always()

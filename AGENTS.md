@@ -33,9 +33,11 @@ Identity uses the service slug `identity` and compact prefix `niobiumidentity`.
 ## GitHub environment settings
 
 Use the same variable or secret name for the same purpose in every GitHub
-environment. Each environment owns its values. Reserve TEST_ or PROD_ for
-a purpose exclusive to one environment. Update the [Profile settings guide](docs/identity-profile-environments.md#invoicing-profile-settings)
-and deployment tests when changing the Invoicing grant.
+environment. Each environment owns its values. Use `TEST_` for inputs consumed only by tests, including read-only production checks.
+Follow [the application contract](docs/profile-applications.md) and update the
+[Profile settings guide](docs/identity-profile-environments.md#profile-grants)
+and deployment tests when changing workload grants. Preserve each exact client,
+logical App ID, operation and role requirement independently.
 
 ## Niobium-wide integration environment boundary
 

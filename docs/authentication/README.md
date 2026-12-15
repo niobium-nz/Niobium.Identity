@@ -2,6 +2,13 @@
 
 This is the canonical shared documentation for the owner-approved Niobium authentication redesign. Invoicing-specific scopes, biller mappings, MCP clients and login branding belong in Niobium.Invoicing, not in Identity.
 
+## Start here
+
+**Providers** should review the [workload policy](profile-authorization-implementation.md)
+and [per-environment deployment](../identity-profile-environments.md).
+**Consumers** should follow [the registration and Profile examples](../profile-applications.md)
+and [key definitions](../model-contracts.md#registration-and-profile-keys).
+
 ## Reading order
 
 1. [Architecture and ownership](architecture.md): responsibilities, trust boundaries and a second integration.
@@ -11,9 +18,9 @@ This is the canonical shared documentation for the owner-approved Niobium authen
 
 The diagrams are Mermaid source embedded in Markdown for review and rendering by compatible repository viewers. The surrounding text explains each diagram without depending on a renderer.
 
-## Status and evidence
+## Historical review baselines
 
-The design decisions come from the owner-supplied **Niobium authentication and MCP OAuth redesign review**, reviewed on 11 December 2026. These guides distinguish the published framework, the service implementation candidate and actual deployment/activation evidence.
+The design decisions come from the owner-supplied **Niobium authentication and MCP OAuth redesign review**, reviewed on 11 December 2026. These guides distinguish the published framework, the service implementation and actual deployment/activation evidence.
 
 | Repository | Inspected reference | What it establishes |
 | --- | --- | --- |
@@ -21,6 +28,17 @@ The design decisions come from the owner-supplied **Niobium authentication and M
 | Niobium | [Merge `15f1f77`](https://github.com/niobium-nz/Niobium/commit/15f1f77b19f4880993d32459e706adbaa0ca22cc), published as [5.0.0](https://www.nuget.org/packages/Niobium.Platform.Identity/5.0.0) | Released RFC 8693 exchange, corrected RSA key lifetime and shared redirect protection |
 | Niobium.Invoicing | Main `1771a4ba67b7b9c35f04e0f98a5cc15154ccd0e5` | Pre-OAuth service implementation with the patched cryptography dependency |
 
-The Profile implementation upgrades Identity's existing direct Niobium references together to **5.0.0**, without substituting source-project references. Profile authorization tests use signed synthetic tokens and an intercepted metadata transport. The current PR checks remain the authority for the latest head's build, tests and TEST deployment.
+## Current implementation
 
-A successful pipeline does not supply the real `ProfileWorkloadClients` allowlist or prove that a live integrating service is authorized. Empty/default workload policy denies access. Complete the [activation checks](profile-authorization-implementation.md) before approving production rollout. The central email challenge-delivery implementation and Invoicing's own OAuth deployment are separate workstreams.
+Identity uses the [published 5.0.0 packages](../../src/Niobium.Identity.API.Core/Niobium.Identity.API.Core.csproj).
+[Profile authorization](../../src/Niobium.Identity.API.Core/ProfileServiceAuthorizor.cs)
+checks the exact client, logical App ID, operation and optional role.
+Empty workload policy denies all service callers. The service also supports
+direct own-profile assertions. [Activation](profile-authorization-implementation.md)
+requires checking each environment's actual grants. A green build alone
+cannot verify a live workload call.
+
+Invoicing implements its own MCP OAuth server and application exchange.
+See [the rollout checklist](rollout-and-acceptance.md) for sign-in,
+registration, isolation and live verification. Identity's email challenge
+delivery remains a separate limitation.

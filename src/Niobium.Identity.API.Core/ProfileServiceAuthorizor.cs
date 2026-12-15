@@ -138,8 +138,9 @@ namespace Niobium.Identity.API
                     || !Guid.TryParse(clientClaim, out Guid clientId) || clientId == Guid.Empty)
                     return false;
 
-                ProfileWorkloadClient? grant = this.configured.ProfileWorkloadClients.SingleOrDefault(client => client.ClientId == clientId);
-                if (grant == null || !grant.ProfileTenants.Contains(profileTenant)
+                ProfileWorkloadClient? grant = this.configured.ProfileWorkloadClients.SingleOrDefault(
+                    client => client.ClientId == clientId && client.ProfileTenants.Contains(profileTenant));
+                if (grant == null
                     || (operation == ProfileOperation.Read ? !grant.CanRead : !grant.CanWrite))
                     return false;
 
