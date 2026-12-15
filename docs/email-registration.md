@@ -73,8 +73,8 @@ production into inspection mode.
 
 Invoicing's separate TEST runners can use short-lived, read-only, HTTPS Table
 service SAS credentials. Scope each to the exact email partition of one test
-application. Reserve only `ivc+` through `ivc+~` for candidate tests and
-`ivt+` through `ivt+~` for the independent test suite. The consumer's runner
+application. Reserve only `ivc-` through `ivc-~` for candidate tests and
+`ivt-` through `ivt-~` for the independent test suite. The consumer's runner
 secret is `TEST_IDENTITY_LOGIN_READ_SAS`. Never grant access to other Login
 rows, Users or Profiles. Review retention of synthetic accounts and profiles
 with both service owners. Ordinary invoice email delivery is a separate test.
