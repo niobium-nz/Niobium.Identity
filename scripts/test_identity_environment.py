@@ -74,33 +74,18 @@ class IdentityEnvironmentTests(unittest.TestCase):
                 with self.subTest(stage=stage, hosts=hosts), self.assertRaises(check.BoundaryError):
                     verify(hosts, ep)
 
-    def test_profile_requires_both_environment_scoped_settings(self):
+    def test_both_stages_project_and_verify_the_full_policy(self):
         test, prod = (self.root / ".github/workflows/azure-deploy.yml").read_text().split("\n  prod:")
         for stage, job in (("test", test), ("prod", prod)):
             self.assertIn(f"environment: '{stage}'", job)
-            for field in ("WORKLOAD_CLIENT_ID", "PARTITION_ID"):
-                self.assertIn(f"PROFILE_{field}: " + "${{ vars.INVOICING_PROFILE_" + field + " }}", job)
-            self.assertNotRegex(job, r"(?:vars|secrets)\.(?:TEST|PROD)_INVOICING_PROFILE_")
-            self.assertIn("PROFILEWORKLOADCLIENTS__0__CANREAD: 'true'", job)
-            self.assertIn("PROFILEWORKLOADCLIENTS__0__CANWRITE: 'false'", job)
-
+            for suffix in ("CLIENT_ID", "ID", "CAN_READ", "CAN_WRITE", "REQUIRED_ROLE", "GRANTS"):
+                field = "PROFILE_APP_" + suffix
+                self.assertIn(field + ": " + "${{ vars." + field + " }}", job)
+            self.assertNotIn("PROFILEWORKLOADCLIENTS__", job)
+            self.assertNotRegex(job, r"(?:vars|secrets)\.\w+_PROFILE_")
         self.assertIn("run: *publish", prod)
-        check_grant = test.split("run: &publish |\n", 1)[1].split("azd package", 1)[0]
-        prefix = "APPSETTING_IDENTITYAPIOPTIONS__PROFILEWORKLOADCLIENTS__0__"
-        check_grant += f'echo "${prefix}CLIENTID" "${prefix}PROFILETENANTS__0"'
-        for client, partition, valid in (
-            ("caller", "partition", True),
-            ("", "", False),
-            ("caller", "", False),
-            ("", "partition", False),
-            (" ", "partition", False),
-            ("caller", " ", False),
-        ):
-            with self.subTest(client=client, partition=partition):
-                settings = {"PROFILE_WORKLOAD_CLIENT_ID": client, "PROFILE_PARTITION_ID": partition}
-                result = subprocess.run(["bash", "-ec", check_grant], env=settings, capture_output=True)
-                self.assertEqual(valid, result.returncode == 0, result.stderr)
-                self.assertEqual(b"caller partition" if valid else b"", result.stdout.strip())
+        self.assertLess(test.index("grants=$(python3 scripts/profile_grants.py)"), test.index("azd package"))
+        self.assertIn('export "$setting"', test)
 
     def test_normal_pipelines_use_mandatory_azd_hooks(self):
         jobs = (self.root / ".github/workflows/azure-deploy.yml").read_text().split("\n  prod:", 1)
@@ -111,7 +96,8 @@ class IdentityEnvironmentTests(unittest.TestCase):
             self.assertTrue(f"AZURE_ENV_NAME: '{stage}'" in lines, "Publish step must pin its tier.")
             self.assertTrue(f"AZURE_RESOURCE_GROUP: '{self.policy[stage]['resourceGroup']}'" in lines, "Publish step must pin its resource group.")
             self.assertLess(lines.index("azd package --no-prompt"), lines.index("azd provision --no-state --no-prompt"))
-            self.assertEqual("fi", lines[lines.index("azd deploy --no-prompt")-1])
+            self.assertEqual(["fi", "python3 scripts/profile_grants.py --verify"],
+                             lines[lines.index("azd deploy --no-prompt")-2:lines.index("azd deploy --no-prompt")])
         cfg = (self.root / "azure.yaml").read_text().split("\ninfra:",1)[0]
         self.assertNotIn("continueOnError", cfg)
         pre = re.search(r"  preprovision:\n    - shell: sh\n      run: ([^\n]+)\n    - shell: pwsh\n      run: ./infra/scripts/SetAppSettings.ps1", cfg)

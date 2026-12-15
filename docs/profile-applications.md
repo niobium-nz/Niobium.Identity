@@ -208,8 +208,7 @@ private queue. A browser user cannot claim W1 by supplying its ID.
 The [runtime policy](../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
 supports different rights per client and application. The
 [deployment guide](identity-profile-environments.md#profile-grants)
-distinguishes runtime capability from the grants supplied by the release.
-Track [environment naming](https://github.com/niobium-nz/Niobium.Identity/issues/10)
+explains per-environment grants and how to remove a single pair. See [environment naming](https://github.com/niobium-nz/Niobium.Identity/issues/10)
 and [multi-application provisioning](https://github.com/niobium-nz/Niobium.Identity/issues/11).
 
 Self-registration requires a workload grant for both GET and PUT in the
