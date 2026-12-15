@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Hosting;
 using Niobium.Platform;
@@ -22,6 +23,7 @@ namespace Niobium.Identity.API.Server
 
             Platform.Functions.DependencyModule.AddPlatform(builder);
             builder.AddCore();
+            builder.Services.AddSingleton<IEmailCodeSender, NotificationEmailCodeSender>();
             return builder;
         }
 

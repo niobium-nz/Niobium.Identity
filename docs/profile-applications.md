@@ -38,8 +38,7 @@ Use actual GUIDs in API calls.
 2. Suppose the account GUID U1 is `1a2b3c4d-1111-4000-8000-000000000001`.
    The User partition is `1a2b3c4d`, the User row key is the complete GUID
    and the Login record's `User` field contains that same GUID.
-3. [Registration](../src/Niobium.Identity.API.Core/LoginRequestHandler.cs)
-   creates the User and Login rows. It does not require or create a Profile.
+3. [Email registration](email-registration.md) starts with a pending Login and creates the User after verification. It does not require or create a Profile.
    [Authentication](../src/Niobium.Identity.API.Core/Authenticator.cs)
    follows the account reference. The [assertion issuer](../src/Niobium.Identity.API.Core/AuthenticationDomain.cs)
    uses the selected app for the application claim and audience and the
