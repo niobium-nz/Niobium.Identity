@@ -5,7 +5,7 @@ namespace Niobium.Identity.API
 {
 #pragma warning disable CS8618
     [method: SetsRequiredMembers]
-    internal class Login() : ITrackable
+    internal partial class Login() : ITrackable
     {
         [EntityKey(EntityKeyKind.PartitionKey)]
         public required string PartitionKey { get; set; }
@@ -18,6 +18,10 @@ namespace Niobium.Identity.API
 
         [EntityKey(EntityKeyKind.ETag)]
         public string? ETag { get; set; }
+
+        public bool RegistrationPending { get; set; }
+
+        public Guid? RegistrationID { get; set; }
 
         public DateTimeOffset? Created { get; set; }
 

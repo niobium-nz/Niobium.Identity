@@ -1,0 +1,236 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Azure.Data.Tables;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Moq;
+using Niobium.Database.StorageTable;
+using Niobium.Identity.API.Server;
+using Niobium.Notification;
+
+namespace Niobium.Identity.API.Core.Tests;
+
+[TestClass]
+public sealed class EmailRegistrationTests
+{
+    private const string Address = "person@example.invalid";
+    private static IdentityAPIOptions Settings(params Guid[] apps) => new()
+    {
+        SelfRegistrationApps = apps, EmailCodeKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
+        SelfRegistrationLimitPerMinute = 100,
+    };
+
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private sealed class Transport(bool test) : IEmailCodeSender
+    {
+        public bool InspectInTest => test;
+        public int Sends { get; private set; }
+        public string? LastCode { get; private set; }
+        public bool Offline { get; set; }
+
+        public Task SendAsync(Guid application, string mailbox, Guid challenge, string code, CancellationToken cancellationToken)
+        {
+            Assert.IsFalse(test, "No real or simulated email should be sent from TEST.");
+            if (Offline) throw new IOException();
+            Sends++;
+            LastCode = code;
+            NotifyCommand command = JsonSerializer.Deserialize<NotifyCommand>(
+                NotificationEmailCodeSender.Build(application, mailbox, challenge, code).Body.ToString(), JsonSerializerOptions.Web)!;
+            Assert.AreEqual(application, command.Tenant);
+            Assert.AreEqual("EmailVerification", command.Channel);
+            Assert.AreEqual(mailbox, command.Destination);
+            Assert.AreEqual(code, command.Parameters["VerificationCode"].ToString());
+            Assert.AreEqual($"identity-email-{challenge:N}", command.ID);
+            return Task.CompletedTask;
+        }
+    }
+
+    [TestMethod]
+    public async Task Only_the_hosted_TEST_provider_supports_inspection_and_never_opens_a_sender()
+    {
+        foreach (string site in new[] { "niobiumidentity-func-test", "niobiumidentity-func-prod", "local", "" })
+        {
+            IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                { ["WEBSITE_SITE_NAME"] = site, ["TEST_ENVIRONMENT"] = "test" }).Build();
+            await using NotificationEmailCodeSender sender = new(configuration);
+            Assert.AreEqual(site == "niobiumidentity-func-test", sender.InspectInTest);
+            Assert.AreEqual(site == "niobiumidentity-func-prod" ? "niobiumnotify-sb-prod.servicebus.windows.net" : null,
+                NotificationEmailCodeSender.NamespaceFor(site));
+        }
+    }
+
+    [TestMethod]
+    public async Task Anonymous_requests_never_accept_user_ids_or_override_delivery_and_never_echo_codes()
+    {
+        Guid app = Guid.NewGuid(), id = Guid.NewGuid();
+        Mock<IEmailRegistration> service = new(MockBehavior.Strict);
+        service.Setup(m => m.RequestAsync(app, Address, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EmailChallengeResult(EmailChallengeStatus.Accepted, id));
+        EmailChallenges endpoint = new(service.Object);
+        async Task<IActionResult> Send(string payload, string query = "", string media = "application/json")
+        {
+            DefaultHttpContext context = new();
+            context.Request.QueryString = new(query);
+            context.Request.ContentType = media;
+            context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(payload));
+            var result = await endpoint.RunAsync(context.Request, app, default);
+            Assert.AreEqual("no-store", context.Response.Headers.CacheControl.ToString());
+            return result;
+        }
+        const string body = """{"email":"person@example.invalid"}""";
+        var result = (ObjectResult)await Send(body);
+        Assert.AreEqual(202, result.StatusCode);
+        Assert.AreEqual(JsonSerializer.Serialize(new { challengeId = id }), JsonSerializer.Serialize(result.Value));
+        foreach (string bad in new[] { "{", "null", new string('x', 1025), body.Insert(1, "\"User\":\"chosen\","),
+            body.Insert(1, "\"test\":true,"), body.Insert(1, "\"email\":\"duplicate\",") })
+            Assert.AreEqual(400, ((IStatusCodeActionResult)await Send(bad)).StatusCode);
+        Assert.IsInstanceOfType<BadRequestResult>(await Send(body, "?email=other"));
+        Assert.IsInstanceOfType<BadRequestResult>(await Send(body, media: "text/plain"));
+    }
+
+    [TestMethod]
+    public async Task Registration_requires_opted_in_app_valid_address_dedicated_key_and_available_capacity()
+    {
+        Guid app = Guid.NewGuid();
+        var options = Settings(app);
+        options.SelfRegistrationLimitPerMinute = 1;
+        using EmailRegistrationPolicy policy = new(Options.Create(options));
+        EmailRegistration service = new(new(() => throw new AssertFailedException()),
+            new(() => throw new AssertFailedException()), new Transport(true), policy, new Clock());
+        Assert.AreEqual(EmailChallengeStatus.Disabled, (await service.RequestAsync(Guid.NewGuid(), Address, default)).Status);
+        foreach (string bad in new[] { "a", "a@b", "a|b@test.invalid", "person:other@test.invalid", "a/b@example.invalid",
+            "A <a@test.invalid>", " bad@test.invalid", "bad@example.invalid\n", new string('a', 39) + "@test.invalid" })
+            Assert.AreEqual(EmailChallengeStatus.Invalid, (await service.RequestAsync(app, bad, default)).Status);
+        using var lease = policy.Acquire();
+        Assert.AreEqual(EmailChallengeStatus.Limited, (await service.RequestAsync(app, Address, default)).Status);
+        options.SelfRegistrationApps = [app, app];
+        Assert.IsNull(policy.KeyFor(app));
+        options.SelfRegistrationApps = [app, Guid.Empty];
+        Assert.IsNull(policy.KeyFor(app));
+        options.SelfRegistrationApps = [app];
+        foreach (var bad in new[] { null, "", "@Microsoft.KeyVault(SecretUri=...)", Convert.ToBase64String(new byte[32]) })
+        {
+            options.EmailCodeKey = bad;
+            Assert.IsNull(policy.KeyFor(app));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task A_single_verified_challenge_creates_or_resumes_only_its_app_login(bool inspect)
+    {
+        if (Environment.GetEnvironmentVariable("IDENTITY_AZURITE") != "true")
+            Assert.Inconclusive("Run with IDENTITY_AZURITE=true and Azurite on loopback.");
+        TableServiceClient storage = new("UseDevelopmentStorage=true");
+        string loginTable = $"SignUpLogin{Guid.NewGuid():N}", userTable = $"SignUpUser{Guid.NewGuid():N}";
+        await storage.CreateTableAsync(loginTable);
+        try
+        {
+            await storage.CreateTableAsync(userTable);
+            Mock<IAzureTableClientFactory> factory = new(MockBehavior.Strict);
+            foreach (string table in new[] { loginTable, userTable })
+                factory.Setup(f => f.CreateClientAsync(It.IsAny<IEnumerable<DatabasePermissions>>(), table,
+                    It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(storage);
+            var logins = new CloudTableRepository<Login>(factory.Object, NullLogger<CloudTableRepository<Login>>.Instance)
+                { TableName = loginTable };
+            var users = new CloudTableRepository<User>(factory.Object, NullLogger<CloudTableRepository<User>>.Instance)
+                { TableName = userTable };
+            Guid app = Guid.NewGuid(), other = Guid.NewGuid();
+            using EmailRegistrationPolicy policy = new(Options.Create(Settings(app, other)));
+            Transport sender = new(inspect);
+            Clock clock = new();
+            EmailRegistration service = new(new(() => logins), new(() => users), sender, policy, clock);
+            async Task<Login> Get(Guid scope) => (await logins.RetrieveAsync(
+                Login.BuildPartitionKey(AuthenticationKind.Email, scope.ToKey()), Address))!;
+            async Task<(Guid Id, string Code)> Request(Guid scope, bool advance = true)
+            {
+                if (advance) clock.Now += TimeSpan.FromMinutes(1);
+                EmailChallengeResult result = await service.RequestAsync(scope, Address, default);
+                Assert.AreEqual(EmailChallengeStatus.Accepted, result.Status);
+                Login item = await Get(scope);
+                Assert.AreEqual(result.Challenge, item.Challenge);
+                string code = inspect ? item.TestEmailCode : sender.LastCode!;
+                Assert.AreEqual(8, code.Length);
+                Assert.IsTrue(code.All(Char.IsAsciiDigit));
+                Assert.IsNull(item.Credentials);
+                Assert.AreNotEqual(code, item.Proof);
+                if (!inspect) Assert.AreEqual(String.Empty, item.TestEmailCode);
+                return (result.Challenge, code);
+            }
+            var first = await Request(app);
+            Login pending = await Get(app);
+            Assert.IsTrue(pending.RegistrationPending);
+            Assert.AreEqual(Guid.Empty, pending.User);
+            Assert.IsFalse(storage.GetTableClient(userTable).Query<TableEntity>().Any());
+            Assert.AreEqual(EmailChallengeStatus.Limited, (await service.RequestAsync(app, Address, default)).Status);
+            Assert.IsNull(await service.VerifyAsync(other, Address, first.Id, first.Code, default));
+            Assert.IsNull(await service.VerifyAsync(app, "someone@example.invalid", first.Id, first.Code, default));
+            var superseding = await Request(app);
+            Assert.IsNull(await service.VerifyAsync(app, Address, first.Id, first.Code, default));
+            string wrong = superseding.Code == "00000000" ? "11111111" : "00000000";
+            for (int i = 0; i < 5; ++i)
+                Assert.IsNull(await service.VerifyAsync(app, Address, superseding.Id, wrong, default));
+            Assert.IsNull(await service.VerifyAsync(app, Address, superseding.Id, superseding.Code, default));
+            Assert.AreEqual(String.Empty, (await Get(app)).TestEmailCode);
+            var stale = await Request(app);
+            clock.Now += TimeSpan.FromMinutes(10);
+            Assert.IsNull(await service.VerifyAsync(app, Address, stale.Id, stale.Code, default));
+            var valid = await Request(app);
+            Task<Guid?> Redeem() => service.VerifyAsync(app, Address, valid.Id, valid.Code, default);
+            var outcomes = await Task.WhenAll(Redeem(), Redeem());
+            Guid user = outcomes.Single(result => result.HasValue)!.Value;
+            Assert.AreNotEqual(Guid.Empty, user);
+            Assert.IsNull(await Redeem());
+            Login login = await Get(app);
+            Assert.IsFalse(login.RegistrationPending);
+            Assert.AreEqual(user, login.User);
+            Assert.AreEqual(String.Empty, login.TestEmailCode);
+            Assert.AreEqual(String.Empty, login.Proof);
+            var account = await users.RetrieveAsync(User.BuildPartitionKey(user), User.BuildRowKey(user));
+            Assert.IsNotNull(account);
+            Assert.AreEqual(login.RegistrationID, account.RegistrationID);
+            var another = await Request(other);
+            Guid? second = await service.VerifyAsync(other, Address, another.Id, another.Code, default);
+            Assert.IsNotNull(second);
+            Assert.AreNotEqual(user, second);
+            // A verified retry can finish the final ETag update after an interrupted creation.
+            login.RegistrationPending = true;
+            await logins.UpdateAsync(login);
+            var retry = await Request(app, advance: false);
+            Assert.AreEqual(user, await service.VerifyAsync(app, Address, retry.Id, retry.Code, default));
+            clock.Now += TimeSpan.FromMinutes(1);
+            Assert.AreEqual(EmailChallengeStatus.Limited, (await service.RequestAsync(app, Address, default)).Status);
+            clock.Now += TimeSpan.FromHours(1);
+            var returning = await Request(app);
+            Assert.AreEqual(user, await service.VerifyAsync(app, Address, returning.Id, returning.Code, default));
+            account.Disabled = true;
+            await users.UpdateAsync(account);
+            var disabled = await Request(app);
+            Assert.IsNull(await service.VerifyAsync(app, Address, disabled.Id, disabled.Code, default));
+            if (inspect)
+                Assert.AreEqual(0, sender.Sends);
+            else
+            {
+                sender.Offline = true;
+                clock.Now += TimeSpan.FromMinutes(1);
+                Assert.AreEqual(EmailChallengeStatus.Unavailable, (await service.RequestAsync(app, Address, default)).Status);
+            }
+        }
+        finally
+        {
+            await storage.DeleteTableAsync(loginTable);
+            await storage.DeleteTableAsync(userTable);
+        }
+    }
+}

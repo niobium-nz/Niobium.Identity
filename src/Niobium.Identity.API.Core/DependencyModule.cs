@@ -31,6 +31,9 @@ namespace Niobium.Identity.API
 
             builder.Services.AddSingleton<ProfileServiceAuthorizor>();
             builder.Services.AddTransient<IAuthenticator, Authenticator>();
+            builder.Services.AddSingleton(TimeProvider.System);
+            builder.Services.AddSingleton<EmailRegistrationPolicy>();
+            builder.Services.AddTransient<IEmailRegistration, EmailRegistration>();
             builder.Services.AddTransient<ILoginRequestHandler, EmailLoginRequestHandler>();
             builder.Services.AddTransient<ILoginRequestHandler, PasswordLoginRequestHandler>();
             builder.Services.AddDomain<AuthenticationDomain, User>();

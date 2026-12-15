@@ -16,7 +16,12 @@ The [Authenticate Function](../../src/Niobium.Identity.API.Server/Authenticate.c
 
 Exceptions raised by dependencies also pass through the host's error handling; the table is not a promise of every deployed error shape. The existing framework Channel `RequestIDTokenAsync` reads these headers. Moving the **service token exchange** to JSON does not silently change Identity's authentication/challenge API.
 
-The [Core composition](../../src/Niobium.Identity.API.Core/DependencyModule.cs) registers Email and Password handlers. Email uses the shared [TOTPLoginRequestHandler](../../src/Niobium.Identity.API.Core/TOTPLoginRequestHandler.cs); it is not a separately registered TOTP endpoint. OAuth handler source is not proof that a provider is enabled in composition. Most importantly, [EmailLoginRequestHandler.ChallengeAsync](../../src/Niobium.Identity.API.Core/EmailLoginRequestHandler.cs) currently returns `Task.CompletedTask`: email challenge delivery is not implemented there. Do not claim an end-to-end email/TOTP login works merely because handler or UI classes exist. Delivery, challenge security, expiry, retry limits and reuse/consumption require implementation review and tests.
+The [Core composition](../../src/Niobium.Identity.API.Core/DependencyModule.cs)
+registers the existing password handler and [verified email](../email-registration.md).
+Request a code from `POST /applications/{app-guid}/email-challenges`. Complete
+the same browser transaction through `POST /auth`. Production uses Notification.
+In TEST inspect the code in the exact synthetic Login row. OAuth provider
+source alone does not enable provider sign-in.
 
 ## Service-owned challenge flow - required target
 
@@ -29,7 +34,7 @@ sequenceDiagram
     User->>UI: Start login within service transaction
     UI->>ID: Authentication request for registered integration
     alt Challenge required
-        ID-->>UI: Challenge kind and challenge subject
+        ID-->>UI: Opaque email challenge ID
         UI-->>User: Request challenge response
         User->>UI: Challenge response
         UI->>ID: Complete authentication for same integration
@@ -40,7 +45,7 @@ sequenceDiagram
     AS-->>UI: Complete authorized service transaction
 ```
 
-This diagram is a design requirement, not evidence that the email delivery stub or browser transaction has been completed. Keep credentials and assertions out of query strings, logs and analytics. The service must bind the result to the correct login transaction and browser context; an arbitrary successful assertion submission is not sufficient to complete someone else's authorization request.
+Check the actual registration and delivery configuration for each application before activation. Keep credentials and assertions out of query strings, logs and analytics. The service must bind the result to the correct login transaction and browser context; an arbitrary successful assertion submission is not sufficient to complete someone else's authorization request.
 
 ## Assertion contract
 

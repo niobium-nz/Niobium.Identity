@@ -18,6 +18,8 @@ namespace Niobium.Identity.API
         [EntityKey(EntityKeyKind.ETag)]
         public string? ETag { get; set; }
 
+        public Guid? RegistrationID { get; set; }
+
         public DateTimeOffset? Created { get; set; }
 
         public bool Disabled { get; set; }

@@ -39,10 +39,15 @@
     <PackageReference Include="Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore" Version="2.1.1" />
     <PackageReference Include="Microsoft.Azure.Functions.Worker.Sdk" Version="2.1.0" />
     <PackageReference Include="Niobium.Platform.Functions" Version="5.0.0" />
+    <PackageReference Include="Niobium.Notification.Contracts" Version="2.0.26" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Niobium.Identity.API.Core\Niobium.Identity.API.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Niobium.Identity.API.Core.Tests" />
   </ItemGroup>
 
 </Project>

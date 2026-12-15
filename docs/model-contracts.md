@@ -31,8 +31,9 @@ Several applications may share one deployed service.
 | [User](../src/Niobium.Identity.API.Core/User.cs) | The first eight hexadecimal characters of the GUID form the partition. The full GUID is the row key. |
 | [Profile](../src/Niobium.Identity.API.Server/Profile.cs) | The partition is the logical App ID. Within it the consumer chooses a unique Profile GUID. GET and PUT take both nonempty GUIDs as `/profile/{tenant}/{user}`, meaning `/profile/{appId}/{profileId}`. |
 
-[SetupNewLoginAsync](../src/Niobium.Identity.API.Core/LoginRequestHandler.cs)
-establishes the account and login.
+[Verified email](email-registration.md) starts with a pending Login row.
+The [registration service](../src/Niobium.Identity.API.Core/EmailRegistration.cs)
+creates the User only after it consumes a valid code.
 [Authenticator](../src/Niobium.Identity.API.Core/Authenticator.cs) resolves
 the account from `Login.User`. For example, the email method under A1 stores
 `60|A1` and `person@example.invalid` with `User = U1`. The username method

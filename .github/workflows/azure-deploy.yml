@@ -82,6 +82,7 @@ jobs:
           APPSETTING_IDENTITYSERVICEOPTIONS__TOKENVALIDITY: '01:00:00'
           APPSETTING_IDENTITYAPIOPTIONS__TENANTID: '0bc0ab9b-a65a-4435-830b-9f66e52b5769'
           APPSETTING_IDENTITYAPIOPTIONS__APPLICATIONID: 'e514f381-77cd-4ce9-ab6c-1a960fc7d9ed'
+          EMAIL_REGISTRATION_APP_IDS: ${{ vars.EMAIL_REGISTRATION_APP_IDS }}
           PROFILE_APP_CLIENT_ID: ${{ vars.PROFILE_APP_CLIENT_ID }}
           PROFILE_APP_ID: ${{ vars.PROFILE_APP_ID }}
           PROFILE_APP_CAN_READ: ${{ vars.PROFILE_APP_CAN_READ }}
@@ -95,6 +96,10 @@ jobs:
           while IFS= read -r setting; do
             export "$setting"
           done <<< "$grants"
+          registration=$(python3 scripts/email_registration.py)
+          while IFS= read -r setting; do
+            if [[ -n "$setting" ]]; then export "$setting"; fi
+          done <<< "$registration"
           azd package --no-prompt
           if [[ "${{ inputs.force_provision }}" == "true" || "${{ steps.infra-changes.outputs.changed }}" == "true" ]]; then
             azd provision --no-state --no-prompt
@@ -102,6 +107,7 @@ jobs:
             echo "Skipping azd provision because it was not forced and neither infra/ nor this workflow changed."
           fi
           python3 scripts/profile_grants.py --verify
+          python3 scripts/email_registration.py --verify
           azd deploy --no-prompt
       
   prod:
@@ -167,6 +173,7 @@ jobs:
           APPSETTING_IDENTITYSERVICEOPTIONS__TOKENVALIDITY: '720'
           APPSETTING_IDENTITYAPIOPTIONS__TENANTID: '0bc0ab9b-a65a-4435-830b-9f66e52b5769'
           APPSETTING_IDENTITYAPIOPTIONS__APPLICATIONID: 'e514f381-77cd-4ce9-ab6c-1a960fc7d9ed'
+          EMAIL_REGISTRATION_APP_IDS: ${{ vars.EMAIL_REGISTRATION_APP_IDS }}
           PROFILE_APP_CLIENT_ID: ${{ vars.PROFILE_APP_CLIENT_ID }}
           PROFILE_APP_ID: ${{ vars.PROFILE_APP_ID }}
           PROFILE_APP_CAN_READ: ${{ vars.PROFILE_APP_CAN_READ }}

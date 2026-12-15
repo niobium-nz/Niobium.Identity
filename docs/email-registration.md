@@ -1,0 +1,121 @@
+# Verified email registration and sign-in
+
+Niobium.Identity verifies control of an email address for one registered
+application. The consumer owns the browser, account selection, OAuth
+transaction and any later business registration. Invoicing uses its selected
+management group as the App ID. A valid Identity account can exist without a
+Profile. See [examples](profile-applications.md) and
+[the owner decision](https://github.com/niobium-nz/Niobium.Identity/issues/17).
+
+## Consumer contract
+
+1. Resolve a registered application in the same environment. Bind it to the
+   original browser session and its request proof. Send
+   `POST /applications/{app-guid}/email-challenges` over HTTPS with
+   `Content-Type: application/json` and one field,
+   `{"email":"person@example.invalid"}`. The example is synthetic. Never
+   send client credentials, a profile ID, a user ID or a delivery override.
+   Use a bare ASCII mailbox. The current Notification destination limit is
+   50 characters. Identity preserves the local part and lowercases the domain.
+2. HTTP 202 contains only `{"challengeId":"<guid>"}`. This confirms the request
+   was accepted. It says nothing about account existence or mailbox delivery.
+   Keep the ID, application and address bound to the same transaction.
+   An invalid request returns 400, a disabled app returns 404, throttling
+   returns 429 and a failed dependency can return 503. Do not issue access
+   after any of these failures. Restart an expired flow with a new request.
+3. Prompt for exactly eight digits, retaining leading zeros. For a successful
+   TEST request use the operator procedure below. In production the person
+   receives the code through Niobium.Notification. Submit `POST /auth` with
+   the existing Basic envelope. Base64-encode the UTF-8 representation of
+   `<app-guid>|<email>:EMAIL:<challenge-as-32-hex-digits>:<eight-digit-code>`.
+   Use TLS, send no query parameters, reject redirects and never log headers,
+   form values or assertions. The separate `PIN:` method is still available
+   for existing password users. The previous unverified email challenge stub
+   and its legacy codes cannot establish an email session.
+4. Require HTTP 200 and exactly one bearer assertion from the Authorization
+   response header. Validate its signature, issuer, lifetime, subject and
+   selected audience/application. Deny an unknown or switched app. A consumer
+   must not automatically link an email to a similarly named password login.
+   Reuse the signed user GUID when different login methods already point to it.
+5. A first sign-in creates the Identity user. The consumer can now ask for
+   its own registration details. Invoicing checks the billing profile using
+   `(App ID, verified User ID)` and can create it using its authorized
+   workload. A website biller or customer without an account never needs
+   to enter this sign-in flow.
+
+## Operator setup
+
+| Setting or resource | Scope and purpose |
+| --- | --- |
+| `EMAIL_REGISTRATION_APP_IDS` | GitHub environment variable with comma-separated, nonempty, distinct registered App GUIDs. Empty disables the feature. Configure only approved apps. An app's Profile workload grant does not opt it into registration. |
+| `EMAIL-VERIFICATION-KEY` | Independent random 32-byte secret encoded in Base64 in each Identity Key Vault. The deployment projects only a Key Vault reference. Never reuse an assertion, OAuth, storage or password key. |
+| `Login` and `User` | The existing Identity tables for this tier. No consumer application needs direct Table permissions. |
+| Production Notification | The production Identity managed identity needs sender access to the production `notifycommand` queue. Provision the template described below for every participating app before activation. |
+
+Use [the approved environment map](identity-profile-environments.md). Prepare
+the key privately, check Key Vault resolution and deploy the corresponding
+consumer. When changing the allowlist, run the deployment with
+`force_provision`. The [settings check](../scripts/email_registration.py)
+rejects stale registrations, extra indexes and incorrect vault references.
+An unavailable or unresolved verification key disables challenges for that
+app. Rotating it invalidates outstanding codes.
+
+### TEST inspection
+
+The approved TEST host uses the same verification and identity rules.
+It never invokes Notification or Resend for sign-up. The operator retrieves
+only the requested synthetic row in `niobiumidentitystdtest`, table `Login`,
+partition `60|<app-guid>`, row key equal to the email. Read `TestEmailCode`
+privately and enter it in the original UI. The code cannot be obtained through
+a public HTTP response. The runtime determines this mode from the approved
+host identity. A request or a setting called `TEST_ENVIRONMENT` cannot switch
+production into inspection mode.
+
+Invoicing's separate TEST runners can use short-lived, read-only, HTTPS Table
+service SAS credentials. Scope each to the exact email partition of one test
+application. Reserve only `ivc+` through `ivc+~` for candidate tests and
+`ivt+` through `ivt+~` for the independent test suite. The consumer's runner
+secret is `TEST_IDENTITY_LOGIN_READ_SAS`. Never grant access to other Login
+rows, Users or Profiles. Review retention of synthetic accounts and profiles
+with both service owners. Ordinary invoice email delivery is a separate test.
+
+### Production delivery
+
+The approved production Identity host uses its managed identity to send
+`NotifyCommand` to `niobiumnotify-sb-prod.servicebus.windows.net`, queue
+`notifycommand`. The template tenant is the enabled logical App GUID. The
+channel is `EmailVerification`. Configure a verified sender, the application
+name and a template with `{{VERIFICATIONCODE}}` and `{{VALIDITYMINUTES}}`
+in the body. Use a subject such as “Verify your email”. Keep codes out of
+subject lines, telemetry and delivery identifiers. Example body follows.
+
+> Enter {{VERIFICATIONCODE}} in the sign-in window you opened. The code
+> expires in {{VALIDITYMINUTES}} minutes. If you did not request this code,
+> ignore this message.
+
+The message ID is derived from the challenge GUID and has a ten-minute
+queue lifetime. Restrict broker, delivery record and provider access because
+the message body necessarily includes a short-lived credential. An enqueue
+acknowledgement does not confirm final delivery. Production smoke testing
+must not send live codes or create test users.
+
+## Storage, limits and recovery
+
+The [Login model](../src/Niobium.Identity.API.Core/Login.Email.cs) stores
+one active challenge per app and address. The code is random and verification
+uses an HMAC bound to the app, address and challenge. A pending new Login
+has an empty User ID until verification. A fresh code supersedes the previous
+one. Each code expires in ten minutes. Five failed attempts exhaust it.
+Resending an outstanding code requires a minute. A successfully consumed
+challenge allows a new sign-in immediately. Five sends per hour per address
+and app are allowed. The deployment also limits requests to 30 per minute
+per worker process. Account for scale-out when setting upstream abuse limits.
+
+Each attempt updates the exact ETag before Identity can resolve a user.
+Success or exhaustion clears the verification proof and the TEST code.
+An untouched expired value cannot authenticate and is replaced at the next
+request. Production Login stores no readable verification code. A partial
+write can be completed after another verified request for the same app and
+mailbox. Create-only inserts and a matching registration ID prevent overwrites.
+Missing or disabled users fail closed. See the [storage tests](../src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs)
+and [email handler tests](../src/Niobium.Identity.API.Core.Tests/EmailLoginRequestHandlerTests.cs).

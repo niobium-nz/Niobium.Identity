@@ -40,5 +40,4 @@ cannot verify a live workload call.
 
 Invoicing implements its own MCP OAuth server and application exchange.
 See [the rollout checklist](rollout-and-acceptance.md) for sign-in,
-registration, isolation and live verification. Identity's email challenge
-delivery remains a separate limitation.
+registration, isolation and live verification. See [verified email](../email-registration.md) for account creation, TEST inspection and production delivery.
