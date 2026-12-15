@@ -19,7 +19,7 @@ before configuring an environment.
 
 ## How Identity stores registrations
 
-The following examples use A1, U1 and C1 as short labels for GUIDs.
+The following examples use A1, A2, U1, C1 and W1 as short labels for GUIDs.
 Use actual GUIDs in API calls.
 
 | Table | Partition key | Row key | Meaning |
@@ -122,12 +122,54 @@ Sharing a host never grants access by itself.
    [same-environment endpoint](identity-profile-environments.md).
    The [shared client](https://github.com/niobium-nz/Niobium/blob/15f1f77b19f4880993d32459e706adbaa0ca22cc/Niobium.Profile/GenericProfileService.cs#L20-L32)
    places both arguments directly in the route. Invoicing uses
-   `(managementGroupId, billerId)` for a biller profile. A user account
-   alone does not confer permission to act for a particular biller.
+   `(managementGroupId, billerId)` for a biller profile.
 5. In TEST verify authorized reads, rejected operations, cross-app
    isolation and missing rows. Keep credentials and profile data out of
    logs. Never try a different partition or environment to recover a
    missing record.
+
+## How Invoicing establishes a biller
+
+Invoicing uses one billing profile per biller. The following two paths
+use the same Profile API keys. The relationship to a user account is an
+Invoicing rule. Identity keeps Profile IDs generic for other consumers.
+
+### A user registers as a biller
+
+Anyone with a valid Identity ID token for A1 can register their own biller
+in Invoicing for free. No operator assignment or separate permission grant
+is needed. Identity account creation and Invoicing biller registration
+are separate steps.
+
+For this path, **Login.User = User.ID = biller ID = billing Profile row key**.
+If several login methods point to U1, all of them lead to the same biller
+and profile at `(A1, U1)`. A user can act for only that biller.
+
+The [planned registration Web API and page](https://github.com/niobium-nz/Niobium.Invoicing/issues/98)
+complete the MCP OAuth sign-in journey.
+
+1. Invoicing verifies the user's Identity assertion and uses GetProfile
+   with the verified group and user IDs. Returning billers continue the
+   original OAuth flow. Only a confirmed missing billing profile leads
+   to registration. A failed or denied lookup is an error.
+2. A first-time biller enters business and billing details. The Invoicing
+   server validates the form, derives both keys from the authenticated
+   context and calls Identity SetProfile to create `(A1, U1)`.
+3. After confirming the save, Invoicing resumes the original authorization
+   transaction. Later invoice issuance uses the saved billing information.
+
+### A trusted website issues invoices without a user
+
+An operator manually creates a website's billing profile directly in
+Identity's Profile table at `(A1, W1)`. The website needs no Login or
+User row and bypasses the interactive registration page.
+
+An authorized backend uses its Azure Service Bus send permission to submit
+an invoice command to the private `issueinvoicecommand` queue with
+`Tenant = A1` and `BillerID = W1`. Invoicing trusts the RBAC-authorized
+producer for that identity, validates the command and calls GetProfile for
+`(A1, W1)` when issuing a new invoice. This trust applies only to the
+private queue. A browser user cannot claim W1 by supplying its ID.
 
 ## Deployment status
 
@@ -139,6 +181,10 @@ pair. The field names above describe the target configuration. Track the
 [rename](https://github.com/niobium-nz/Niobium.Identity/issues/10) and
 [multiple-pair deployment](https://github.com/niobium-nz/Niobium.Identity/issues/11)
 before changing live settings.
+
+The self-registration flow also needs [first-time SetProfile creation](https://github.com/niobium-nz/Niobium.Identity/issues/14)
+and an explicit write grant for the registering workload and App ID.
+The existing read-only grant supports GetProfile but cannot authorize PUT.
 
 For Invoicing, see [public onboarding](https://github.com/niobium-nz/Niobium.Invoicing/issues/94),
 [validation across groups](https://github.com/niobium-nz/Niobium.Invoicing/issues/95)
