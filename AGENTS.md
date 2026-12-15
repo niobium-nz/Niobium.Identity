@@ -36,7 +36,7 @@ Use the same variable or secret name for the same purpose in every GitHub
 environment. Each environment owns its values. Use `TEST_` for inputs consumed only by tests, including read-only production checks.
 Follow [the application contract](docs/profile-applications.md) and update the
 [Profile settings guide](docs/identity-profile-environments.md#profile-grants)
-and deployment tests when changing workload grants. Preserve each exact client,
+and deployment tests when changing `PROFILE_APP_CLIENT_ID`, `PROFILE_APP_ID` or additional `PROFILE_APP_GRANTS`. Preserve each exact client,
 logical App ID, operation and role requirement independently.
 
 ## Niobium-wide integration environment boundary
