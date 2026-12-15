@@ -46,11 +46,23 @@ The assertion arrow is logical: the service-owned UI or backend passes the authe
 | Integrating service | Static OAuth clients, callbacks, authorization transactions/codes, resource identifiers, scopes and business access | That an Identity application GUID is its business tenant |
 | Deployment operator | Real registrations, issuer/resource identifiers, key distribution and authorized workload assignments | That placeholders or a valid token alone authorize an integration |
 
-## Identity identifiers are not service business identities
+## One application per logical integration
 
-[AuthenticationDomain.IssueTokenAsync](../../src/Niobium.Identity.API.Core/AuthenticationDomain.cs) passes `appID` as the token builder's tenant argument and as the assertion audience. It passes the Identity user ID as the main identity. Consequently, the observed assertion's `GroupSid` represents the **Identity application**, not an Invoicing management group.
+[AuthenticationDomain.IssueTokenAsync](../../src/Niobium.Identity.API.Core/AuthenticationDomain.cs)
+passes the application GUID as both the assertion audience and the token
+builder's tenant argument (`GroupSid`). The authenticated user supplies
+the subject (`Sid`). Validate the signature, issuer, lifetime, exact
+audience and matching application claim for the selected registration.
 
-The integrating service must resolve an authenticated Identity subject to its own business identities and entitlements. It must reject an absent or unauthorized mapping. Do not copy the assertion's `GroupSid` into an Invoicing management-group claim, or assume an Identity user ID is a biller ID, without a verified service-owned mapping. The generic framework exchange in the initial PR #10 still uses the assertion's identifiers for its generic role lookup; that is not an implementation of Invoicing's mapping requirement.
+Invoicing registers each management group as an application. For a group A1,
+the verified App ID is A1, the invoice tenant is A1 and the Profile partition
+is A1. A2 on the same host has an independent registration. Any verified U1
+can register as a biller for free. Invoicing uses `(A1, U1)` for the user's
+single billing profile and checks registration, ownership and scopes before
+allowing billing operations. An internal website can instead have an
+operator-provisioned Profile and use the [trusted queue path](../profile-applications.md#a-trusted-website-issues-invoices-without-a-user).
+Each service defines its business rules independently.
+See [the key contract](../model-contracts.md#registration-and-profile-keys).
 
 ## Multiple integrations - required isolation
 

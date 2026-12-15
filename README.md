@@ -2,11 +2,16 @@
 
 Niobium.Identity is the central authentication and profile service used by Niobium integrations. The approved architecture keeps it headless: an integrating service owns its login experience, business authorization and, where needed, its OAuth authorization server.
 
-## Authentication redesign
+## Onboarding
+
+- **Service operators** can follow the [Profile authorization guide](docs/authentication/profile-authorization-implementation.md) and [environment checks](docs/identity-profile-environments.md).
+- **Application developers** can start with [applications, accounts and profiles](docs/profile-applications.md), [the integration steps](docs/profile-applications.md#integrating-a-consumer) and [storage keys](docs/model-contracts.md#registration-and-profile-keys).
+
+## Authentication
 
 Start with the [authentication documentation](docs/authentication/README.md). It contains the shared architecture, editable Mermaid diagrams, the observed authentication assertion contract, RFC 8693 integration guidance, Profile workload trust and a coordinated rollout checklist.
 
-The shared exchange shipped in Niobium 5.0.0. Identity service adoption and Invoicing's authorization server follow the coordinated rollout. [Rollout guide](docs/authentication/rollout-and-acceptance.md) · [Niobium PR #10](https://github.com/niobium-nz/Niobium/pull/10)
+Identity uses Niobium 5.0.0. Invoicing owns its token exchange and MCP authorization server. Check each environment for actual activation. [Rollout guide](docs/authentication/rollout-and-acceptance.md) · [Niobium PR #10](https://github.com/niobium-nz/Niobium/pull/10)
 
 | Guide | Purpose |
 | --- | --- |

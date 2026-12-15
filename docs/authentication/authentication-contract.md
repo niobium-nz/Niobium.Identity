@@ -56,7 +56,7 @@ The existing object informally called an ID token is treated by this design as a
 | Audience shape | The strict parser requires a single exact, lowercase D-format application GUID. It rejects blank or multiple audiences. |
 | Replay | The exchange permits assertion reuse within the validated lifetime for the access-token refresh flow. Document and test changes to that contract if a service introduces one-time assertions. |
 
-The builder observations refer to framework source, while Identity currently consumes Platform.Identity 4.0.61. Validate the packaged implementation before claiming a deployed wire shape. There is no evidence here of a deployed OIDC discovery endpoint or JWKS rotation service. Public-key publication, active/retiring key selection and rotation are release work, not features supplied by this documentation.
+Identity pins [Niobium.Platform.Identity 5.0.0](../../src/Niobium.Identity.API.Core/Niobium.Identity.API.Core.csproj). Validate the packaged implementation before claiming a deployed wire shape. There is no evidence here of a deployed OIDC discovery endpoint or JWKS rotation service. Public-key publication, active/retiring key selection and rotation are release work, not features supplied by this documentation.
 
 ## RFC 8693 exchange - service-owned endpoint
 
@@ -78,7 +78,7 @@ sequenceDiagram
 The following is a target wire example. Its values are placeholders; the endpoint is on the integrating service, not Identity. The form must be correctly URL-encoded by a client library.
 
 ```http
-POST /oauth/token HTTP/1.1
+POST /token HTTP/1.1
 Content-Type: application/x-www-form-urlencoded
 
 grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=REGISTERED_PUBLIC_INTEGRATION&subject_token=IDENTITY_ASSERTION&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Ajwt&requested_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token&resource=https%3A%2F%2Fservice.example.invalid%2Fapi
@@ -93,11 +93,11 @@ grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=R
 }
 ```
 
-The response uses an illustrative lifetime. Use the service's approved lifetime in production. Successful token responses and errors must not be cached. Read the token from the JSON response. Framework 5.0.0 uses the configured endpoint, which defaults to `/token`. Invoicing owns the planned `/oauth/token` endpoint.
+The response uses an illustrative lifetime. Use the service's approved lifetime in production. Successful token responses and errors must not be cached. Read the token from the JSON response. Framework 5.0.0 uses the configured endpoint, which defaults to `/token`. Invoicing uses `/token` for the application exchange. Its separate `/oauth/token` endpoint redeems an MCP authorization code with PKCE. Each management group is a [registered application](../profile-applications.md) with its own expected assertion audience.
 
 The generic exchange in 5.0.0 accepts registered **public** clients, a single explicit HTTPS resource, a JWT subject token and an access-token result. It rejects `scope`, `audience`, actor tokens and supplied confidential-client credentials. Confidential integrations require service-owned client authentication. Keep their secrets on the server.
 
-For scope-aware service grants, compute the allowed intersection of the request, client registration, resource policy and authenticated user's service entitlements. Identity does not decide service scopes. Invoicing must implement that policy separately; do not send its MCP scope request to a generic endpoint that rejects scopes and then pretend the result is scope restricted.
+For scope-aware service grants, compute the allowed intersection of the request, client registration, resource policy and authenticated user's service entitlements. Identity does not decide service scopes. Invoicing enforces MCP scope policy separately. Keep MCP scope requests out of the generic exchange.
 
 ## Client and transport integration
 

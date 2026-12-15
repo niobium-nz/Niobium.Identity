@@ -19,23 +19,41 @@ The mapper enumerates public instance properties, including computed values.
 JSON attributes are not Table exclusions. Avoid duplicate key aliases, preserve
 materialization requirements, and verify old rows through the actual adapter.
 
-## Legacy Login boundary
+## Registration and Profile keys
 
-At main `0a3f8aa`, the internal
-[Login](../src/Niobium.Identity.API.Core/Login.cs) model still has generic names.
-Its partition encodes authentication kind and optional application; its row
-contains the trimmed login identity. Its helper methods and callers depend on
-those representations. The owner selected a separate compatibility rollout for
-legacy contract renames, so these are inventoried rather than changed here.
+Keep the existing key builders and wire values when changing the models.
+A logical application is the scope selected when registering a login.
+Several applications may share one deployed service.
 
-That rollout must preserve lookup ranges, authentication behavior, normalization,
-serialized values and consumed framework Profile/OpenID APIs. A naming change is
-not authority to migrate credentials or alter production identity records.
+| Model | Storage key and relationship |
+| --- | --- |
+| [Login](../src/Niobium.Identity.API.Core/Login.cs) | Partition `<numeric authentication kind>\|<app.ToKey()>`, trimmed login identifier as row key. `User` stores the user GUID. |
+| [User](../src/Niobium.Identity.API.Core/User.cs) | The first eight hexadecimal characters of the GUID form the partition. The full GUID is the row key. |
+| [Profile](../src/Niobium.Identity.API.Server/Profile.cs) | The partition is the logical App ID. Within it the consumer chooses a unique Profile GUID. GET and PUT take both nonempty GUIDs as `/profile/{tenant}/{user}`, meaning `/profile/{appId}/{profileId}`. |
 
-## Documentation delivery boundary
+[SetupNewLoginAsync](../src/Niobium.Identity.API.Core/LoginRequestHandler.cs)
+establishes the account and login.
+[Authenticator](../src/Niobium.Identity.API.Core/Authenticator.cs) resolves
+the account from `Login.User`. For example, the email method under A1 stores
+`60|A1` and `person@example.invalid` with `User = U1`. The username method
+uses kind 90. These are key examples. Check supported handlers and actual
+challenge delivery separately before offering an authentication method.
 
-The production job previously accepted any pull-request event. Its guard now
-requires the main ref, preserving main push/manual behavior and preventing a PR
-from deploying unreviewed source. This is a delivery safeguard for this change;
-no identity model or runtime policy is renamed. The existing test job still runs
-on matching feature pushes and PRs.
+For `U1 = 1a2b3c4d-1111-4000-8000-000000000001` the User partition is
+`1a2b3c4d`. Multiple logins can point to U1. There need be no Profile.
+Conversely `(A1, C1)` can represent a customer with neither Login nor User,
+and `(A2, C1)` is an independent row. These labels stand for GUIDs.
+The [provider and consumer examples](profile-applications.md) show optional
+`(A1, U1)`, a website `(A1, W1)` and how Invoicing uses the group as A1.
+Keep Profile IDs unique across profile kinds within each application.
+
+A direct assertion authorizes its own matching subject and application.
+A workload requires the [specific client, application and operation](authentication/profile-authorization-implementation.md).
+The consumer authorizes the underlying business action. See
+[grant names](https://github.com/niobium-nz/Niobium.Identity/issues/10),
+[multiple applications](https://github.com/niobium-nz/Niobium.Identity/issues/11)
+and [provider and consumer responsibilities](https://github.com/niobium-nz/Niobium.Identity/issues/12).
+
+Any future rename of legacy public members requires its own compatibility
+rollout preserving lookup ranges, normalization, serialized values and
+the consumed Profile and OpenID APIs. These contracts require no migration.

@@ -11,7 +11,7 @@ using Niobium.Platform.Identity;
 namespace Niobium.Identity.API.Core.Tests
 {
     [TestClass]
-    public sealed class ProfileAuthorizationTests
+    public sealed partial class ProfileAuthorizationTests
     {
         [TestMethod]
         [DataRow("1.0")]
@@ -194,7 +194,7 @@ namespace Niobium.Identity.API.Core.Tests
                 SigningCredentials = new SigningCredentials(new RsaSecurityKey(this.identity.ExportParameters(true)) { KeyId = "0" }, SecurityAlgorithms.RsaSha256),
             });
 
-            public string WorkloadToken(string version, string variant = "valid")
+            public string WorkloadToken(string version, string variant = "valid", Guid? caller = null)
             {
                 DateTime now = DateTime.UtcNow;
                 Dictionary<string, object> claims = new()
@@ -202,7 +202,7 @@ namespace Niobium.Identity.API.Core.Tests
                     ["idtyp"] = "app",
                     ["tid"] = variant == "tenant" ? Guid.NewGuid().ToString() : this.Directory.ToString(),
                     ["ver"] = variant == "version" ? "unknown" : version,
-                    [version == "1.0" ? "appid" : "azp"] = variant == "unknown-client" ? Guid.NewGuid().ToString() : this.Client.ToString(),
+                    [version == "1.0" ? "appid" : "azp"] = variant == "unknown-client" ? Guid.NewGuid().ToString() : (caller ?? this.Client).ToString(),
                     ["roles"] = new[] { variant == "required-role" ? "Unrelated.Role" : "Profile.Read" },
                 };
                 if (variant == "delegated") claims["scp"] = "Profile.Read";

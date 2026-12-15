@@ -26,7 +26,7 @@ sequenceDiagram
     end
 ```
 
-The Profile route's partition/user identifiers must be authorized deliberately. A valid workload token does not imply access to every application's profiles. An Entra tenant ID, Identity application ID and Invoicing management-group ID are different identities.
+The historical route names `tenant` and `user` mean logical App ID and consumer-chosen Profile ID. Invoicing registers the management group GUID as the logical App ID. The Entra directory tenant, API token resource and managed identity client ID each have separate roles. A workload needs explicit grants even for two applications on the same host. See [consumer onboarding](../profile-applications.md#integrating-a-consumer).
 
 ## Implemented authorization
 
@@ -34,7 +34,7 @@ The Profile route's partition/user identifiers must be authorized deliberately. 
 
 The own-profile path uses the published strict Identity assertion parser with the exact route partition as its application audience, then requires the asserted user to match the route user. The previous blank-audience validation is no longer used. This retains explicitly bounded direct Identity-client access; it does not accept a service-issued user token or make it a workload token.
 
-The workload path validates RS256 signatures, lifetime, a version-specific exact Entra issuer/audience and application client ID. It requires the configured directory tenant, `idtyp=app`, no delegated `scp`, an explicit registered caller, an allowed Profile partition and the requested read/write permission. An optional app-role requirement further restricts that ACL grant. Missing, duplicate or malformed registration fails closed.
+The workload path validates RS256 signatures, lifetime, a version-specific exact Entra issuer/audience and application client ID. It requires the configured directory tenant, `idtyp=app`, no delegated `scp`, an explicit registered caller, an allowed Profile partition and the requested read/write permission. An optional app-role requirement further restricts that ACL grant. Missing, duplicate or malformed client/App ID pair configuration fails closed.
 
 Signing-key discovery now uses an instance-owned IdentityModel configuration manager rather than a process-static key set. Metadata requests carry no incoming user token and use the framework's explicit no-redirect policy. Refresh, rollover and live credential configuration still require environment verification; a local static-key test is not rollover evidence.
 

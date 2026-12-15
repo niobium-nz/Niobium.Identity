@@ -12,6 +12,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Niobium.Identity.API.Server\Niobium.Identity.API.Server.csproj" />
     <ProjectReference Include="..\Niobium.Identity.API.Core\Niobium.Identity.API.Core.csproj" />
   </ItemGroup>
 
