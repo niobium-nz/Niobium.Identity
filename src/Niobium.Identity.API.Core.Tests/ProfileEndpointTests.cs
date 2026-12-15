@@ -71,8 +71,8 @@ namespace Niobium.Identity.API.Core.Tests
         {
             using Fixture fixture = new();
             using var auth = fixture.CreateAuthorizor();
-            Mock<IRepository<ProfileRow>> repository = new(MockBehavior.Strict);
-            ProfileEndpoint endpoint = new(repository.Object, auth);
+            Mock<IAzureTableClientFactory> factory = new(MockBehavior.Strict);
+            ProfileEndpoint endpoint = new(new ProfileRepository(factory.Object, NullLogger<CloudTableRepository<ProfileRow>>.Instance), auth);
             Guid app = fixture.ProfileTenant, row = fixture.User;
             string user = fixture.IdentityToken(app, row);
             const string data = """{"Name":"example"}""";
@@ -92,7 +92,29 @@ namespace Niobium.Identity.API.Core.Tests
             HttpRequest conflicting = Request(user, data);
             conflicting.Headers.IfMatch = "*";
             Assert.IsInstanceOfType<BadRequestResult>(await endpoint.SetProfile(conflicting, app, row, CancellationToken.None));
-            repository.VerifyNoOtherCalls();
+            factory.VerifyNoOtherCalls();
+        }
+
+        [TestMethod]
+        public async Task Missing_table_is_unavailable_and_never_indicates_a_missing_profile()
+        {
+            if (Environment.GetEnvironmentVariable("IDENTITY_AZURITE") != "true")
+                Assert.Inconclusive("Run with IDENTITY_AZURITE=true and Azurite on loopback.");
+
+            using Fixture fixture = new();
+            using var auth = fixture.CreateAuthorizor();
+            TableServiceClient storage = new("UseDevelopmentStorage=true");
+            string absent = $"Missing{Guid.NewGuid():N}";
+            Mock<IAzureTableClientFactory> factory = new();
+            factory.Setup(f => f.CreateClientAsync(It.IsAny<IEnumerable<DatabasePermissions>>(), absent,
+                It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(storage);
+            var repo = new ProfileRepository(factory.Object, NullLogger<CloudTableRepository<ProfileRow>>.Instance)
+                { TableName = absent };
+            ProfileEndpoint endpoint = new(repo, auth);
+            HttpRequest request = Request(fixture.WorkloadToken("2.0"));
+            IActionResult result = await endpoint.GetProfile(request, fixture.ProfileTenant, fixture.User, CancellationToken.None);
+            Assert.AreEqual(503, ((StatusCodeResult)result).StatusCode);
+            Assert.IsFalse(request.HttpContext.Response.Headers.ContainsKey("Niobium-Profile"));
         }
 
         [TestMethod]
@@ -117,7 +139,7 @@ namespace Niobium.Identity.API.Core.Tests
                 Mock<IAzureTableClientFactory> factory = new();
                 factory.Setup(f => f.CreateClientAsync(It.IsAny<IEnumerable<DatabasePermissions>>(), table,
                     It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(storage);
-                var repo = new CloudTableRepository<ProfileRow>(factory.Object, NullLogger<CloudTableRepository<ProfileRow>>.Instance)
+                var repo = new ProfileRepository(factory.Object, NullLogger<CloudTableRepository<ProfileRow>>.Instance)
                     { TableName = table };
                 ProfileEndpoint endpoint = new(repo, auth);
                 async Task<ProfileRow> Read(string token, Guid partition)

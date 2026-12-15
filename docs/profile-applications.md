@@ -117,7 +117,7 @@ in the body. Null fields are omitted. Empty data, nested objects, conflicting
 preconditions and an ETag on create return 400. Check HTTP status explicitly.
 After 412 or an uncertain response, read the same authorized pair and validate
 the existing data against the consumer's schema before proceeding. Never
-retry registration as an unconditional merge. Treat an unmarked 404, denied
+retry registration as an unconditional merge. A missing table returns 503 without the missing marker. Treat an unmarked 404, denied
 access, malformed response or outage as a failed lookup. The SDK's shared
 merge helper does not enforce create-only semantics.
 

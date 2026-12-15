@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Niobium.Database.StorageTable;
 using Niobium.Platform;
 using Niobium.Platform.Identity;
 
@@ -36,13 +35,8 @@ namespace Niobium.Identity.API
             builder.Services.AddTransient<ILoginRequestHandler, PasswordLoginRequestHandler>();
             builder.Services.AddDomain<AuthenticationDomain, User>();
 
-            builder.Services.AddTransient<CloudTableRepository<Dictionary<string, object>>>();
-            builder.Services.AddTransient<IRepository<Dictionary<string, object>>>(sp =>
-            {
-                CloudTableRepository<Dictionary<string, object>> repo = sp.GetRequiredService<CloudTableRepository<Dictionary<string, object>>>();
-                repo.TableName = nameof(Profile);
-                return repo;
-            });
+            builder.Services.AddTransient<ProfileRepository>();
+            builder.Services.AddTransient<IRepository<Dictionary<string, object>>>(sp => sp.GetRequiredService<ProfileRepository>());
 
             IHttpClientBuilder httpClientBuilder = builder.Services.AddHttpClient(Constants.DefaultHttpClientName, httpClient =>
             {

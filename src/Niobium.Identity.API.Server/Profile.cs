@@ -8,7 +8,7 @@ using Niobium.Platform;
 
 namespace Niobium.Identity.API.Server
 {
-    public class Profile(IRepository<Dictionary<string, object>> repo, ProfileServiceAuthorizor authorizor)
+    public class Profile(ProfileRepository repo, ProfileServiceAuthorizor authorizor)
     {
         [Function(nameof(GetProfile))]
         public async Task<IActionResult> GetProfile(
@@ -31,7 +31,15 @@ namespace Niobium.Identity.API.Server
                 return new BearerForbidResult();
             }
 
-            Dictionary<string, object>? profile = await repo.RetrieveAsync(tenant.ToString(), user.ToString(), cancellationToken: cancellationToken);
+            Dictionary<string, object>? profile;
+            try
+            {
+                profile = await repo.FindAsync(tenant, user, cancellationToken);
+            }
+            catch (RequestFailedException)
+            {
+                return new StatusCodeResult(StatusCodes.Status503ServiceUnavailable);
+            }
             if (profile == null)
             {
                 // Consumers must distinguish an authorized miss from an unknown route.
