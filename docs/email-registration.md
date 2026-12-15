@@ -64,10 +64,11 @@ app. Rotating it invalidates outstanding codes.
 
 The approved TEST host uses the same verification and identity rules.
 It never invokes Notification or Resend for sign-up. The operator retrieves
-only the requested synthetic row in `niobiumidentitystdtest`, table `Login`,
-partition `60|<app-guid>`, row key equal to the email. Read `TestEmailCode`
-privately and enter it in the original UI. The code cannot be obtained through
-a public HTTP response. The runtime determines this mode from the approved
+only the requested row in `niobiumidentitystdtest`, table `Login`, partition
+`60|<app-guid>`. For a manual check use the normalized email as the row
+key. For the reserved generated addresses below use `synthetic|<email>`.
+Read `TestEmailCode` privately and enter it in the original UI. The code
+cannot be obtained through a public HTTP response. The runtime determines this mode from the approved
 host identity. A request or a setting called `TEST_ENVIRONMENT` cannot switch
 production into inspection mode.
 
@@ -86,8 +87,13 @@ Issue readers only after the provider enforces this separation. Use
 A credential can read that suite's synthetic range within one application.
 It is not tied to one run. The test requests only its own fresh row. Never
 grant access to unprefixed email keys, other Login rows, Users or Profiles.
-The consumer's runner secret is `TEST_IDENTITY_LOGIN_READ_SAS`. Review retention of synthetic accounts and profiles
-with both service owners. Ordinary invoice email delivery is a separate test.
+Before giving a reader to a runner, verify Azure TEST accepts an in-range
+point read and denies reads outside the range. Use random unused keys and
+select only `PartitionKey` for this check. Azurite allowed an out-of-range
+read in a local check, so it cannot establish Azure access boundaries.
+The consumer's runner secret is `TEST_IDENTITY_LOGIN_READ_SAS`. Review
+retention of synthetic accounts and profiles with both service owners.
+Ordinary invoice email delivery is a separate test.
 
 ### Production delivery
 
@@ -129,3 +135,22 @@ write can be completed after another verified request for the same app and
 mailbox. Create-only inserts and a matching registration ID prevent overwrites.
 Missing or disabled users fail closed. See the [storage tests](../src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs)
 and [email handler tests](../src/Niobium.Identity.API.Core.Tests/EmailLoginRequestHandlerTests.cs).
+
+## Local verification
+
+With Azurite Tables available on loopback, run the Identity test project
+from the repository root using the .NET 10 SDK.
+
+```sh
+IDENTITY_AZURITE=true dotnet run --project src/Niobium.Identity.API.Core.Tests -c Release -- --filter "FullyQualifiedName~EmailRegistrationTests"
+```
+
+The [registration tests](../src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs)
+call both HTTP handlers in process. They request a code, read the generated
+Login key directly, redeem the code and validate the signed assertion with
+an ephemeral key. The same address under two apps produces two users.
+Returning to either app preserves its user. A mismatched app or replay
+cannot obtain an assertion. The test checks that the code is cleared and
+no message is sent. It creates and removes isolated local tables. Deployed
+host routing, Azure permissions and production delivery require separate
+verification.

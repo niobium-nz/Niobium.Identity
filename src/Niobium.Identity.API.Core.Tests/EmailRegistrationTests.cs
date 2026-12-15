@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -6,12 +7,14 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using Niobium.Database.StorageTable;
 using Niobium.Identity.API.Server;
 using Niobium.Notification;
+using Niobium.Platform.Identity;
 
 namespace Niobium.Identity.API.Core.Tests;
 
@@ -149,26 +152,11 @@ public sealed class EmailRegistrationTests
     [DataRow(true, false)]
     [DataRow(false, false)]
     [DataRow(true, true)]
-    public async Task A_single_verified_challenge_creates_or_resumes_only_its_app_login(bool inspect, bool synthetic)
-    {
-        string email = synthetic ? $"ivt-{Guid.NewGuid():N}@test.invalid" : Address;
-        string rowKey = synthetic ? "synthetic|" + email : email;
-        if (Environment.GetEnvironmentVariable("IDENTITY_AZURITE") != "true")
-            Assert.Inconclusive("Run with IDENTITY_AZURITE=true and Azurite on loopback.");
-        TableServiceClient storage = new("UseDevelopmentStorage=true");
-        string loginTable = $"SignUpLogin{Guid.NewGuid():N}", userTable = $"SignUpUser{Guid.NewGuid():N}";
-        await storage.CreateTableAsync(loginTable);
-        try
+    public Task A_single_verified_challenge_creates_or_resumes_only_its_app_login(bool inspect, bool synthetic)
+        => WithLoginTablesAsync(async (logins, users, _, userTable) =>
         {
-            await storage.CreateTableAsync(userTable);
-            Mock<IAzureTableClientFactory> factory = new(MockBehavior.Strict);
-            foreach (string table in new[] { loginTable, userTable })
-                factory.Setup(f => f.CreateClientAsync(It.IsAny<IEnumerable<DatabasePermissions>>(), table,
-                    It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(storage);
-            var logins = new CloudTableRepository<Login>(factory.Object, NullLogger<CloudTableRepository<Login>>.Instance)
-                { TableName = loginTable };
-            var users = new CloudTableRepository<User>(factory.Object, NullLogger<CloudTableRepository<User>>.Instance)
-                { TableName = userTable };
+            string email = synthetic ? $"ivt-{Guid.NewGuid():N}@test.invalid" : Address;
+            string rowKey = synthetic ? "synthetic|" + email : email;
             Guid app = Guid.NewGuid(), other = Guid.NewGuid();
             using EmailRegistrationPolicy policy = new(Options.Create(Settings(app, other)));
             Transport sender = new(inspect);
@@ -198,7 +186,8 @@ public sealed class EmailRegistrationTests
                 Assert.IsNull(await logins.RetrieveAsync(pending.PartitionKey, email));
             Assert.IsTrue(pending.RegistrationPending);
             Assert.AreEqual(Guid.Empty, pending.User);
-            Assert.IsFalse(storage.GetTableClient(userTable).Query<TableEntity>().Any());
+            bool anyUsers = userTable.Query<TableEntity>().Any();
+            Assert.IsFalse(anyUsers);
             Assert.AreEqual(EmailChallengeStatus.Limited, (await service.RequestAsync(app, email, default)).Status);
             Assert.IsNull(await service.VerifyAsync(other, email, first.Id, first.Code, default));
             Assert.IsNull(await service.VerifyAsync(app, "someone@example.invalid", first.Id, first.Code, default));
@@ -252,6 +241,138 @@ public sealed class EmailRegistrationTests
                 clock.Now += TimeSpan.FromMinutes(1);
                 Assert.AreEqual(EmailChallengeStatus.Unavailable, (await service.RequestAsync(app, email, default)).Status);
             }
+        });
+
+    [TestMethod]
+    public Task Test_login_inspection_completes_real_email_handlers_for_two_apps_without_sending_mail()
+        => WithLoginTablesAsync(async (logins, users, loginTable, userTable) =>
+        {
+            Guid first = Guid.NewGuid(), second = Guid.NewGuid();
+            string mailbox = $"ivt-{Guid.NewGuid():N}@test.invalid";
+            using EmailRegistrationPolicy policy = new(Options.Create(Settings(first, second)));
+            Transport sender = new(test: true);
+            EmailRegistration registration = new(new(() => logins), new(() => users), sender, policy, new Clock());
+            EmailChallenges challenges = new(registration);
+
+            // Exercise the framework's actual assertion builder and consumer validator with an ephemeral key.
+            using RSA key = RSA.Create(2048);
+            ServiceCollection services = new();
+            services.AddIdentity(options =>
+            {
+                options.AccessTokenIssuer = options.IDTokenIssuer = "https://identity.example.invalid";
+                options.AccessTokenAudience = "local";
+                options.IDTokenPublicKey = key.ExportSubjectPublicKeyInfoPem();
+                options.IDTokenPrivateKey = key.ExportPkcs8PrivateKeyPem();
+            });
+            using ServiceProvider provider = services.BuildServiceProvider();
+            PrincipalParser parser = provider.GetRequiredService<PrincipalParser>();
+            Mock<IDomainRepository<AuthenticationDomain, User>> domains = new(MockBehavior.Strict);
+            domains.Setup(d => d.GetAsync(It.IsAny<string>(), It.IsAny<string>(), false, It.IsAny<CancellationToken?>()))
+                .ReturnsAsync((string partition, string row, bool _, CancellationToken? _) =>
+                {
+                    AuthenticationDomain domain = new(new(() => users), [], new(() => provider.GetRequiredService<ITokenBuilder>()));
+                    domain.Initialize(partition, row);
+                    return domain;
+                });
+            Authenticate authenticate = new(new Authenticator(new(() => domains.Object),
+                [new EmailLoginRequestHandler(registration),
+                 new PasswordLoginRequestHandler(new(() => logins), new Mock<IConfigurationProvider>(MockBehavior.Strict).Object)]));
+
+            async Task<Guid> SignIn(Guid app, Guid other, Guid previous)
+            {
+                DefaultHttpContext start = new();
+                start.Request.Method = "POST";
+                start.Request.ContentType = "application/json";
+                using MemoryStream body = new(JsonSerializer.SerializeToUtf8Bytes(new { email = mailbox }));
+                start.Request.Body = body;
+                var accepted = (ObjectResult)await challenges.RunAsync(start.Request, app, default);
+                Assert.AreEqual(StatusCodes.Status202Accepted, accepted.StatusCode);
+                Assert.AreEqual("no-store", start.Response.Headers.CacheControl.ToString());
+                JsonElement reply = JsonSerializer.SerializeToElement(accepted.Value);
+                Assert.AreEqual(1, reply.EnumerateObject().Count());
+                Guid challenge = reply.GetProperty("challengeId").GetGuid();
+
+                // Derive physical keys independently, exactly as a scoped TEST reader does.
+                string partition = $"60|{app:D}", row = "synthetic|" + mailbox;
+                TableEntity pending = (await loginTable.GetEntityAsync<TableEntity>(partition, row)).Value;
+                Assert.AreEqual(challenge, pending.GetGuid("Challenge"));
+                Assert.AreEqual(previous, pending.GetGuid("User"));
+                Assert.AreEqual(previous == Guid.Empty, pending.GetBoolean("RegistrationPending"));
+                string? code = pending.GetString("TestEmailCode");
+                Assert.IsTrue(code is { Length: 8 } && code.All(Char.IsAsciiDigit));
+
+                DefaultHttpContext Request(Guid selected)
+                {
+                    DefaultHttpContext context = new();
+                    context.Request.Method = "POST";
+                    byte[] basic = Encoding.UTF8.GetBytes($"{selected:D}|{mailbox}:EMAIL:{challenge:N}:{code}");
+                    context.Request.Headers.Authorization = "Basic " + Convert.ToBase64String(basic);
+                    CryptographicOperations.ZeroMemory(basic);
+                    return context;
+                }
+
+                async Task Denied(Guid selected)
+                {
+                    var context = Request(selected);
+                    var error = await Assert.ThrowsAsync<ApplicationException>(() => authenticate.RunAsync(context.Request, default));
+                    Assert.AreEqual(Niobium.InternalError.AuthenticationRequired, error.ErrorCode);
+                    Assert.IsFalse(context.Response.Headers.ContainsKey("Authorization"));
+                }
+
+                await Denied(other);
+                var login = Request(app);
+                IActionResult result = await authenticate.RunAsync(login.Request, default);
+                Assert.IsInstanceOfType<OkResult>(result);
+                string bearer = login.Response.Headers.Authorization.Single()!;
+                Assert.IsTrue(bearer.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase));
+                string token = bearer["Bearer ".Length..];
+                ClaimsPrincipal principal = await parser.ParseIdentityAssertionAsync(token, app.ToString("D"), default);
+                Assert.IsTrue(principal.Identity?.IsAuthenticated == true);
+                Guid user = Guid.Parse(principal.FindAll(ClaimTypes.Sid).Single().Value);
+                Assert.AreNotEqual(Guid.Empty, user);
+                Assert.AreEqual(app.ToString("D"), principal.FindAll(ClaimTypes.GroupSid).Single().Value);
+                await Assert.ThrowsAsync<ApplicationException>(() => parser.ParseIdentityAssertionAsync(token, other.ToString("D"), default));
+                await Denied(app);
+
+                TableEntity consumed = (await loginTable.GetEntityAsync<TableEntity>(partition, row)).Value;
+                Assert.AreEqual(user, consumed.GetGuid("User"));
+                Assert.AreEqual(false, consumed.GetBoolean("RegistrationPending"));
+                Assert.IsTrue(String.IsNullOrEmpty(consumed.GetString("TestEmailCode")));
+                return user;
+            }
+
+            Guid a = await SignIn(first, second, Guid.Empty);
+            Guid b = await SignIn(second, first, Guid.Empty);
+            Assert.AreNotEqual(a, b);
+            Guid returning = await SignIn(first, second, a);
+            Assert.AreEqual(a, returning);
+            Guid otherReturning = await SignIn(second, first, b);
+            Assert.AreEqual(b, otherReturning);
+            Assert.AreEqual(0, sender.Sends);
+            int accounts = userTable.Query<TableEntity>().Count();
+            Assert.AreEqual(2, accounts);
+        });
+
+    private static async Task WithLoginTablesAsync(
+        Func<IRepository<Login>, IRepository<User>, TableClient, TableClient, Task> scenario)
+    {
+        if (Environment.GetEnvironmentVariable("IDENTITY_AZURITE") != "true")
+            Assert.Inconclusive("Run with IDENTITY_AZURITE=true and Azurite on loopback.");
+        TableServiceClient storage = new("UseDevelopmentStorage=true");
+        string loginTable = $"SignUpLogin{Guid.NewGuid():N}", userTable = $"SignUpUser{Guid.NewGuid():N}";
+        await storage.CreateTableAsync(loginTable);
+        try
+        {
+            await storage.CreateTableAsync(userTable);
+            Mock<IAzureTableClientFactory> factory = new(MockBehavior.Strict);
+            foreach (string table in new[] { loginTable, userTable })
+                factory.Setup(f => f.CreateClientAsync(It.IsAny<IEnumerable<DatabasePermissions>>(), table,
+                    It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(storage);
+            var logins = new CloudTableRepository<Login>(factory.Object, NullLogger<CloudTableRepository<Login>>.Instance)
+                { TableName = loginTable };
+            var users = new CloudTableRepository<User>(factory.Object, NullLogger<CloudTableRepository<User>>.Instance)
+                { TableName = userTable };
+            await scenario(logins, users, storage.GetTableClient(loginTable), storage.GetTableClient(userTable));
         }
         finally
         {
