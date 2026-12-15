@@ -31,6 +31,19 @@ internal partial class Login
         return mail.User + "@" + mail.Host.ToLowerInvariant();
     }
 
+    // The literal separator cannot be present in a normalized email. A reader of
+    // this reserved TEST range must never see ordinary emails sharing a prefix.
+    internal static string BuildEmailRowKey(string mailbox, bool inspectInTest)
+    {
+        const string domain = "@test.invalid";
+        const int tagLength = 4;
+        bool synthetic = inspectInTest && mailbox.Length == tagLength + 32 + domain.Length
+            && mailbox.EndsWith(domain, StringComparison.Ordinal)
+            && mailbox[..3].All(Char.IsAsciiLetterLower) && mailbox[3] == '-'
+            && mailbox.Substring(tagLength, 32).All(Char.IsAsciiHexDigitLower);
+        return BuildRowKey(synthetic ? "synthetic|" + mailbox : mailbox);
+    }
+
     private static string Digest(byte[] key, string value) =>
         Convert.ToHexString(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(value)));
 

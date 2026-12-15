@@ -32,6 +32,9 @@ Several applications may share one deployed service.
 | [Profile](../src/Niobium.Identity.API.Server/Profile.cs) | The partition is the logical App ID. Within it the consumer chooses a unique Profile GUID. GET and PUT take both nonempty GUIDs as `/profile/{tenant}/{user}`, meaning `/profile/{appId}/{profileId}`. |
 
 [Verified email](email-registration.md) starts with a pending Login row.
+Only generated TEST addresses matching the [reserved fixture format](email-registration.md#test-inspection)
+use `synthetic|<email>` as the Login identity. Ordinary email row keys remain
+the normalized address in both environments.
 The [registration service](../src/Niobium.Identity.API.Core/EmailRegistration.cs)
 creates the User only after it consumes a valid code.
 [Authenticator](../src/Niobium.Identity.API.Core/Authenticator.cs) resolves

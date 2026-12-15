@@ -73,10 +73,20 @@ production into inspection mode.
 
 Invoicing's separate TEST runners can use short-lived, read-only, HTTPS Table
 service SAS credentials. Scope each to the exact email partition of one test
-application. Reserve only `ivc-` through `ivc-~` for candidate tests and
-`ivt-` through `ivt-~` for the independent test suite. The consumer's runner
-secret is `TEST_IDENTITY_LOGIN_READ_SAS`. Never grant access to other Login
-rows, Users or Profiles. Review retention of synthetic accounts and profiles
+application. Only for generated TEST addresses of the exact form
+`<three lowercase ASCII letters>-<32 lowercase hex digits>@test.invalid`,
+Identity stores a Login row key of `synthetic|<email>`. The separator is
+forbidden in an ordinary email login. Normal addresses, even those beginning
+with the same letters, stay outside the reserved ranges. Production uses
+ordinary email keys. The browser always submits the email alone.
+
+Issue readers only after the provider enforces this separation. Use
+`synthetic|ivc-` through `synthetic|ivc-~` for candidate tests and
+`synthetic|ivt-` through `synthetic|ivt-~` for the independent test suite.
+A credential can read that suite's synthetic range within one application.
+It is not tied to one run. The test requests only its own fresh row. Never
+grant access to unprefixed email keys, other Login rows, Users or Profiles.
+The consumer's runner secret is `TEST_IDENTITY_LOGIN_READ_SAS`. Review retention of synthetic accounts and profiles
 with both service owners. Ordinary invoice email delivery is a separate test.
 
 ### Production delivery

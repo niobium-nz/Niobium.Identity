@@ -126,10 +126,33 @@ public sealed class EmailRegistrationTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
-    public async Task A_single_verified_challenge_creates_or_resumes_only_its_app_login(bool inspect)
+    public void Test_reader_ranges_cannot_match_normal_email_logins()
     {
+        foreach (string prefix in new[] { "ivc-", "ivt-", "abc-" })
+        {
+            string name = prefix + Guid.NewGuid().ToString("N");
+            string synthetic = name + "@test.invalid";
+            Assert.AreEqual(synthetic, Login.NormalizeEmail(synthetic));
+            Assert.AreEqual("synthetic|" + synthetic, Login.BuildEmailRowKey(synthetic, true));
+            Assert.AreEqual(synthetic, Login.BuildEmailRowKey(synthetic, false));
+            Assert.IsNull(Login.NormalizeEmail("synthetic|" + synthetic));
+            foreach (string ordinary in new[] { prefix + "name@example.org", name + "@example.org",
+                prefix + "short@test.invalid", prefix + new string('g', 32) + "@test.invalid" })
+            {
+                Assert.AreEqual(ordinary, Login.NormalizeEmail(ordinary));
+                Assert.AreEqual(ordinary, Login.BuildEmailRowKey(ordinary, true));
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(true, false)]
+    [DataRow(false, false)]
+    [DataRow(true, true)]
+    public async Task A_single_verified_challenge_creates_or_resumes_only_its_app_login(bool inspect, bool synthetic)
+    {
+        string email = synthetic ? $"ivt-{Guid.NewGuid():N}@test.invalid" : Address;
+        string rowKey = synthetic ? "synthetic|" + email : email;
         if (Environment.GetEnvironmentVariable("IDENTITY_AZURITE") != "true")
             Assert.Inconclusive("Run with IDENTITY_AZURITE=true and Azurite on loopback.");
         TableServiceClient storage = new("UseDevelopmentStorage=true");
@@ -152,11 +175,11 @@ public sealed class EmailRegistrationTests
             Clock clock = new();
             EmailRegistration service = new(new(() => logins), new(() => users), sender, policy, clock);
             async Task<Login> Get(Guid scope) => (await logins.RetrieveAsync(
-                Login.BuildPartitionKey(AuthenticationKind.Email, scope.ToKey()), Address))!;
+                Login.BuildPartitionKey(AuthenticationKind.Email, scope.ToKey()), rowKey))!;
             async Task<(Guid Id, string Code)> Request(Guid scope, bool advance = true)
             {
                 if (advance) clock.Now += TimeSpan.FromMinutes(1);
-                EmailChallengeResult result = await service.RequestAsync(scope, Address, default);
+                EmailChallengeResult result = await service.RequestAsync(scope, email, default);
                 Assert.AreEqual(EmailChallengeStatus.Accepted, result.Status);
                 Login item = await Get(scope);
                 Assert.AreEqual(result.Challenge, item.Challenge);
@@ -170,24 +193,27 @@ public sealed class EmailRegistrationTests
             }
             var first = await Request(app);
             Login pending = await Get(app);
+            Assert.AreEqual(rowKey, pending.RowKey);
+            if (synthetic)
+                Assert.IsNull(await logins.RetrieveAsync(pending.PartitionKey, email));
             Assert.IsTrue(pending.RegistrationPending);
             Assert.AreEqual(Guid.Empty, pending.User);
             Assert.IsFalse(storage.GetTableClient(userTable).Query<TableEntity>().Any());
-            Assert.AreEqual(EmailChallengeStatus.Limited, (await service.RequestAsync(app, Address, default)).Status);
-            Assert.IsNull(await service.VerifyAsync(other, Address, first.Id, first.Code, default));
+            Assert.AreEqual(EmailChallengeStatus.Limited, (await service.RequestAsync(app, email, default)).Status);
+            Assert.IsNull(await service.VerifyAsync(other, email, first.Id, first.Code, default));
             Assert.IsNull(await service.VerifyAsync(app, "someone@example.invalid", first.Id, first.Code, default));
             var superseding = await Request(app);
-            Assert.IsNull(await service.VerifyAsync(app, Address, first.Id, first.Code, default));
+            Assert.IsNull(await service.VerifyAsync(app, email, first.Id, first.Code, default));
             string wrong = superseding.Code == "00000000" ? "11111111" : "00000000";
             for (int i = 0; i < 5; ++i)
-                Assert.IsNull(await service.VerifyAsync(app, Address, superseding.Id, wrong, default));
-            Assert.IsNull(await service.VerifyAsync(app, Address, superseding.Id, superseding.Code, default));
+                Assert.IsNull(await service.VerifyAsync(app, email, superseding.Id, wrong, default));
+            Assert.IsNull(await service.VerifyAsync(app, email, superseding.Id, superseding.Code, default));
             Assert.AreEqual(String.Empty, (await Get(app)).TestEmailCode);
             var stale = await Request(app);
             clock.Now += TimeSpan.FromMinutes(10);
-            Assert.IsNull(await service.VerifyAsync(app, Address, stale.Id, stale.Code, default));
+            Assert.IsNull(await service.VerifyAsync(app, email, stale.Id, stale.Code, default));
             var valid = await Request(app);
-            Task<Guid?> Redeem() => service.VerifyAsync(app, Address, valid.Id, valid.Code, default);
+            Task<Guid?> Redeem() => service.VerifyAsync(app, email, valid.Id, valid.Code, default);
             var outcomes = await Task.WhenAll(Redeem(), Redeem());
             Guid user = outcomes.Single(result => result.HasValue)!.Value;
             Assert.AreNotEqual(Guid.Empty, user);
@@ -201,30 +227,30 @@ public sealed class EmailRegistrationTests
             Assert.IsNotNull(account);
             Assert.AreEqual(login.RegistrationID, account.RegistrationID);
             var another = await Request(other);
-            Guid? second = await service.VerifyAsync(other, Address, another.Id, another.Code, default);
+            Guid? second = await service.VerifyAsync(other, email, another.Id, another.Code, default);
             Assert.IsNotNull(second);
             Assert.AreNotEqual(user, second);
             // A verified retry can finish the final ETag update after an interrupted creation.
             login.RegistrationPending = true;
             await logins.UpdateAsync(login);
             var retry = await Request(app, advance: false);
-            Assert.AreEqual(user, await service.VerifyAsync(app, Address, retry.Id, retry.Code, default));
+            Assert.AreEqual(user, await service.VerifyAsync(app, email, retry.Id, retry.Code, default));
             clock.Now += TimeSpan.FromMinutes(1);
-            Assert.AreEqual(EmailChallengeStatus.Limited, (await service.RequestAsync(app, Address, default)).Status);
+            Assert.AreEqual(EmailChallengeStatus.Limited, (await service.RequestAsync(app, email, default)).Status);
             clock.Now += TimeSpan.FromHours(1);
             var returning = await Request(app);
-            Assert.AreEqual(user, await service.VerifyAsync(app, Address, returning.Id, returning.Code, default));
+            Assert.AreEqual(user, await service.VerifyAsync(app, email, returning.Id, returning.Code, default));
             account.Disabled = true;
             await users.UpdateAsync(account);
             var disabled = await Request(app);
-            Assert.IsNull(await service.VerifyAsync(app, Address, disabled.Id, disabled.Code, default));
+            Assert.IsNull(await service.VerifyAsync(app, email, disabled.Id, disabled.Code, default));
             if (inspect)
                 Assert.AreEqual(0, sender.Sends);
             else
             {
                 sender.Offline = true;
                 clock.Now += TimeSpan.FromMinutes(1);
-                Assert.AreEqual(EmailChallengeStatus.Unavailable, (await service.RequestAsync(app, Address, default)).Status);
+                Assert.AreEqual(EmailChallengeStatus.Unavailable, (await service.RequestAsync(app, email, default)).Status);
             }
         }
         finally

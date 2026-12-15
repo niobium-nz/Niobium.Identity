@@ -67,7 +67,7 @@ internal sealed class EmailRegistration(
         if (lease?.IsAcquired != true)
             return new(EmailChallengeStatus.Limited);
 
-        string row = Login.BuildRowKey(mailbox);
+        string row = Login.BuildEmailRowKey(mailbox, sender.InspectInTest);
         string partition = Login.BuildPartitionKey(AuthenticationKind.Email, application.ToKey());
         try
         {
@@ -106,7 +106,7 @@ internal sealed class EmailRegistration(
         if (key == null || mailbox == null || challenge == Guid.Empty || code is not { Length: 8 } || !code.All(Char.IsAsciiDigit))
             return null;
 
-        string row = Login.BuildRowKey(mailbox);
+        string row = Login.BuildEmailRowKey(mailbox, sender.InspectInTest);
         try
         {
             string partition = Login.BuildPartitionKey(AuthenticationKind.Email, application.ToKey());
