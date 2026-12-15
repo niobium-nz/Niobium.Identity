@@ -139,6 +139,7 @@ public sealed class EmailRegistrationTests
             Assert.AreEqual("synthetic|" + synthetic, Login.BuildEmailRowKey(synthetic, true));
             Assert.AreEqual(synthetic, Login.BuildEmailRowKey(synthetic, false));
             Assert.IsNull(Login.NormalizeEmail("synthetic|" + synthetic));
+            Assert.IsNull(Login.OriginalEmailRowKey(name + "@TEST.INVALID", Login.BuildEmailRowKey(synthetic, true)));
             foreach (string ordinary in new[] { prefix + "name@example.org", name + "@example.org",
                 prefix + "short@test.invalid", prefix + new string('g', 32) + "@test.invalid" })
             {
@@ -147,6 +148,66 @@ public sealed class EmailRegistrationTests
             }
         }
     }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public Task Existing_mixed_case_email_keys_keep_their_user_and_never_merge_accounts(bool inspect)
+        => WithLoginTablesAsync(async (logins, users, loginTable, userTable) =>
+        {
+            const string original = "person@ExAmPlE.INVALID";
+            Guid app = Guid.NewGuid(), previous = Guid.NewGuid();
+            string partition = $"60|{app:D}";
+            // A pre-registration Login has neither challenge nor registration fields.
+            await loginTable.AddEntityAsync(new TableEntity(partition, original) { ["User"] = previous });
+            await users.CreateAsync(new User { Prefix = User.BuildPartitionKey(previous), ID = previous });
+            using EmailRegistrationPolicy policy = new(Options.Create(Settings(app)));
+            Transport sender = new(inspect);
+            EmailRegistration service = new(new(() => logins), new(() => users), sender, policy, new Clock());
+
+            async Task VerifyExisting()
+            {
+                var issued = await service.RequestAsync(app, original, default);
+                Assert.AreEqual(EmailChallengeStatus.Accepted, issued.Status);
+                var stored = (await loginTable.GetEntityAsync<TableEntity>(partition, original)).Value;
+                Assert.AreEqual(issued.Challenge, stored.GetGuid("Challenge"));
+                Assert.AreEqual(previous, stored.GetGuid("User"));
+                string code = inspect ? stored.GetString("TestEmailCode") : sender.LastCode!;
+                Assert.IsNull(await service.VerifyAsync(app, Address, issued.Challenge, code, default));
+                Assert.AreEqual(previous, await service.VerifyAsync(app, original, issued.Challenge, code, default));
+                Assert.IsNull(await service.VerifyAsync(app, original, issued.Challenge, code, default));
+            }
+
+            await VerifyExisting();
+            Assert.IsNull(await logins.RetrieveAsync(partition, Address));
+            Assert.AreEqual(1, userTable.Query<TableEntity>().Count());
+
+            // If both spellings already exist, the exact Login must still win.
+            Guid other = Guid.NewGuid();
+            await loginTable.AddEntityAsync(new TableEntity(partition, Address) { ["User"] = other });
+            await users.CreateAsync(new User { Prefix = User.BuildPartitionKey(other), ID = other });
+            await VerifyExisting();
+            var untouched = (await loginTable.GetEntityAsync<TableEntity>(partition, Address)).Value;
+            Assert.AreEqual(other, untouched.GetGuid("User"));
+            Assert.IsFalse(untouched.ContainsKey("Challenge"));
+            Assert.AreEqual(2, userTable.Query<TableEntity>().Count());
+        });
+
+    [TestMethod]
+    public Task New_email_logins_use_one_normalized_key_and_resend_limit_across_domain_casing()
+        => WithLoginTablesAsync(async (logins, users, loginTable, _) =>
+        {
+            Guid app = Guid.NewGuid();
+            using EmailRegistrationPolicy policy = new(Options.Create(Settings(app)));
+            EmailRegistration service = new(new(() => logins), new(() => users), new Transport(true), policy, new Clock());
+            const string submitted = "person@EXAMPLE.INVALID";
+            var issued = await service.RequestAsync(app, submitted, default);
+            Assert.AreEqual(EmailChallengeStatus.Accepted, issued.Status);
+            Assert.AreEqual(EmailChallengeStatus.Limited, (await service.RequestAsync(app, Address, default)).Status);
+            TableEntity stored = loginTable.Query<TableEntity>().Single();
+            Assert.AreEqual(Address, stored.RowKey);
+            Assert.IsNotNull(await service.VerifyAsync(app, submitted, issued.Challenge, stored.GetString("TestEmailCode"), default));
+        });
 
     [TestMethod]
     [DataRow(true, false)]

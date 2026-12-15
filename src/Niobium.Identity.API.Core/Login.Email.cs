@@ -31,6 +31,8 @@ internal partial class Login
         return mail.User + "@" + mail.Host.ToLowerInvariant();
     }
 
+    private const string SyntheticPrefix = "synthetic|";
+
     // The literal separator cannot be present in a normalized email. A reader of
     // this reserved TEST range must never see ordinary emails sharing a prefix.
     internal static string BuildEmailRowKey(string mailbox, bool inspectInTest)
@@ -41,7 +43,17 @@ internal partial class Login
             && mailbox.EndsWith(domain, StringComparison.Ordinal)
             && mailbox[..3].All(Char.IsAsciiLetterLower) && mailbox[3] == '-'
             && mailbox.Substring(tagLength, 32).All(Char.IsAsciiHexDigitLower);
-        return BuildRowKey(synthetic ? "synthetic|" + mailbox : mailbox);
+        return BuildRowKey(synthetic ? SyntheticPrefix + mailbox : mailbox);
+    }
+
+    // Before email registration the key preserved the submitted domain's casing.
+    // Reserved TEST addresses must always stay in their isolated key range.
+    internal static string? OriginalEmailRowKey(string? submitted, string normalizedRow)
+    {
+        if (submitted == null || normalizedRow.StartsWith(SyntheticPrefix, StringComparison.Ordinal))
+            return null;
+        string original = BuildRowKey(submitted);
+        return original == normalizedRow ? null : original;
     }
 
     private static string Digest(byte[] key, string value) =>

@@ -1,8 +1,11 @@
 """Project explicit public email registrations and verify their deployed references without resolving secrets."""
+import http.client
 import json
 import os
 import subprocess
 import sys
+import time
+import uuid
 
 from check_identity_environment import BoundaryError, POLICY, check_plan, require
 from profile_grants import guid
@@ -60,10 +63,50 @@ def verify(env, run=subprocess.run):
         require(len(items) == len(expected) and {i["name"]: i["value"] for i in items} == expected, mismatch)
 
 
+def challenge_response(host, app, payload):
+    # No mailbox, credentials, query, redirect following or response content.
+    conn = http.client.HTTPSConnection(host, timeout=10)
+    try:
+        conn.request("POST", f"/applications/{app}/email-challenges", body=payload,
+                     headers={"Content-Type": "application/json"})
+        with conn.getresponse() as response:
+            directives = response.getheader("Cache-Control", "").lower().split(",")
+            return response.status, any(d.strip() == "no-store" for d in directives)
+    finally:
+        conn.close()
+
+
+def check_test_route(env, send=challenge_response, pause=time.sleep):
+    policy = json.loads(POLICY.read_text())
+    host = check_plan("test", env, policy)["publicHost"]
+    require(host == "test.api.identity.niobium.co.nz", "Unexpected TEST Identity origin.")
+    apps = [value for key, value in settings(env).items() if key.startswith(NAMES[0] + "APPS__")]
+    disabled = str(uuid.UUID(int=0))
+    # Null is rejected before registration. An empty object cannot create a
+    # Login. For enabled apps, 400 instead of 404 also checks key resolution.
+    checks = [(disabled, b"null", 400), (disabled, b"{}", 404)]
+    checks.extend((app, b"{}", 400) for app in apps)
+    for app, body, expected in checks:
+        for attempt in range(8):
+            try:
+                status, private = send(host, app, body)
+            except (OSError, http.client.HTTPException):
+                status, private = 0, False
+            if status == expected and private:
+                break
+            if status not in (0, 404, 429, 500, 502, 503, 504) or attempt == 7:
+                raise BoundaryError(f"TEST email route expected HTTP {expected} with no-store, got HTTP {status}, no-store={private}.")
+            pause(5)
+    return len(apps)
+
+
 if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["--verify"]:
             verify(os.environ)
+        elif sys.argv[1:] == ["--check-test-route"]:
+            count = check_test_route(os.environ)
+            print(f"Verified TEST email challenge routing and rejection for {count} enabled apps without issuing a code.")
         elif not sys.argv[1:]:
             print(project(os.environ))
         else:

@@ -16,7 +16,10 @@ Profile. See [examples](profile-applications.md) and
    `{"email":"person@example.invalid"}`. The example is synthetic. Never
    send client credentials, a profile ID, a user ID or a delivery override.
    Use a bare ASCII mailbox. The current Notification destination limit is
-   50 characters. Identity preserves the local part and lowercases the domain.
+   50 characters. Keep the address spelling unchanged through redemption.
+   When an existing Login matches that spelling, Identity uses its original
+   row and User ID. Otherwise it looks up or creates the address with the
+   local part unchanged and the domain in lowercase.
 2. HTTP 202 contains only `{"challengeId":"<guid>"}`. This confirms the request
    was accepted. It says nothing about account existence or mailbox delivery.
    Keep the ID, application and address bound to the same transaction.
@@ -62,11 +65,20 @@ app. Rotating it invalidates outstanding codes.
 
 ### TEST inspection
 
+After publishing, the [TEST route check](../scripts/email_registration.py)
+sends only JSON `null` or `{}` to the TEST host. It checks rejection of bad
+input, an unregistered application and the `no-store` response. Each enabled
+application must reach address validation, which also requires a working
+verification key. These requests cannot issue a code or create an account.
+A pass with zero enabled applications establishes route availability only.
+Production does not run this check.
+
 The approved TEST host uses the same verification and identity rules.
 It never invokes Notification or Resend for sign-up. The operator retrieves
 only the requested row in `niobiumidentitystdtest`, table `Login`, partition
-`60|<app-guid>`. For a manual check use the normalized email as the row
-key. For the reserved generated addresses below use `synthetic|<email>`.
+`60|<app-guid>`. For an ordinary email, check the original spelling first.
+If that row does not exist, use the address with the domain in lowercase.
+For reserved generated addresses use only `synthetic|<email>`.
 Read `TestEmailCode` privately and enter it in the original UI. The code
 cannot be obtained through a public HTTP response. The runtime determines this mode from the approved
 host identity. A request or a setting called `TEST_ENVIRONMENT` cannot switch
@@ -78,7 +90,8 @@ application. Only for generated TEST addresses of the exact form
 `<three lowercase ASCII letters>-<32 lowercase hex digits>@test.invalid`,
 Identity stores a Login row key of `synthetic|<email>`. The separator is
 forbidden in an ordinary email login. Normal addresses, even those beginning
-with the same letters, stay outside the reserved ranges. Production uses
+with the same letters, stay outside the reserved ranges. Domain casing
+cannot move a reserved TEST login into an ordinary row. Production uses
 ordinary email keys. The browser always submits the email alone.
 
 Issue readers only after the provider enforces this separation. Use
@@ -116,6 +129,20 @@ acknowledgement does not confirm final delivery. Production smoke testing
 must not send live codes or create test users.
 
 ## Storage, limits and recovery
+
+### Existing email accounts
+
+Older Login keys preserved domain casing. For example, when the submitted
+address is `person@EXAMPLE.COM`, both challenge operations check that
+exact row before `person@example.com` within the same app. If the first row
+exists it wins, even if the account is disabled or the proof is invalid.
+Neither operation merges accounts, moves rows or retries another record
+after authentication fails. New ordinary accounts use the lowercase domain
+and share a resend limit across domain spellings. An older mixed-case row
+requires the original spelling. These are bounded key lookups. There is
+no case-insensitive partition scan or automatic migration.
+
+### Challenge lifetime and recovery
 
 The [Login model](../src/Niobium.Identity.API.Core/Login.Email.cs) stores
 one active challenge per app and address. The code is random and verification

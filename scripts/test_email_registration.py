@@ -28,6 +28,40 @@ class EmailRegistrationTests(unittest.TestCase):
             with self.assertRaises(BoundaryError):
                 registrations.project(env | {"APPSETTING_IdentityAPIOptions:SelfRegistrationApps:1": a})
 
+    def test_only_test_checks_the_live_route_without_an_address_or_credentials(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/azure-deploy.yml").read_text()
+        lines = [line.strip() for line in workflow.splitlines()]
+        deploy = lines.index("azd deploy --no-prompt")
+        self.assertEqual(['if [[ "$AZURE_ENV_NAME" == "test" ]]; then',
+                          "python3 scripts/email_registration.py --check-test-route", "fi"],
+                         lines[deploy + 1:deploy + 4])
+        self.assertEqual(workflow.count("--check-test-route"), 1)
+        policy = json.loads(POLICY.read_text())
+        row = policy["test"]
+        env = {"AZURE_ENV_NAME": "test", "AZURE_RESOURCE_GROUP": row["resourceGroup"],
+               "CUSTOM_DOMAIN_NAME": row["publicHost"]}
+        a, b = str(uuid.uuid4()), str(uuid.uuid4())
+        enabled = env | {registrations.APPS: a + "," + b}
+        send = Mock(side_effect=[(503, False), (400, True), (404, True), (400, True), (400, True)])
+        wait = Mock()
+        self.assertEqual(2, registrations.check_test_route(enabled, send, wait))
+        wait.assert_called_once_with(5)
+        zero = str(uuid.UUID(int=0))
+        self.assertEqual([c.args for c in send.call_args_list],
+                         [(row["publicHost"], app, body) for app, body in
+                          [(zero, b"null"), (zero, b"null"), (zero, b"{}"), (a, b"{}"), (b, b"{}")]])
+        send = Mock(side_effect=[(400, True), (404, True)])
+        self.assertEqual(0, registrations.check_test_route(env, send, wait))
+        self.assertEqual(send.call_count, 2)
+        for wrong in ({"AZURE_ENV_NAME": "prod"}, {"CUSTOM_DOMAIN_NAME": policy["prod"]["publicHost"]}):
+            with self.assertRaises(BoundaryError):
+                registrations.check_test_route(env | wrong, send, wait)
+        self.assertEqual(send.call_count, 2)
+        for invalid in [(302, False), (400, False), (202, True), (404, False)]:
+            with self.assertRaises(BoundaryError):
+                registrations.check_test_route(env, Mock(return_value=invalid), wait)
+
     def test_reject_stale_registration_after_disabling(self):
         row = json.loads(POLICY.read_text())["test"]
         env = {"AZURE_ENV_NAME": "test", "AZURE_RESOURCE_GROUP": row["resourceGroup"],

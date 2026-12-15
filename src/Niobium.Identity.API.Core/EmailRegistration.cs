@@ -71,7 +71,7 @@ internal sealed class EmailRegistration(
         string partition = Login.BuildPartitionKey(AuthenticationKind.Email, application.ToKey());
         try
         {
-            Login? stored = await logins.Value.RetrieveAsync(partition, row, cancellationToken: cancellationToken);
+            Login? stored = await FindLoginAsync(partition, email, row, cancellationToken);
             Login pending = stored ?? new()
             {
                 PartitionKey = partition, RowKey = row, RegistrationID = Guid.NewGuid(), RegistrationPending = true,
@@ -110,7 +110,7 @@ internal sealed class EmailRegistration(
         try
         {
             string partition = Login.BuildPartitionKey(AuthenticationKind.Email, application.ToKey());
-            Login? stored = await logins.Value.RetrieveAsync(partition, row, cancellationToken: cancellationToken);
+            Login? stored = await FindLoginAsync(partition, email, row, cancellationToken);
             if (stored == null || !HasVersion(stored.ETag) || !stored.IsActive(challenge, clock.GetUtcNow()))
                 return null;
             bool valid = stored.TryConsume(key, code);
@@ -123,6 +123,20 @@ internal sealed class EmailRegistration(
         {
             return null;
         }
+    }
+
+    private async Task<Login?> FindLoginAsync(string partition, string? submitted, string normalizedRow, CancellationToken token)
+    {
+        // Both operations must select the same row. An exact match wins even if
+        // disabled or expired. Never try a second account after a failed proof.
+        string? original = Login.OriginalEmailRowKey(submitted, normalizedRow);
+        if (original != null)
+        {
+            Login? existing = await logins.Value.RetrieveAsync(partition, original, cancellationToken: token);
+            if (existing != null)
+                return existing;
+        }
+        return await logins.Value.RetrieveAsync(partition, normalizedRow, cancellationToken: token);
     }
 
     private async Task<Guid?> ResolveUserAsync(Login verified, CancellationToken cancellationToken)

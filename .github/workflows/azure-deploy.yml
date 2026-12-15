@@ -109,6 +109,9 @@ jobs:
           python3 scripts/profile_grants.py --verify
           python3 scripts/email_registration.py --verify
           azd deploy --no-prompt
+          if [[ "$AZURE_ENV_NAME" == "test" ]]; then
+            python3 scripts/email_registration.py --check-test-route
+          fi
       
   prod:
     if: github.ref == 'refs/heads/main'

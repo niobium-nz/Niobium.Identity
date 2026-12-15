@@ -33,8 +33,10 @@ Several applications may share one deployed service.
 
 [Verified email](email-registration.md) starts with a pending Login row.
 Only generated TEST addresses matching the [reserved fixture format](email-registration.md#test-inspection)
-use `synthetic|<email>` as the Login identity. Ordinary email row keys remain
-the normalized address in both environments.
+use `synthetic|<email>` as the Login identity. For ordinary email in both
+environments the [lookup order](email-registration.md#existing-email-accounts)
+preserves existing row keys and user links. New keys keep the local part
+and lowercase the domain.
 The [registration service](../src/Niobium.Identity.API.Core/EmailRegistration.cs)
 creates the User only after it consumes a valid code.
 [Authenticator](../src/Niobium.Identity.API.Core/Authenticator.cs) resolves
