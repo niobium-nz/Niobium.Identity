@@ -107,7 +107,7 @@ namespace Niobium.Identity.API.Core.Tests
             string absent = $"Missing{Guid.NewGuid():N}";
             Mock<IAzureTableClientFactory> factory = new();
             factory.Setup(f => f.CreateClientAsync(It.IsAny<IEnumerable<DatabasePermissions>>(), absent,
-                It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(storage);
+                fixture.ProfileTenant.ToString("D"), It.IsAny<CancellationToken>())).ReturnsAsync(storage);
             var repo = new ProfileRepository(factory.Object, NullLogger<CloudTableRepository<ProfileRow>>.Instance)
                 { TableName = absent };
             ProfileEndpoint endpoint = new(repo, auth);
@@ -156,6 +156,8 @@ namespace Niobium.Identity.API.Core.Tests
                 var missing = Request(workload);
                 Assert.IsInstanceOfType<NotFoundResult>(await endpoint.GetProfile(missing, app, row, CancellationToken.None));
                 Assert.AreEqual("missing", missing.HttpContext.Response.Headers["Niobium-Profile"].ToString());
+                factory.Verify(f => f.CreateClientAsync(It.IsAny<IEnumerable<DatabasePermissions>>(), table,
+                    app.ToString("D"), It.IsAny<CancellationToken>()), Times.Once);
                 const string original = """{"Name":"original","PartitionKey":"ignored","rowKey":"ignored","Active":true}""";
                 const string retry = """{"Name":"retry","Active":true}""";
                 Assert.AreEqual(404, await Write(workload, app, original, null));

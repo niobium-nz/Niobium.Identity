@@ -16,7 +16,8 @@ namespace Niobium.Identity.API
         {
             // GetEntityIfExists treats both TableNotFound and EntityNotFound as null.
             // Only a successful, empty query for this exact key establishes a missing profile.
-            string filter = $"PartitionKey eq '{appId:D}' and RowKey eq '{profileId:D}'";
+            // The 5.0.0 adapter extracts the partition for a scoped credential through the final quote.
+            string filter = $"RowKey eq '{profileId:D}' and PartitionKey eq '{appId:D}'";
             await foreach (ProfileRow row in QueryAsync(filter, cancellationToken: cancellationToken))
                 return row;
             return null;
