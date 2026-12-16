@@ -22,10 +22,8 @@ namespace Niobium.Identity.API.Core.Tests;
 public sealed class EmailRegistrationTests
 {
     private const string Address = "person@example.invalid";
-    private static IdentityAPIOptions Settings(params Guid[] apps) => new()
+    private static IdentityAPIOptions Settings() => new()
     {
-        TenantID = Guid.NewGuid(), ApplicationID = Guid.NewGuid(),
-        ProfileWorkloadClients = [new() { ClientId = Guid.NewGuid(), ProfileTenants = apps, CanRead = true }],
         EmailCodeKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
         SelfRegistrationLimitPerMinute = 100,
     };
@@ -104,13 +102,11 @@ public sealed class EmailRegistrationTests
     }
 
     [TestMethod]
-    public async Task All_registered_apps_support_signup_with_valid_address_dedicated_key_and_available_capacity()
+    public async Task Every_nonempty_app_supports_signup_without_a_Profile_policy()
     {
         Guid app = Guid.NewGuid();
-        var options = Settings(app);
+        var options = Settings();
         Guid other = Guid.NewGuid();
-        options.ProfileWorkloadClients = [options.ProfileWorkloadClients[0],
-            new() { ClientId = Guid.NewGuid(), ProfileTenants = [app, other], CanWrite = true }];
         options.SelfRegistrationLimitPerMinute = 1;
         using EmailRegistrationPolicy policy = new(Options.Create(options));
         EmailRegistration service = new(new(() => throw new AssertFailedException()),
@@ -118,17 +114,15 @@ public sealed class EmailRegistrationTests
         Assert.IsNotNull(policy.KeyFor(other));
         Assert.IsNotNull(policy.KeyFor(app));
         Assert.IsNull(policy.KeyFor(Guid.Empty));
-        Assert.AreEqual(EmailChallengeStatus.Disabled, (await service.RequestAsync(Guid.NewGuid(), Address, default)).Status);
+        Assert.AreEqual(EmailChallengeStatus.Disabled, (await service.RequestAsync(Guid.Empty, Address, default)).Status);
         foreach (string bad in new[] { "a", "a@b", "a|b@test.invalid", "person:other@test.invalid", "a/b@example.invalid",
             "A <a@test.invalid>", " bad@test.invalid", "bad@example.invalid\n", new string('a', 39) + "@test.invalid" })
             Assert.AreEqual(EmailChallengeStatus.Invalid, (await service.RequestAsync(app, bad, default)).Status);
         using var lease = policy.Acquire();
         Assert.AreEqual(EmailChallengeStatus.Limited, (await service.RequestAsync(app, Address, default)).Status);
-        options.ProfileWorkloadClients[0].ProfileTenants = [app, app];
-        Assert.IsNull(policy.KeyFor(app));
-        options.ProfileWorkloadClients[0].ProfileTenants = [app, Guid.Empty];
-        Assert.IsNull(policy.KeyFor(app));
-        options.ProfileWorkloadClients[0].ProfileTenants = [app];
+        // A malformed workload grant cannot switch off user authentication.
+        options.TrustedProfileClients = [new() { ClientId = Guid.Empty }];
+        Assert.IsNotNull(policy.KeyFor(app));
         foreach (var bad in new[] { null, "", "@Microsoft.KeyVault(SecretUri=...)", Convert.ToBase64String(new byte[32]) })
         {
             options.EmailCodeKey = bad;
@@ -169,7 +163,7 @@ public sealed class EmailRegistrationTests
             // A pre-registration Login has neither challenge nor registration fields.
             await loginTable.AddEntityAsync(new TableEntity(partition, original) { ["User"] = previous });
             await users.CreateAsync(new User { Prefix = User.BuildPartitionKey(previous), ID = previous });
-            using EmailRegistrationPolicy policy = new(Options.Create(Settings(app)));
+            using EmailRegistrationPolicy policy = new(Options.Create(Settings()));
             Transport sender = new(inspect);
             EmailRegistration service = new(new(() => logins), new(() => users), sender, policy, new Clock());
 
@@ -206,7 +200,7 @@ public sealed class EmailRegistrationTests
         => WithLoginTablesAsync(async (logins, users, loginTable, _) =>
         {
             Guid app = Guid.NewGuid();
-            using EmailRegistrationPolicy policy = new(Options.Create(Settings(app)));
+            using EmailRegistrationPolicy policy = new(Options.Create(Settings()));
             EmailRegistration service = new(new(() => logins), new(() => users), new Transport(true), policy, new Clock());
             const string submitted = "person@EXAMPLE.INVALID";
             var issued = await service.RequestAsync(app, submitted, default);
@@ -227,7 +221,7 @@ public sealed class EmailRegistrationTests
             string email = synthetic ? $"ivt-{Guid.NewGuid():N}@test.invalid" : Address;
             string rowKey = synthetic ? "synthetic|" + email : email;
             Guid app = Guid.NewGuid(), other = Guid.NewGuid();
-            using EmailRegistrationPolicy policy = new(Options.Create(Settings(app, other)));
+            using EmailRegistrationPolicy policy = new(Options.Create(Settings()));
             Transport sender = new(inspect);
             Clock clock = new();
             EmailRegistration service = new(new(() => logins), new(() => users), sender, policy, clock);
@@ -318,7 +312,7 @@ public sealed class EmailRegistrationTests
         {
             Guid first = Guid.NewGuid(), second = Guid.NewGuid();
             string mailbox = $"ivt-{Guid.NewGuid():N}@test.invalid";
-            using EmailRegistrationPolicy policy = new(Options.Create(Settings(first, second)));
+            using EmailRegistrationPolicy policy = new(Options.Create(Settings()));
             Transport sender = new(test: true);
             EmailRegistration registration = new(new(() => logins), new(() => users), sender, policy, new Clock());
             EmailChallenges challenges = new(registration);

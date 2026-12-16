@@ -54,7 +54,7 @@ The [provider and consumer examples](profile-applications.md) show optional
 Keep Profile IDs unique across profile kinds within each application.
 
 A direct assertion authorizes its own matching subject and application.
-A workload requires the [specific client, application and operation](authentication/profile-authorization-implementation.md).
+A [trusted workload](authentication/profile-authorization-implementation.md) has its granted operations across all apps in the environment.
 The consumer authorizes the underlying business action. See
 [grant names](https://github.com/niobium-nz/Niobium.Identity/issues/10),
 [multiple applications](https://github.com/niobium-nz/Niobium.Identity/issues/11)

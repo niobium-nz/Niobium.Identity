@@ -1,4 +1,4 @@
-"""Configure verification for every registered application without exposing key material."""
+"""Configure app-scoped verification without exposing key material."""
 import base64
 import http.client
 import json
@@ -11,7 +11,6 @@ import time
 import uuid
 
 from check_identity_environment import BoundaryError, POLICY, check_plan, require
-import profile_grants
 
 KEY_NAME = "EMAIL-VERIFICATION-KEY"
 NAMES = ("IDENTITYAPIOPTIONS__SELFREGISTRATION", "IDENTITYAPIOPTIONS__EMAILCODEKEY")
@@ -132,13 +131,10 @@ def check_test_route(env, send=challenge_response, pause=time.sleep):
     policy = json.loads(POLICY.read_text())
     host = check_plan("test", env, policy)["publicHost"]
     require(host == "test.api.identity.niobium.co.nz", "Unexpected TEST Identity origin.")
-    apps = sorted({value for key, value in profile_grants.settings(env).items()
-                   if key.endswith("__PROFILETENANTS__0")})
-    disabled = str(uuid.UUID(int=0))
-    # Null is rejected before registration. An empty object cannot create a
-    # Login. For registered apps, 400 instead of 404 also checks key resolution.
-    checks = [(disabled, b"null", 400), (disabled, b"{}", 404)]
-    checks.extend((app, b"{}", 400) for app in apps)
+    # Never supply an address. An empty object cannot create a Login. A fresh
+    # nonempty app must reach input validation without any client registration.
+    zero = str(uuid.UUID(int=0))
+    checks = [(zero, b"null", 400), (zero, b"{}", 404), (str(uuid.uuid4()), b"{}", 400)]
     for app, body, expected in checks:
         for attempt in range(8):
             try:
@@ -150,7 +146,6 @@ def check_test_route(env, send=challenge_response, pause=time.sleep):
             if status not in (0, 404, 429, 500, 502, 503, 504) or attempt == 7:
                 raise BoundaryError(f"TEST email route expected HTTP {expected} with no-store, got HTTP {status}, no-store={private}.")
             pause(5)
-    return len(apps)
 
 
 if __name__ == "__main__":
@@ -162,8 +157,8 @@ if __name__ == "__main__":
         elif sys.argv[1:] == ["--ensure-key"]:
             ensure_key(os.environ)
         elif sys.argv[1:] == ["--check-test-route"]:
-            count = check_test_route(os.environ)
-            print(f"Verified TEST email challenge routing and rejection without issuing a code. Registered apps checked = {count}.")
+            check_test_route(os.environ)
+            print("Verified TEST email challenge routing for a new App ID without issuing a code.")
         elif not sys.argv[1:]:
             print(project(os.environ))
         else:

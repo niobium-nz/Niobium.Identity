@@ -13,7 +13,7 @@ and [key definitions](../model-contracts.md#registration-and-profile-keys).
 
 1. [Architecture and ownership](architecture.md): responsibilities, trust boundaries and a second integration.
 2. [Authentication and assertion contract](authentication-contract.md): observed API behavior, target requirements and RFC 8693 exchange.
-3. [Profile workload trust](profile-workload-trust.md) and [implemented authorization/activation](profile-authorization-implementation.md): separate workload authentication, caller/partition/operation grants and required environment configuration.
+3. [Profile workload trust](profile-workload-trust.md) and [implemented authorization/activation](profile-authorization-implementation.md): separate workload authentication, caller and operation grants and required environment configuration.
 4. [Rollout and acceptance](rollout-and-acceptance.md): package/service dependencies, outstanding work and verification.
 
 The diagrams are Mermaid source embedded in Markdown for review and rendering by compatible repository viewers. The surrounding text explains each diagram without depending on a renderer.
@@ -24,7 +24,7 @@ The design decisions come from the owner-supplied **Niobium authentication and M
 
 | Repository | Inspected reference | What it establishes |
 | --- | --- | --- |
-| Niobium.Identity | Main `e8766c4ff52102c45e9aef4dd436616b41db3005`; [Profile implementation PR #4](https://github.com/niobium-nz/Niobium.Identity/pull/4) | Existing service and the new caller/partition/operation authorization implementation |
+| Niobium.Identity | Main `e8766c4ff52102c45e9aef4dd436616b41db3005`; [Profile implementation PR #4](https://github.com/niobium-nz/Niobium.Identity/pull/4) | Historical authorization implementation |
 | Niobium | [Merge `15f1f77`](https://github.com/niobium-nz/Niobium/commit/15f1f77b19f4880993d32459e706adbaa0ca22cc), published as [5.0.0](https://www.nuget.org/packages/Niobium.Platform.Identity/5.0.0) | Released RFC 8693 exchange, corrected RSA key lifetime and shared redirect protection |
 | Niobium.Invoicing | Main `1771a4ba67b7b9c35f04e0f98a5cc15154ccd0e5` | Pre-OAuth service implementation with the patched cryptography dependency |
 
@@ -32,7 +32,7 @@ The design decisions come from the owner-supplied **Niobium authentication and M
 
 Identity uses the [published 5.0.0 packages](../../src/Niobium.Identity.API.Core/Niobium.Identity.API.Core.csproj).
 [Profile authorization](../../src/Niobium.Identity.API.Core/ProfileServiceAuthorizor.cs)
-checks the exact client, logical App ID, operation and optional role.
+checks the trusted client, operation and optional role across all app partitions.
 Empty workload policy denies all service callers. The service also supports
 direct own-profile assertions. [Activation](profile-authorization-implementation.md)
 requires checking each environment's actual grants. A green build alone

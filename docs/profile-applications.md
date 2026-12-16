@@ -1,12 +1,12 @@
 # Applications, accounts and profiles in Niobium.Identity
 
 Niobium.Identity is a centralized authentication and Profile service.
-An **App ID** identifies one logical application registered with Identity.
+An **App ID** identifies one logical application selected by a consumer.
 Several applications can run on one host. The hostname locates a service.
 It does not decide which application owns a login or a profile.
 
-Invoicing uses this model to serve multiple management groups. It registers
-each group as a separate Identity application and uses the group's GUID as
+Invoicing uses this model to serve multiple management groups. It treats
+each group as a separate logical application and uses the group's GUID as
 the App ID. For group A1, **management group ID, Identity App ID, expected
 Identity assertion audience and Profile partition all equal A1**. A second
 group A2 on the same host uses A2 throughout. Identity treats A1 and A2 as
@@ -84,8 +84,8 @@ before accessing a row.
   route's App ID and requires the subject to equal the Profile ID. This
   path supports an own-profile request such as U1 reading `(A1, U1)`.
 - **Service access** uses an app-only token for the Profile API. Identity
-  checks the verified caller client ID, requested App ID, operation and any
-  required role. The consumer authorizes the end user's business action.
+  checks the trusted client ID, operation and optional role. The consumer
+  authorizes the requested app, row and end user's business action.
   An authorized service can work with C1 without requiring C1 to sign in.
 
 ### Reading and creating a Profile
@@ -122,37 +122,25 @@ merge helper does not enforce create-only semantics.
 
 ### Workload grants
 
-| Setting | Purpose |
-| --- | --- |
-| `PROFILE_APP_CLIENT_ID` | Client ID of the Azure managed identity the application uses for service calls. |
-| `PROFILE_APP_ID` | One logical App GUID or several comma-separated GUIDs for this workload. |
-| Read and write permissions | Grant GET and PUT independently. A required role adds a condition to the grant. |
-
-Authorize complete pairs. For example, a host serving A1 and A2 can use
-workload W with `PROFILE_APP_ID` set to the GUIDs for A1 and A2. The
-default grants permit GET and PUT on both apps. Access to A3 remains denied.
-Registration is open on every registered app, including read-only consumers.
-The user need not have any Profile. Removing A1 must preserve A2.
-A different workload needs its own registrations. Sharing a host never grants
-access by itself.
-
-Invoicing sets `IDENTITY_APPLICATION_ID` to its default management group
-GUID. For a single group, use that same GUID for `PROFILE_APP_ID` in
-Identity. The two repositories deploy separately. Keep the Azure workload
-client GUID in `PROFILE_APP_CLIENT_ID` separate from the group GUID.
-See [how to look up the client and compare the two environments](#matching-invoicing-to-identity).
+Set `PROFILE_APP_CLIENT_IDS` in each Identity environment to the comma-separated
+managed identity client GUIDs of the **backends trusted for all apps** there.
+Each listed client can perform its approved operations across A1, A2 and any
+other logical app, even when no user has signed in there. The default is GET
+and PUT. A valid Entra token for an unlisted client grants no access.
+Removing W1 revokes it for all apps and leaves W2 intact. No Profile grant
+is required to sign up. See [the settings guide](identity-profile-environments.md#profile-grants).
 
 ## Integrating a consumer
 
-1. Identify the logical applications you serve. Register each with Identity.
+1. Choose the logical application GUIDs your own service supports.
    Select the appropriate application for registration and sign-in. For
-   Invoicing, use the intended management group's registered GUID.
+   Invoicing, use the intended management group's GUID.
 2. Validate the signed assertion against that expected application. Verify
    issuer, signature, lifetime, audience and matching application claim.
    Reject a token for A1 in an A2 transaction. Enforce the user's authority
    over the requested business records separately.
-3. Register the workload client ID and allowed App IDs and operations for
-   each environment. Obtain an app-only token for the Profile API. The SDK's
+3. Register the workload client ID only if it can be trusted across all
+   apps in that environment. Obtain an app-only token for the Profile API. The SDK's
    [`ProfileOptions.ProfileAppID`](https://github.com/niobium-nz/Niobium/blob/15f1f77b19f4880993d32459e706adbaa0ca22cc/Niobium.Platform.Profile/ServicePrincipalProfileService.cs#L41-L47)
    selects the Entra resource receiving that token. It serves a different
    purpose from the logical App ID, the directory tenant, a deployment
@@ -162,17 +150,17 @@ See [how to look up the client and compare the two environments](#matching-invoi
    The [shared client](https://github.com/niobium-nz/Niobium/blob/15f1f77b19f4880993d32459e706adbaa0ca22cc/Niobium.Profile/GenericProfileService.cs#L20-L32)
    places both arguments directly in the route. Invoicing uses
    `(managementGroupId, billerId)` for a biller profile.
-5. In TEST verify authorized reads, rejected operations, cross-app
-   isolation and missing rows. Keep credentials and profile data out of
+5. In TEST verify authorized reads, rejected operations, direct user
+   isolation across apps and missing rows. Keep credentials and profile data out of
    logs. Never try a different partition or environment to recover a
    missing record.
 
 ### Matching Invoicing to Identity
 
 This is a [consumer example](https://github.com/niobium-nz/Niobium.Invoicing/pull/79).
-Configure `PROFILE_APP_CLIENT_ID` and `PROFILE_APP_ID` in Identity for this integration. In Azure, open the
+In Azure, open the
 **user-assigned managed identity attached to the Invoicing Function App**.
-Copy its **Client ID** into `PROFILE_APP_CLIENT_ID` in the matching Identity
+Include its **Client ID** in `PROFILE_APP_CLIENT_IDS` in the matching Identity
 environment. These read-only commands return that field in the selected Azure subscription.
 
 ```sh
@@ -182,36 +170,22 @@ az identity show -g rg-niobium-invoicing-prod -n niobiuminvoicing-id-prod --quer
 
 The principal/object ID identifies the service principal for Azure RBAC.
 The GitHub Actions client deploys code. The ChatGPT client initiates OAuth.
-None of those values belongs in `PROFILE_APP_CLIENT_ID`. The Profile API's
+None of those values belongs in `PROFILE_APP_CLIENT_IDS`. The Profile API's
 Entra resource and directory remain `IdentityAPIOptions.ApplicationID` and `TenantID`.
 
-For a single group, use **one existing management group GUID in two repositories**.
-GitHub scopes environment variables to a repository. Each deployment needs
-its own copy of the same logical App ID.
+Configure `IDENTITY_APPLICATION_ID` **in Invoicing only**. The logical GUID
+must match the intended management group, the App ID segment of the Login
+partition and its Profile partition, when one exists. Changing the GUID
+does not migrate accounts or data. See [storage keys](#how-identity-stores-registrations).
 
-| Repository | Setting | What the service does with it |
-| --- | --- | --- |
-| Niobium.Invoicing | `IDENTITY_APPLICATION_ID` | Selects the default registered app for sign-in and validates the signed assertion audience. |
-| Niobium.Identity | `PROFILE_APP_ID` | Registers the apps the calling workload can access. Each App ID selects a Profile partition. |
-
-Check the GUID against the **intended environment's** existing group, the
-app segment of the `Login` partition and, when present, the `Profile`
-partition. Changing a setting does not move records. A new GUID can make
-existing accounts or profiles appear missing. See [storage keys](#how-identity-stores-registrations).
-
-**For one group leave `IDENTITY_ADDITIONAL_APPLICATION_IDS` unset.**
-The [Invoicing pilot workflow](https://github.com/niobium-nz/Niobium.Invoicing/blob/55398edb29d8f17b9ccdfe5abb3d6bf0ec451887/.github/workflows/azure-deploy.yml)
-uses one application and separate fixed account and group bindings.
-Changing an App ID neither enables public onboarding nor replaces those bindings.
-
-Only after the [multi-group Invoicing rollout](https://github.com/niobium-nz/Niobium.Invoicing/issues/95)
-has deployed both the new workflow and service in this environment, add a
-second group if needed. Keep the same client and default app. Include both
-GUIDs in `PROFILE_APP_ID` and add the second GUID to
-`IDENTITY_ADDITIONAL_APPLICATION_IDS` in Invoicing. Verify both groups in TEST.
-Identity accepts [email sign-up](email-registration.md) automatically for
-each registered app. A user may have no Profile. Biller registration needs
-both GET and PUT.
+For the [single-account pilot](https://github.com/niobium-nz/Niobium.Invoicing/blob/55398edb29d8f17b9ccdfe5abb3d6bf0ec451887/.github/workflows/azure-deploy.yml#L266-L282),
+the TEST login app must still match the existing test accounts exactly.
+Its business group is a separate binding. With the multi-group workflow
+and service active, Invoicing selects the default group and optional
+`IDENTITY_ADDITIONAL_APPLICATION_IDS`. Leave the latter unset for one group.
+An additional group on an already trusted backend requires no change in
+Identity. Configure [production mail delivery](email-registration.md#production-delivery)
+for each app that will use it. Biller registration needs both GET and PUT.
 
 ## How Invoicing establishes a biller
 
@@ -264,14 +238,11 @@ behavior. The [single-account pilot at `55398ed`](https://github.com/niobium-nz/
 uses fixed bindings. Verify the active Invoicing release separately
 before relying on public registration or additional groups.
 
-The [runtime policy](../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
-supports different rights per client and application. The
-[deployment guide](identity-profile-environments.md#profile-grants)
-explains per-environment grants and how to remove a single pair. See [environment naming](https://github.com/niobium-nz/Niobium.Identity/issues/10)
-and [multi-application provisioning](https://github.com/niobium-nz/Niobium.Identity/issues/11).
+The [deployment guide](identity-profile-environments.md#profile-grants)
+covers trusted client IDs, operation permissions, removal and verification.
 
 Invoicing biller registration requires both GET and PUT in the selected
-application. Email sign-up is open to every registered app. [Create-only SetProfile](https://github.com/niobium-nz/Niobium.Identity/issues/14)
+application. Email sign-up is open to every nonempty App ID. [Create-only SetProfile](https://github.com/niobium-nz/Niobium.Identity/issues/14)
 does not grant write access by itself.
 
 For Invoicing, see [public onboarding](https://github.com/niobium-nz/Niobium.Invoicing/issues/94),

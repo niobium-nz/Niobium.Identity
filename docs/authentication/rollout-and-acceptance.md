@@ -38,7 +38,7 @@ Keep actual values in the approved environment configuration, not in this docume
 | Owner | Required configuration or decision |
 | --- | --- |
 | Identity | Approved integration/application identifiers and allowed authentication methods; assertion issuer and accepted audience contract; signing-key storage/distribution/rotation; assertion lifetime/reuse policy |
-| Identity Profile | Entra tenant/resource, exact workload client and App ID pairs, read/write policy and any additional role per grant |
+| Identity Profile | Entra tenant/resource, trusted workload client IDs for all apps in this tier, read/write policy and any additional role per grant |
 | Each integrating service | Exact trusted Identity issuer/audience/key configuration; own token issuer/resource and signing material; authorized exchange clients, registration and business ownership rules |
 | Invoicing OAuth | Real static client IDs, public/confidential authentication policy, exact callback URIs, allowed resources/scopes, transaction/code persistence and expiry, service-owned login integration point |
 | Client applications | Compatible Channel/Blazor packages, configured service endpoints and public client identifiers; no embedded confidential credentials |
@@ -50,7 +50,7 @@ The existing option names are not a completed new registry schema. Operator-supp
 1. Record each source HEAD and the exact resolved direct/transitive package versions. Publish affected dependent packages in the breaking release; do not substitute ProjectReferences as proof that published consumers work.
 2. Complete framework CI and code/security review at the current head, including repeated assertion validation with one key, host-wide/client-specific redirect-policy composition and malformed exchange cases. Do not suppress package vulnerability auditing to obtain a green result.
 3. Verify Identity authentication/challenge delivery with approved test data, correct integration-bound assertions, invalid issuer/audience/algorithm/signature/lifetime rejection and explicit replay semantics. Prove second-integration isolation.
-4. Verify Profile workload caller authorization and that no incoming service user token is forwarded to Identity. Test two applications on one host, the same row GUID in both, an unrelated client, create-only retries and revocation of one pair. Exercise key rotation and configuration/cache isolation.
+4. Verify Profile workload caller authorization and that no incoming service user token is forwarded to Identity. Test two applications on one host, the same row GUID in both, an unrelated client, create-only retries and revocation of one client across all apps. Exercise key rotation and configuration/cache isolation.
 5. Verify Invoicing's exact static clients/callbacks, PKCE, protected browser transaction, one-time codes including concurrent redemption, scopes, resource binding, business ownership and issuer metadata. A read token must not perform draft writes.
 6. Exercise a real MCP client with operator-supplied registration data in TEST. Only then coordinate service/client upgrades and remove customer-facing Entra OAuth configuration. Preserve Entra workload authentication and Azure infrastructure identity.
 

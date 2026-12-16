@@ -16,14 +16,14 @@ namespace Niobium.Identity.API.Core.Tests
         [TestMethod]
         [DataRow("1.0")]
         [DataRow("2.0")]
-        public async Task Registered_workload_can_read_only_its_registered_profile_partition(string version)
+        public async Task Trusted_reader_can_read_any_app_but_cannot_write(string version)
         {
             using Fixture fixture = new();
             using ProfileServiceAuthorizor authorizor = fixture.CreateAuthorizor();
             string token = fixture.WorkloadToken(version);
             Assert.IsTrue(await authorizor.CheckPermissionAsync(token, fixture.ProfileTenant, fixture.User, ProfileOperation.Read, CancellationToken.None));
             Assert.IsTrue(await authorizor.CheckPermissionAsync(token, fixture.ProfileTenant, fixture.User, ProfileOperation.Read, CancellationToken.None));
-            Assert.IsFalse(await authorizor.CheckPermissionAsync(token, Guid.NewGuid(), fixture.User, ProfileOperation.Read, CancellationToken.None));
+            Assert.IsTrue(await authorizor.CheckPermissionAsync(token, Guid.NewGuid(), fixture.User, ProfileOperation.Read, CancellationToken.None));
             Assert.IsFalse(await authorizor.CheckPermissionAsync(token, fixture.ProfileTenant, fixture.User, ProfileOperation.Write, CancellationToken.None));
             Assert.IsFalse(fixture.Handler.SawAuthorization);
             Assert.AreEqual(2, fixture.Handler.RequestCount);
@@ -32,10 +32,10 @@ namespace Niobium.Identity.API.Core.Tests
         [TestMethod]
         [DataRow("1.0")]
         [DataRow("2.0")]
-        public async Task Roleless_app_token_requires_the_exact_client_and_app_when_no_role_is_configured(string version)
+        public async Task Roleless_token_requires_a_trusted_client_on_every_app_when_no_role_is_configured(string version)
         {
             using Fixture fixture = new();
-            ProfileWorkloadClient grant = fixture.Options.ProfileWorkloadClients[0];
+            ProfileWorkloadClient grant = fixture.Options.TrustedProfileClients[0];
             grant.RequiredRole = null;
             grant.CanWrite = true;
             using ProfileServiceAuthorizor authorizor = fixture.CreateAuthorizor();
@@ -47,7 +47,8 @@ namespace Niobium.Identity.API.Core.Tests
             {
                 Assert.IsTrue(await authorizor.CheckPermissionAsync(caller, fixture.ProfileTenant, fixture.User, operation, CancellationToken.None));
                 Assert.IsFalse(await authorizor.CheckPermissionAsync(other, fixture.ProfileTenant, fixture.User, operation, CancellationToken.None));
-                Assert.IsFalse(await authorizor.CheckPermissionAsync(caller, anotherApp, fixture.User, operation, CancellationToken.None));
+                Assert.IsTrue(await authorizor.CheckPermissionAsync(caller, anotherApp, fixture.User, operation, CancellationToken.None));
+                Assert.IsFalse(await authorizor.CheckPermissionAsync(other, anotherApp, fixture.User, operation, CancellationToken.None));
             }
         }
 
@@ -60,7 +61,7 @@ namespace Niobium.Identity.API.Core.Tests
                 Assert.IsTrue(await sameTier.CheckPermissionAsync(token, fixture.ProfileTenant, fixture.User, ProfileOperation.Read, CancellationToken.None));
 
             // Simulate the other deployment: same resource, directory, keys and partition, independently owned caller ACL.
-            fixture.Options.ProfileWorkloadClients[0].ClientId = Guid.NewGuid();
+            fixture.Options.TrustedProfileClients[0].ClientId = Guid.NewGuid();
             using var otherTier = fixture.CreateAuthorizor();
             Assert.IsFalse(await otherTier.CheckPermissionAsync(token, fixture.ProfileTenant, fixture.User, ProfileOperation.Read, CancellationToken.None));
         }
@@ -94,7 +95,7 @@ namespace Niobium.Identity.API.Core.Tests
         public async Task Write_requires_an_explicit_write_grant()
         {
             using Fixture fixture = new();
-            fixture.Options.ProfileWorkloadClients[0].CanWrite = true;
+            fixture.Options.TrustedProfileClients[0].CanWrite = true;
             using ProfileServiceAuthorizor authorizor = fixture.CreateAuthorizor();
             Assert.IsTrue(await authorizor.CheckPermissionAsync(fixture.WorkloadToken("2.0"), fixture.ProfileTenant,
                 fixture.User, ProfileOperation.Write, CancellationToken.None));
@@ -103,7 +104,7 @@ namespace Niobium.Identity.API.Core.Tests
         [TestMethod]
         [DataRow("empty")]
         [DataRow("duplicate")]
-        [DataRow("no-partition")]
+        [DataRow("empty-client")]
         [DataRow("no-permission")]
         [DataRow("no-directory")]
         public async Task Missing_or_ambiguous_policy_fails_closed(string variant)
@@ -111,10 +112,10 @@ namespace Niobium.Identity.API.Core.Tests
             using Fixture fixture = new();
             switch (variant)
             {
-                case "empty": fixture.Options.ProfileWorkloadClients = []; break;
-                case "duplicate": fixture.Options.ProfileWorkloadClients = [fixture.Options.ProfileWorkloadClients[0], fixture.Options.ProfileWorkloadClients[0]]; break;
-                case "no-partition": fixture.Options.ProfileWorkloadClients[0].ProfileTenants = []; break;
-                case "no-permission": fixture.Options.ProfileWorkloadClients[0].CanRead = false; break;
+                case "empty": fixture.Options.TrustedProfileClients = []; break;
+                case "duplicate": fixture.Options.TrustedProfileClients = [fixture.Options.TrustedProfileClients[0], fixture.Options.TrustedProfileClients[0]]; break;
+                case "empty-client": fixture.Options.TrustedProfileClients[0].ClientId = Guid.Empty; break;
+                case "no-permission": fixture.Options.TrustedProfileClients[0].CanRead = false; break;
                 case "no-directory": fixture.Options.TenantID = null; break;
             }
             using ProfileServiceAuthorizor authorizor = fixture.CreateAuthorizor();
@@ -187,10 +188,9 @@ namespace Niobium.Identity.API.Core.Tests
                 {
                     TenantID = this.Directory,
                     ApplicationID = this.Resource,
-                    ProfileWorkloadClients = [new ProfileWorkloadClient
+                    TrustedProfileClients = [new ProfileWorkloadClient
                     {
                         ClientId = this.Client,
-                        ProfileTenants = [this.ProfileTenant],
                         CanRead = true,
                         RequiredRole = "Profile.Read",
                     }],

@@ -54,9 +54,14 @@ builder's tenant argument (`GroupSid`). The authenticated user supplies
 the subject (`Sid`). Validate the signature, issuer, lifetime, exact
 audience and matching application claim for the selected registration.
 
-Invoicing registers each management group as an application. For a group A1,
+[Trusted Profile clients](profile-authorization-implementation.md) are managed
+identities authorized across all app partitions in their environment.
+Each consumer controls its supported App IDs. Email registration needs
+no entry in the workload list.
+
+Invoicing treats each management group as an application. For a group A1,
 the verified App ID is A1, the invoice tenant is A1 and the Profile partition
-is A1. A2 on the same host has an independent registration. Any verified U1
+is A1. A2 on the same host has its own Login and Profile keys. Any verified U1
 can register as a biller for free. Invoicing uses `(A1, U1)` for the user's
 single billing profile and checks registration, ownership and scopes before
 allowing billing operations. An internal website can instead have an

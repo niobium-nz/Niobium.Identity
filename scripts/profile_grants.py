@@ -8,9 +8,10 @@ import uuid
 
 from check_identity_environment import BoundaryError, POLICY, check_plan, require
 
-PREFIX = "IDENTITYAPIOPTIONS__PROFILEWORKLOADCLIENTS"
-CLIENT = "PROFILE_APP_CLIENT_ID"
-APP = "PROFILE_APP_ID"
+PREFIX = "IDENTITYAPIOPTIONS__TRUSTEDPROFILECLIENTS"
+# A stale partition-scoped entry must never turn into service-wide access.
+POLICY_PREFIXES = (PREFIX, "IDENTITYAPIOPTIONS__PROFILEWORKLOADCLIENTS")
+CLIENTS = "PROFILE_APP_CLIENT_IDS"
 READ = "PROFILE_APP_CAN_READ"
 WRITE = "PROFILE_APP_CAN_WRITE"
 ROLE = "PROFILE_APP_REQUIRED_ROLE"
@@ -32,9 +33,8 @@ def flag(env, name, default):
 
 
 def settings(env):
-    client = guid(env.get(CLIENT), CLIENT)
-    apps = [guid(value.strip(), APP) for value in (env.get(APP) or "").split(",")]
-    require(len(set(apps)) == len(apps), f"Duplicate {APP} for {CLIENT}.")
+    clients = [guid(value.strip(), CLIENTS) for value in (env.get(CLIENTS) or "").split(",")]
+    require(len(set(clients)) == len(clients), f"Duplicate entry in {CLIENTS}.")
     read = flag(env, READ, "true")
     write = flag(env, WRITE, "true")
     require(read or write, f"Grant must specify {READ} or {WRITE}.")
@@ -42,12 +42,10 @@ def settings(env):
     if role:
         require(re.fullmatch(r"[A-Za-z0-9_.:-]{1,120}", role), f"Invalid {ROLE}.")
 
-    # One service identity, one explicit runtime entry for each registered app.
     projected = {}
-    for index, app in enumerate(apps):
+    for index, client in enumerate(clients):
         prefix = f"{PREFIX}__{index}__"
         projected[prefix + "CLIENTID"] = client
-        projected[prefix + "PROFILETENANTS__0"] = app
         projected[prefix + "CANREAD"] = str(read).lower()
         projected[prefix + "CANWRITE"] = str(write).lower()
         if role:
@@ -60,7 +58,8 @@ def project(env):
     # Never combine indexed inputs from a second source with the reviewed policy.
     for key in env:
         canonical = key.upper().replace(":", "__")
-        require(not canonical.startswith(("APPSETTING_" + PREFIX, "APPSETTING_KV_" + PREFIX)),
+        require(not any(canonical.startswith(("APPSETTING_" + prefix, "APPSETTING_KV_" + prefix))
+                        for prefix in POLICY_PREFIXES),
                 "Unexpected Profile grant app setting.")
     return "\n".join(f"APPSETTING_{key}={value}" for key, value in projected.items())
 
@@ -84,7 +83,7 @@ def verify(env, run=subprocess.run):
 
     # ASP.NET configuration keys are case insensitive. Catch any stale index or alias,
     # even one that would not match the case-sensitive, value-filtering CLI query.
-    names = [name for name in read("[].name") if name.upper().replace(":", "__").startswith(PREFIX)]
+    names = [name for name in read("[].name") if name.upper().replace(":", "__").startswith(POLICY_PREFIXES)]
     mismatch = "Profile grants differ. Check this environment and rerun with force_provision."
     require(sorted(names) == sorted(expected), mismatch)
     entries = read("[?starts_with(name, '" + PREFIX + "')].{name:name,value:value}")
@@ -99,7 +98,7 @@ def verify(env, run=subprocess.run):
 def main():
     if sys.argv[1:] == ["--verify"]:
         verify(os.environ)
-        print("Verified the full set of Profile app grants.")
+        print("Verified the full set of trusted Profile clients and permissions.")
     elif not sys.argv[1:]:
         print(project(os.environ))
     else:

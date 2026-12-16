@@ -11,53 +11,51 @@ from unittest.mock import Mock
 import profile_grants as policy
 
 ROOT = Path(__file__).resolve().parents[1]
-CLIENT = "11111111-1111-4111-8111-111111111111"
-CLIENT_B = "22222222-2222-4222-8222-222222222222"
-APP = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-APP_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
-FIRST = {policy.CLIENT: CLIENT, policy.APP: APP}
-MULTI = {policy.APP: APP + "," + APP_B}
+CLIENT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+CLIENT_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+FIRST = {policy.CLIENTS: CLIENT}
+MULTI = {policy.CLIENTS: CLIENT.upper() + ", " + CLIENT_B}
 
 
 class GrantProjectionTests(unittest.TestCase):
-    def test_shared_identity_supports_one_or_more_apps_without_extra_grants(self):
-        for apps in ([APP], [APP, APP_B]):
-            rows = policy.settings(FIRST | {policy.APP: ", ".join(apps)})
-            self.assertEqual(len(rows), 4 * len(apps))
-            for index, app in enumerate(apps):
+    def test_one_or_more_clients_are_canonical_and_have_no_app_list(self):
+        for env, clients in ((FIRST, [CLIENT]), (MULTI, [CLIENT, CLIENT_B])):
+            rows = policy.settings(env)
+            self.assertEqual(len(rows), 3 * len(clients))
+            for index, client in enumerate(clients):
                 prefix = f"{policy.PREFIX}__{index}__"
-                self.assertEqual(rows[prefix + "CLIENTID"], CLIENT)
-                self.assertEqual(rows[prefix + "PROFILETENANTS__0"], app)
+                self.assertEqual(rows[prefix + "CLIENTID"], client)
                 self.assertEqual(rows[prefix + "CANREAD"], "true")
                 self.assertEqual(rows[prefix + "CANWRITE"], "true")
-        self.assertEqual("false", policy.settings(FIRST | {policy.WRITE: "false"})[policy.PREFIX + "__0__CANWRITE"])
 
-    def test_configured_permissions_and_role_apply_to_every_app(self):
-        rows = policy.settings(FIRST | MULTI | {policy.WRITE: "false", policy.ROLE: "Profile.Reader"})
-        self.assertEqual(len(rows), 10)
-        for index, app in enumerate((APP, APP_B)):
+    def test_configured_permissions_and_role_apply_to_every_trusted_client(self):
+        rows = policy.settings(MULTI | {policy.WRITE: "false", policy.ROLE: "Profile.Reader"})
+        self.assertEqual(len(rows), 8)
+        for index, client in enumerate((CLIENT, CLIENT_B)):
             prefix = f"{policy.PREFIX}__{index}__"
-            self.assertEqual(rows[prefix + "CLIENTID"], CLIENT)
-            self.assertEqual(rows[prefix + "PROFILETENANTS__0"], app)
+            self.assertEqual(rows[prefix + "CLIENTID"], client)
             self.assertEqual(rows[prefix + "CANREAD"], "true")
             self.assertEqual(rows[prefix + "CANWRITE"], "false")
             self.assertEqual(rows[prefix + "REQUIREDROLE"], "Profile.Reader")
 
     def test_invalid_inputs_emit_no_partial_policy_or_values(self):
-        invalid = [{policy.CLIENT: value} for value in ("", " ", "private", "0"*36, "00000000-0000-0000-0000-000000000000")]
-        invalid += [{policy.APP: ""}, {policy.APP: APP.replace("-", "")}, {policy.WRITE: "yes"},
-                    {policy.READ: "false", policy.WRITE: "false"}, {policy.APP: APP + ","},
-                    {policy.APP: APP + "," + APP.upper()}, {policy.ROLE: "bad\nrole"},
-                    {policy.CLIENT: CLIENT + "," + CLIENT_B}, {policy.ROLE: "x" * 121},
-                    {policy.APP: APP + ",private"}, {policy.APP: APP + ",," + APP_B},
-                    {"appsetting_kv_IdentityAPIOptions:ProfileWorkloadClients:2:ClientId": CLIENT}]
+        with self.assertRaises(policy.BoundaryError):
+            policy.settings({})
+        invalid = [{policy.CLIENTS: value} for value in (
+            "", " ", "private", "00000000-0000-0000-0000-000000000000", CLIENT.replace("-", ""),
+            CLIENT + ",", "," + CLIENT, CLIENT + ", " + CLIENT.upper(), CLIENT + ",private",
+            CLIENT + ", ," + CLIENT_B, CLIENT + "\nAPPSETTING_OTHER=true")]
+        invalid += [{policy.WRITE: "yes"}, {policy.READ: "false", policy.WRITE: "false"},
+                    {policy.ROLE: "bad\nrole"}, {policy.ROLE: "x" * 121},
+                    {"appsetting_kv_IdentityAPIOptions:ProfileWorkloadClients:2:ClientId": CLIENT},
+                    {"appsetting_IdentityAPIOptions:TrustedProfileClients:2:ClientId": CLIENT}]
         for changes in invalid:
             result = subprocess.run([sys.executable, "scripts/profile_grants.py"], cwd=ROOT,
                                     capture_output=True, text=True, env=FIRST | changes)
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(result.stdout)
             self.assertIn("Profile" if "appsetting" in str(changes) else "PROFILE_APP", result.stderr)
-            for value in (CLIENT, APP, APP_B, "private", "Traceback"):
+            for value in (CLIENT, CLIENT_B, "private", "Traceback"):
                 self.assertNotIn(value, result.stderr)
 
     def test_each_environment_checks_live_grants_and_revocation_after_provisioning(self):
@@ -79,11 +77,14 @@ class GrantProjectionTests(unittest.TestCase):
             policy.verify(multi, run)
             with self.assertRaises(policy.BoundaryError):
                 policy.verify(env, run)
-            # Removing the first app moves the retained app to index zero.
-            retained = env | {policy.APP: APP_B, policy.WRITE: "true", policy.ROLE: "Profile.Editor"}
+            # Removing the first client moves the retained client to index zero.
+            retained = env | {policy.CLIENTS: CLIENT_B, policy.WRITE: "true", policy.ROLE: "Profile.Editor"}
             deployed = policy.settings(retained)
             policy.verify(retained, run)
             deployed[policy.PREFIX + "__0__CANWRITE"] = "false"
+            with self.assertRaises(policy.BoundaryError):
+                policy.verify(retained, run)
+            deployed = policy.settings(retained) | {"IdentityApiOptions:trustedProfileClients:2:ClientID": CLIENT_B}
             with self.assertRaises(policy.BoundaryError):
                 policy.verify(retained, run)
             deployed = policy.settings(retained) | {"IdentityApiOptions:profileWorkloadClients:2:ClientID": CLIENT_B}
@@ -112,7 +113,7 @@ class GrantProjectionTests(unittest.TestCase):
                 for key in expected:
                     self.assertIn(f"readEnvironmentVariable('APPSETTING_{key}')", content)
                 self.assertNotIn(CLIENT, content + result.stdout)
-                self.assertNotIn(APP, content + result.stdout)
+                self.assertNotIn(CLIENT_B, content + result.stdout)
         module = (ROOT / "infra/function-app.bicep").read_text()
         self.assertIn("properties: allAppSettings", module)
         self.assertIn("reduce(appSettings", module)

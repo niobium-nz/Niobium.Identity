@@ -104,25 +104,21 @@ class EmailRegistrationTests(unittest.TestCase):
         row = policy["test"]
         env = {"AZURE_ENV_NAME": "test", "AZURE_RESOURCE_GROUP": row["resourceGroup"],
                "CUSTOM_DOMAIN_NAME": row["publicHost"]}
-        a, b = str(uuid.uuid4()), str(uuid.uuid4())
-        a, b = sorted([a, b])
-        env.update(PROFILE_APP_ID=a, PROFILE_APP_CLIENT_ID=str(uuid.uuid4()))
-        enabled = env | {"PROFILE_APP_ID": a + "," + b}
-        send = Mock(side_effect=[(503, False), (400, True), (404, True), (400, True), (400, True)])
+        send = Mock(side_effect=[(503, False), (400, True), (404, True), (400, True)])
         wait = Mock()
-        self.assertEqual(2, registrations.check_test_route(enabled, send, wait))
+        registrations.check_test_route(env, send, wait)
         wait.assert_called_once_with(5)
         zero = str(uuid.UUID(int=0))
+        app = send.call_args_list[-1].args[1]
+        self.assertNotEqual(uuid.UUID(app).int, 0)
         self.assertEqual([c.args for c in send.call_args_list],
-                         [(row["publicHost"], app, body) for app, body in
-                          [(zero, b"null"), (zero, b"null"), (zero, b"{}"), (a, b"{}"), (b, b"{}")]])
-        send = Mock(side_effect=[(400, True), (404, True), (400, True)])
-        self.assertEqual(1, registrations.check_test_route(env, send, wait))
-        self.assertEqual(send.call_count, 3)
+                         [(row["publicHost"], key, body) for key, body in
+                          [(zero, b"null"), (zero, b"null"), (zero, b"{}"), (app, b"{}")]])
+        send.reset_mock()
         for wrong in ({"AZURE_ENV_NAME": "prod"}, {"CUSTOM_DOMAIN_NAME": policy["prod"]["publicHost"]}):
             with self.assertRaises(BoundaryError):
                 registrations.check_test_route(env | wrong, send, wait)
-        self.assertEqual(send.call_count, 3)
+        send.assert_not_called()
         for invalid in [(302, False), (400, False), (202, True), (404, False)]:
             with self.assertRaises(BoundaryError):
                 registrations.check_test_route(env, Mock(return_value=invalid), wait)

@@ -26,7 +26,7 @@ sequenceDiagram
     end
 ```
 
-The historical route names `tenant` and `user` mean logical App ID and consumer-chosen Profile ID. Invoicing registers the management group GUID as the logical App ID. The Entra directory tenant, API token resource and managed identity client ID each have separate roles. A workload needs explicit grants even for two applications on the same host. See [consumer onboarding](../profile-applications.md#integrating-a-consumer).
+The historical route names `tenant` and `user` mean logical App ID and consumer-chosen Profile ID. Invoicing registers the management group GUID as the logical App ID. The Entra directory tenant, API token resource and managed identity client ID each have separate roles. Each listed backend is trusted across all logical applications in its environment. It must validate which apps a user can access. See [consumer onboarding](../profile-applications.md#integrating-a-consumer).
 
 ## Implemented authorization
 
@@ -34,7 +34,7 @@ The historical route names `tenant` and `user` mean logical App ID and consumer-
 
 The own-profile path uses the published strict Identity assertion parser with the exact route partition as its application audience, then requires the asserted user to match the route user. The previous blank-audience validation is no longer used. This retains explicitly bounded direct Identity-client access; it does not accept a service-issued user token or make it a workload token.
 
-The workload path validates RS256 signatures, lifetime, a version-specific exact Entra issuer/audience and application client ID. It requires the configured directory tenant, `idtyp=app`, no delegated `scp`, an explicit registered caller, an allowed Profile partition and the requested read/write permission. An optional app-role requirement further restricts that ACL grant. Missing, duplicate or malformed client/App ID pair configuration fails closed.
+The workload path validates RS256 signatures, lifetime, a version-specific exact Entra issuer/audience and application client ID. It requires the configured directory tenant, `idtyp=app`, no delegated `scp`, a trusted caller and the requested read/write permission. An optional app-role requirement further restricts that ACL grant. Missing, duplicate or malformed client configuration fails closed.
 
 Signing-key discovery now uses an instance-owned IdentityModel configuration manager rather than a process-static key set. Metadata requests carry no incoming user token and use the framework's explicit no-redirect policy. Refresh, rollover and live credential configuration still require environment verification; a local static-key test is not rollover evidence.
 
@@ -42,18 +42,18 @@ Invoicing registers `AddProfile(useServicePrincipalAuthentication: true)`. Prese
 
 ## Configuration and remaining rollout evidence
 
-The [implementation guide](profile-authorization-implementation.md) specifies `IdentityAPIOptions.ProfileWorkloadClients`, exact caller client IDs, allowed Profile partitions, separate operations, optional required roles and the Entra `idtyp` configuration. It intentionally contains no invented live registrations or credentials. Verify the allowlist before production activation; an empty list denies all workload calls.
+The [implementation guide](profile-authorization-implementation.md) specifies `IdentityAPIOptions.TrustedProfileClients`, exact caller client IDs, separate operations, optional required roles and the Entra `idtyp` configuration. It intentionally contains no invented live registrations or credentials. Verify the allowlist before production activation; an empty list denies all workload calls.
 
 | Boundary | Verification in this change or still required |
 | --- | --- |
 | Correct signed v1/v2 workload, partition and read operation | Synthetic regression test |
 | Wrong issuer, tenant, audience, signature, algorithm, version or lifetime | Synthetic denial tests |
-| Valid token but unapproved client, delegated token or wrong partition | Synthetic denial tests |
+| Valid token but unapproved client, delegated token or missing required role | Synthetic denial tests |
 | Read-only caller attempts PUT; explicitly write-enabled caller | Separate synthetic operation tests |
 | Exact Identity assertion application and own user | Synthetic positive and cross-application/user denial tests |
 | Invoicing-issued user token presented directly to Identity | Synthetic denial test |
 | Metadata transport receives no incoming bearer token | Captured synthetic HTTP request test |
-| Actual Invoicing workload identity and configured allowed partition | Required live TEST activation evidence |
+| Actual Invoicing workload and chosen Profile partition | Required live TEST activation evidence |
 | Signing-key rotation, refresh failure and independent configurations | Required operational verification beyond the static synthetic fixture |
 
 No production Profile mutation is authorized as a verification shortcut. Current-head CI and deployment results belong in the PR evidence; code, passing tests and live authorization configuration are distinct deliverables.

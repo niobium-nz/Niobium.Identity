@@ -16,6 +16,34 @@ public sealed class ProfileEnvironmentTests
         new ConfigurationBuilder().AddInMemoryCollection(values).Build();
 
     [TestMethod]
+    public void Only_explicit_trusted_client_settings_grant_service_wide_access()
+    {
+        Guid first = Guid.NewGuid(), second = Guid.NewGuid();
+        Dictionary<string, string?> values = new()
+        {
+            ["IDENTITYAPIOPTIONS:TENANTID"] = Guid.NewGuid().ToString(),
+            ["IDENTITYAPIOPTIONS:APPLICATIONID"] = Guid.NewGuid().ToString(),
+            ["IDENTITYAPIOPTIONS:PROFILEWORKLOADCLIENTS:0:CLIENTID"] = Guid.NewGuid().ToString(),
+            ["IDENTITYAPIOPTIONS:PROFILEWORKLOADCLIENTS:0:CANREAD"] = "true",
+            ["IDENTITYAPIOPTIONS:PROFILEWORKLOADCLIENTS:0:PROFILETENANTS:0"] = Guid.NewGuid().ToString()
+        };
+        IdentityAPIOptions Bind() => Configuration(values).GetRequiredSection(nameof(IdentityAPIOptions)).Get<IdentityAPIOptions>()!;
+        Assert.IsFalse(Bind().HasValidProfilePolicy());
+
+        values["IDENTITYAPIOPTIONS:TRUSTEDPROFILECLIENTS:0:CLIENTID"] = first.ToString();
+        values["IDENTITYAPIOPTIONS:TRUSTEDPROFILECLIENTS:0:CANREAD"] = "true";
+        values["IDENTITYAPIOPTIONS:TRUSTEDPROFILECLIENTS:1:CLIENTID"] = second.ToString();
+        values["IDENTITYAPIOPTIONS:TRUSTEDPROFILECLIENTS:1:CANWRITE"] = "true";
+        IdentityAPIOptions bound = Bind();
+        Assert.IsTrue(bound.HasValidProfilePolicy());
+        CollectionAssert.AreEqual(new[] { first, second }, bound.TrustedProfileClients.Select(c => c.ClientId).ToArray());
+        Assert.IsFalse(bound.TrustedProfileClients[0].CanWrite);
+        Assert.IsFalse(bound.TrustedProfileClients[1].CanRead);
+        values["IDENTITYAPIOPTIONS:TRUSTEDPROFILECLIENTS:1:CLIENTID"] = first.ToString();
+        Assert.IsFalse(Bind().HasValidProfilePolicy());
+    }
+
+    [TestMethod]
     [DataRow("test", "prod")] [DataRow("prod", "test")]
     public void Known_sites_require_their_own_effective_Table_endpoint(string stage, string other)
     {

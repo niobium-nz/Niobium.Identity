@@ -28,7 +28,7 @@ sequenceDiagram
     E-->>C: App-only token for the configured resource
     C->>H: GET TEST hostname /profile/{tenant}/{user}
     H->>H: Verify signature, issuer, audience, lifetime and app-only claims
-    H->>H: Match caller client ID, route partition, Read, required role if configured
+    H->>H: Match caller client ID, Read and any required role
     H->>T: Read App ID and Profile ID from TEST account fixed at startup
     T-->>H: Fixture row, or missing
     H-->>C: 200 if present; 404 if absent
@@ -36,7 +36,13 @@ sequenceDiagram
 
 PROD follows the same sequence with its own host, provider configuration, calling identity, grants, data account and production records. Both deployments currently declare the **same** Entra directory/resource application in source. A valid token for that resource is **not** proof of environment, a right to fetch any Profile, or an invoice entitlement. Do not substitute the DNS name for the configured Entra audience or assume separate audiences exist.
 
-The existing [workload authorizer](../src/Niobium.Identity.API.Core/ProfileServiceAuthorizor.cs) validates signed tokens and the version-specific issuer/audience, requires a single app-only identity and rejects delegated scopes. It authorizes the exact workload *client ID* (v1 `appid`, v2 `azp`), permitted Profile tenant, GET/PUT operation and any required app role. An empty or invalid ACL denies workloads. Each environment's approved grants are authoritative; there is no second caller database. Validate the app's managed identity **client ID**, not the deployment GitHub identity, the user's identity, a principal/object ID or the audience. The release workflow creates one entry per registered app for the configured workload. The authorizer evaluates each pair separately. These source declarations are not a readback of other grants. Do not copy the other environment's ACL. Until an inventory of all legitimate clients is approved, this change does not independently determine which environment each arbitrarily configured client belongs to. A mistaken explicit grant still needs operator detection and correction. For direct access, it binds the assertion to its application audience and the requested user. [Full authorization contract](authentication/profile-authorization-implementation.md).
+The [workload authorizer](../src/Niobium.Identity.API.Core/ProfileServiceAuthorizor.cs)
+checks the signed client ID, operation and any required role. A trusted
+workload can select any logical app in this environment. A direct user
+assertion stays bound to its own application and subject. See
+[the authorization contract](authentication/profile-authorization-implementation.md).
+An incorrect client entry can grant access to every partition. Check the
+actual managed identity in each environment before adding it.
 
 ## Profile grants
 
@@ -50,71 +56,63 @@ also works when the variable is unset. Use one source per setting. These
 identify the deployment context. The service uses its own managed identity
 for API calls.
 
-| Identity environment variable | Value for this environment | Runtime field per app |
+| Identity environment variable | Value in each tier | Runtime field per client |
 | --- | --- | --- |
-| `PROFILE_APP_CLIENT_ID` | Required client GUID of the caller's Azure managed identity | `ClientId` |
-| `PROFILE_APP_ID` | One logical App GUID or a comma-separated list for that client | `ProfileTenants:0` |
+| `PROFILE_APP_CLIENT_IDS` | Required comma-separated list of distinct managed identity client GUIDs. A single GUID works. | `ClientId` |
 | `PROFILE_APP_CAN_READ` | Optional, defaults to `true` | `CanRead` |
 | `PROFILE_APP_CAN_WRITE` | Optional, defaults to `true` | `CanWrite` |
-| `PROFILE_APP_REQUIRED_ROLE` | Optional exact app role required on every call | `RequiredRole` |
+| `PROFILE_APP_REQUIRED_ROLE` | Optional case-sensitive role required in addition to client membership | `RequiredRole` |
 
 ### Identifying a workload and its apps
 
-Use the **client ID** of the managed identity attached to the calling service
-in this environment. Its principal ID serves Azure RBAC. The deployment
-identity and the Profile API's Entra application have separate purposes.
-For a user-assigned managed identity, use the appropriate Azure subscription.
+Use the **client ID** of each service's managed identity in the current
+Azure subscription. Its principal ID serves Azure RBAC. The deployment
+principal, OAuth client and Profile resource have separate purposes.
 
 ```sh
 az identity show -g "$CALLER_RESOURCE_GROUP" -n "$MANAGED_IDENTITY_NAME" --query clientId -o tsv
 ```
 
-For each app, confirm that the GUID matches the application segment of the
-`Login` key, the signed user assertion audience and the `Profile` partition
-when present. Changing a deployment setting never migrates records.
-Read [what each ID controls](authentication/profile-authorization-implementation.md#what-each-id-controls)
-before changing workload access. Removing an app from the last grant also
-disables email challenges for that app.
+For two synthetic workloads the entire variable value could be
+`11111111-1111-4111-8111-111111111111,22222222-2222-4222-8222-222222222222`.
+Do not add quotes, brackets or logical App IDs. Every trusted client can
+perform its permitted operations on every Profile partition in this tier.
+The consumer chooses its supported apps. Adding a group requires no
+Identity deployment. Email sign-up is independent of this list.
 
 ### Matching Invoicing to Identity
 
 The [consumer example](profile-applications.md#matching-invoicing-to-identity)
 covers the two repository settings, exact Azure lookup commands and rollout.
-These resource names belong to that example. Identity accepts generic
-workload and app GUIDs.
+Only the caller client IDs are configured in Identity.
 
 ### Scope and verification
 
-The release workflow configures one workload per environment. All its listed
-apps share the same permissions and optional role. Use lowercase `true` or
-`false` for permissions and enable at least one. Roles are case-sensitive,
-with 1 to 120 letters, digits or `_.:-` characters. PUT allows both
+The workflow applies the same permissions to the whole list. Use lowercase
+`true` or `false` and enable at least one operation. Role names allow
+1 to 120 letters, digits or `_.:-` characters. PUT allows both
 [create-only writes](profile-applications.md#reading-and-creating-a-profile)
-and updates. The [runtime](../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
-can enforce distinct workloads and rights independently. Before onboarding an
-unrelated workload, extend the deployment to supply its own explicit pairs.
-Adding its apps to the current client's list would grant the wrong caller access.
+and updates.
 
-1. Check all registered apps and the calling identity in this environment.
-   [Validation](../scripts/profile_grants.py) rejects missing, malformed and
-   duplicate IDs before packaging. The [settings hook](../infra/scripts/SetAppSettings.ps1)
-   generates indexed references under `IdentityAPIOptions.ProfileWorkloadClients`.
-   [Bicep](../infra/function-app.bicep) replaces the entire app settings resource.
-   Hand-edited entries will be lost.
-2. For settings-only changes, dispatch **Azure Deployment** on the reviewed
-   feature branch with `force_provision=true` for TEST. A main dispatch targets
-   both TEST and PROD. Infrastructure and workflow changes also trigger provisioning.
-   Each publish checks the complete deployed set before code deployment, even
-   if provisioning was skipped. Missing, extra and incorrect entries stop publication.
-   The runner needs permission to list settings and never prints their values.
-3. In TEST check GET and PUT for the registered groups and denial for an
-   unrelated group. To revoke one of two apps, remove its GUID, keep the
-   remaining GUID and reprovision. Verify the old index disappeared, the
-   removed app is denied and the retained app still works. The workflow
-   requires at least one app.
-4. Confirm production's own inputs before promotion. To roll back, restore
-   that environment's previous approved settings and force provisioning
-   of the reviewed revision. Recheck both access and denials.
+1. Check client IDs against the intended environment. [Validation](../scripts/profile_grants.py)
+   trims whitespace and normalizes GUID casing. It rejects missing, blank,
+   zero, malformed or duplicate entries before packaging. The [settings hook](../infra/scripts/SetAppSettings.ps1)
+   generates indexed `IdentityAPIOptions.TrustedProfileClients` entries.
+   [Bicep](../infra/function-app.bicep) replaces the entire settings resource.
+2. For configuration-only changes run **Azure Deployment** with
+   `force_provision=true` on the reviewed feature branch for TEST. A main
+   dispatch targets both TEST and PROD. Workflow and infrastructure changes
+   also trigger provisioning. Readback checks every value and rejects extra
+   indexes, aliases and obsolete partition grants without logging values.
+3. Verify in TEST that two approved clients can access distinct apps, an
+   unlisted client is denied, and a direct user's assertion cannot cross
+   apps. To revoke a client remove its GUID, keep at least one valid caller,
+   reprovision and check the old index disappeared. Confirm the other caller
+   still works. Revocation applies across all apps and leaves users and data intact.
+4. To roll back, restore the matching reviewed revision and its same-tier
+   configuration together. The new host ignores old grants. Provisioning
+   new settings before publishing code can briefly deny workload calls on
+   the previous host. Verify both tiers after deployment.
 
 ## Failure and diagnosis
 
@@ -139,7 +137,7 @@ At provider startup the [runtime guard](../src/Niobium.Identity.API.Core/Profile
 
 ## Verification, activation and rollback
 
-1. Review the host/app/resource group/account map, Bicep outputs, consumer map and independent TEST/PROD workload grants together. Check approved caller *and* operations/partitions against the owning environment's identity metadata. Do not export app-setting inventories, bearer tokens, profile contents or mailbox details as proof. Where an ACL is managed outside IaC, establish how the approved **same-environment** settings will be retained through reprovisioning before allowing that release. Never insert a blanket grant or patch production authorization as a side effect of TEST repair.
+1. Review the host/app/resource group/account map, Bicep outputs, consumer map and independent TEST/PROD workload grants together. Check approved caller *and* operations against the owning environment's identity metadata. Do not export app-setting inventories, bearer tokens, profile contents or mailbox details as proof. Where an ACL is managed outside IaC, establish how the approved **same-environment** settings will be retained through reprovisioning before allowing that release. Never insert a blanket grant or patch production authorization as a side effect of TEST repair.
 2. Run `python3 -m unittest discover -s scripts -p 'test_*.py'` and the repository's Core tests. Cases cover both matching directions, wrong hosts/accounts, incomplete configuration, SDK override precedence, synthetic same-audience callers under distinct exact ACLs, unauthorized writes and missing grants. CI's verify workflow builds/tests feature branches without touching real Profiles. Deployment and running code are separate evidence.
 3. Verify the built commit on the intended TEST host first. In a separately approved acceptance window use only its dedicated synthetic caller, logical App ID, Profile ID and fixtures. Confirm the expected read and denial evidence with sanitized diagnostics. If that fixture is absent or denied, report 404 vs 403 accurately; a consumer may wrap the downstream error as a 500. Never probe a real PROD customer, create an invoice to test routing, seed PROD data, or fake a successful status. ARM metadata checks cannot prove live effective permissions or a successful Profile data read.
 4. Publication is not an inert documentation check: the Azure workflow's PR-to-main event deploys to shared TEST; a main push selects TEST and PROD jobs. The [project hooks](../azure.yaml) validate the routing assumptions. A code-only release may skip provisioning. Review the actual deployment steps before drawing conclusions about changed settings. Coordinate the shared windows first. Ordinary pushes to slash-bearing feature branches match the separate verify workflow's `feature/**`; do not rely on the deployment workflow's `"*"` (single-segment) branch glob to certify such a push. Verify actual event/runs, not assumptions. Only reviewed deployment of the new revision activates runtime enforcement.
