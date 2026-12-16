@@ -1,6 +1,6 @@
 {
   "profiles": {
-    "Niobium.Invoicing.Server": {
+    "Niobium.Identity.API.Server": {
       "commandName": "Project",
       "commandLineArgs": "--port 7189",
       "launchBrowser": false

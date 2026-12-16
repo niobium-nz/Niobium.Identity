@@ -1,17 +1,17 @@
 # Identity Profile: keep the whole request in one environment
 
-**Niobium-wide convention:** every service-to-service integration stays in the originating environment, from the caller and its workload identity through the receiving host, authorization policy, storage and fixtures. Missing or inconsistent configuration must fail closed. Do not fall back to a production/default service or copy a production row, token or grant to get TEST passing. Apply this rule when adding or changing any Niobium project. The checks described here cover this repository, not a fleet-wide audit. Invoicing's reviewed TEST change records the caller's endpoint and workload identity. [Invoicing TEST Profile routing](https://github.com/niobium-nz/Niobium.Invoicing/pull/79)
+**Niobium-wide convention:** every service-to-service integration stays in the originating environment, from the caller and its workload identity through the receiving host, authorization policy, storage and fixtures. Missing or inconsistent configuration must fail closed. Do not fall back to a production/default service or copy a production row, token or grant to get TEST passing. Apply this rule when adding or changing any Niobium project. The checks described here cover this repository, not a fleet-wide audit.
 
 ## What selects the data?
 
-For Invoicing, the client selects the Identity URL and obtains an Entra app-only access token. The **host** routes the call to a particular Function App. That app's independent effective configuration selects **one Azure Table account**. It is not selected from the caller's JWT, route GUIDs, HTTP Host header or claimed environment. Within that account the provider reads the table named `Profile`:
+The consumer selects the Identity URL and obtains an Entra app-only access token. The **host** routes the call to a particular Function App. That app's independent effective configuration selects **one Azure Table account**. It is not selected from the caller's JWT, route GUIDs, HTTP Host header or claimed environment. Within that account the provider reads the table named `Profile`:
 
 | Origin | Canonical Identity hostname | Function App and resource group | Profile data account | Package account (not Profile) |
 |---|---|---|---|---|
 | TEST | `test.api.identity.niobium.co.nz` | `niobiumidentity-func-test` in `rg-niobium-identity-test` | `niobiumidentitystdtest` | `niobiumidentityststest` |
 | PROD | `api.identity.niobium.co.nz` | `niobiumidentity-func-prod` in `rg-niobium-identity-prod` | `niobiumidentitystdprod` | `niobiumidentitystsprod` |
 
-The [reviewed environment map](../config/identity-profile-environments.json) is consumed by the deployment preflight and the provider binary. The provider's [Profile function](../src/Niobium.Identity.API.Server/Profile.cs) uses **PartitionKey = logical App ID, RowKey = consumer-selected Profile ID**. Invoicing uses the management group GUID as the registered App ID and the biller GUID as the Profile ID. The Entra directory tenant, API resource and client ID serve separate purposes. See [the application contract](profile-applications.md). There is no test/prod segment in either key, and the same keys in two accounts can refer to two unrelated rows. Isolation happens *before* the lookup; adding a key prefix would change the persisted contract and is not the fix.
+The [reviewed environment map](../config/identity-profile-environments.json) is consumed by the deployment preflight and the provider binary. The provider's [Profile function](../src/Niobium.Identity.API.Server/Profile.cs) uses **PartitionKey = logical App ID, RowKey = consumer-selected Profile ID**. The Entra directory tenant, API resource and client ID serve separate purposes. See [the application contract](profile-applications.md). There is no test/prod segment in either key, and the same keys in two accounts can refer to two unrelated rows. Isolation happens *before* the lookup; adding a key prefix would change the persisted contract and is not the fix.
 
 [Deployed Bicep](../infra/main.bicep) supplies `AzureWebJobsStorage__tableServiceUri` from the application data account. The [5.0.0 Table client factory](https://github.com/niobium-nz/Niobium/blob/15f1f77b19f4880993d32459e706adbaa0ca22cc/Niobium.Database.StorageTable/AzureTableClientFactory.cs) prefers `StorageTableOptions:FullyQualifiedDomainName` if present, otherwise uses `AzureWebJobsStorage:tableServiceUri`. Package storage is separate. Seeing the right hostname in DNS, or merely seeing the correct storage account in ARM, does **not** prove the running process selected the correct Table endpoint.
 
@@ -19,12 +19,12 @@ The [reviewed environment map](../config/identity-profile-environments.json) is 
 
 ```mermaid
 sequenceDiagram
-    participant C as Invoicing TEST
+    participant C as Consumer TEST
     participant E as Entra workload token service
     participant H as Identity TEST / Profile
     participant T as TEST Profile Table
     C->>C: Authorize the business operation; select TEST integration
-    C->>E: Request Profile resource as Invoicing TEST managed identity
+    C->>E: Request Profile resource as the TEST managed identity
     E-->>C: App-only token for the configured resource
     C->>H: GET TEST hostname /profile/{tenant}/{user}
     H->>H: Verify signature, issuer, audience, lifetime and app-only claims
@@ -58,50 +58,30 @@ for API calls.
 | `PROFILE_APP_CAN_WRITE` | Optional, defaults to `true` | `CanWrite` |
 | `PROFILE_APP_REQUIRED_ROLE` | Optional exact app role required on every call | `RequiredRole` |
 
-### Matching Invoicing to Identity
+### Identifying a workload and its apps
 
-Configure just the first two variables for Invoicing. In Azure, open the
-**user-assigned managed identity attached to the Invoicing Function App**.
-Copy its **Client ID** into `PROFILE_APP_CLIENT_ID` in the matching Identity
-environment. These read-only commands return that field in the selected Azure subscription.
+Use the **client ID** of the managed identity attached to the calling service
+in this environment. Its principal ID serves Azure RBAC. The deployment
+identity and the Profile API's Entra application have separate purposes.
+For a user-assigned managed identity, use the appropriate Azure subscription.
 
 ```sh
-az identity show -g rg-niobium-invoicing-test -n niobiuminvoicing-id-test --query clientId -o tsv
-az identity show -g rg-niobium-invoicing-prod -n niobiuminvoicing-id-prod --query clientId -o tsv
+az identity show -g "$CALLER_RESOURCE_GROUP" -n "$MANAGED_IDENTITY_NAME" --query clientId -o tsv
 ```
 
-The principal/object ID identifies the service principal for Azure RBAC.
-The GitHub Actions client deploys code. The ChatGPT client initiates OAuth.
-None of those values belongs in `PROFILE_APP_CLIENT_ID`. The Profile API's
-Entra resource and directory remain `IdentityAPIOptions.ApplicationID` and `TenantID`.
+For each app, confirm that the GUID matches the application segment of the
+`Login` key, the signed user assertion audience and the `Profile` partition
+when present. Changing a deployment setting never migrates records.
+Read [what each ID controls](authentication/profile-authorization-implementation.md#what-each-id-controls)
+before changing workload access. Removing an app from the last grant also
+disables email challenges for that app.
 
-For a single group, use **one existing management group GUID in two repositories**.
-GitHub scopes environment variables to a repository. Each deployment needs
-its own copy of the same logical App ID.
+### Matching Invoicing to Identity
 
-| Repository | Setting | What the service does with it |
-| --- | --- | --- |
-| Niobium.Invoicing | `IDENTITY_APPLICATION_ID` | Selects the default registered app for sign-in and validates the signed assertion audience. |
-| Niobium.Identity | `PROFILE_APP_ID` | Registers the apps the calling workload can access. Each App ID selects a Profile partition. |
-
-Check the GUID against the **intended environment's** existing group, the
-app segment of the `Login` partition and, when present, the `Profile`
-partition. Changing a setting does not move records. A new GUID can make
-existing accounts or profiles appear missing. See [storage keys](profile-applications.md#how-identity-stores-registrations).
-
-**For one group leave `IDENTITY_ADDITIONAL_APPLICATION_IDS` unset.**
-The [Invoicing pilot workflow](https://github.com/niobium-nz/Niobium.Invoicing/blob/55398edb29d8f17b9ccdfe5abb3d6bf0ec451887/.github/workflows/azure-deploy.yml)
-uses one application and separate fixed account and group bindings.
-Changing an App ID neither enables public onboarding nor replaces those bindings.
-
-Only after the [multi-group Invoicing rollout](https://github.com/niobium-nz/Niobium.Invoicing/issues/95)
-has deployed both the new workflow and service in this environment, add a
-second group if needed. Keep the same client and default app. Include both
-GUIDs in `PROFILE_APP_ID` and add the second GUID to
-`IDENTITY_ADDITIONAL_APPLICATION_IDS` in Invoicing. Verify both groups in TEST.
-Identity accepts [email sign-up](email-registration.md) automatically for
-each registered app. A user may have no Profile. Biller registration needs
-both GET and PUT.
+The [consumer example](profile-applications.md#matching-invoicing-to-identity)
+covers the two repository settings, exact Azure lookup commands and rollout.
+These resource names belong to that example. Identity accepts generic
+workload and app GUIDs.
 
 ### Scope and verification
 

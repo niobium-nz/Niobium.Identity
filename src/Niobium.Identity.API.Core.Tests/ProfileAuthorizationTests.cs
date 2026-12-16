@@ -30,6 +30,28 @@ namespace Niobium.Identity.API.Core.Tests
         }
 
         [TestMethod]
+        [DataRow("1.0")]
+        [DataRow("2.0")]
+        public async Task Roleless_app_token_requires_the_exact_client_and_app_when_no_role_is_configured(string version)
+        {
+            using Fixture fixture = new();
+            ProfileWorkloadClient grant = fixture.Options.ProfileWorkloadClients[0];
+            grant.RequiredRole = null;
+            grant.CanWrite = true;
+            using ProfileServiceAuthorizor authorizor = fixture.CreateAuthorizor();
+            string caller = fixture.WorkloadToken(version, "roleless");
+            string other = fixture.WorkloadToken(version, "roleless", Guid.NewGuid());
+            Guid anotherApp = Guid.NewGuid();
+
+            foreach (ProfileOperation operation in new[] { ProfileOperation.Read, ProfileOperation.Write })
+            {
+                Assert.IsTrue(await authorizor.CheckPermissionAsync(caller, fixture.ProfileTenant, fixture.User, operation, CancellationToken.None));
+                Assert.IsFalse(await authorizor.CheckPermissionAsync(other, fixture.ProfileTenant, fixture.User, operation, CancellationToken.None));
+                Assert.IsFalse(await authorizor.CheckPermissionAsync(caller, anotherApp, fixture.User, operation, CancellationToken.None));
+            }
+        }
+
+        [TestMethod]
         public async Task Same_resource_and_directory_do_not_authorize_a_different_environments_caller()
         {
             using Fixture fixture = new();
@@ -58,6 +80,7 @@ namespace Niobium.Identity.API.Core.Tests
         [DataRow("signature")]
         [DataRow("algorithm")]
         [DataRow("required-role")]
+        [DataRow("roleless")]
         public async Task Invalid_or_unauthorized_workloads_are_denied(string variant)
         {
             using Fixture fixture = new();
@@ -119,8 +142,8 @@ namespace Niobium.Identity.API.Core.Tests
             using ProfileServiceAuthorizor authorizor = fixture.CreateAuthorizor();
             string token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
             {
-                Issuer = "https://invoicing.example.invalid",
-                Audience = "https://invoicing.example.invalid/mcp",
+                Issuer = "https://consumer.example.invalid",
+                Audience = "https://consumer.example.invalid/api",
                 Expires = DateTime.UtcNow.AddMinutes(5),
                 Claims = new Dictionary<string, object>
                 {
@@ -205,6 +228,7 @@ namespace Niobium.Identity.API.Core.Tests
                     [version == "1.0" ? "appid" : "azp"] = variant == "unknown-client" ? Guid.NewGuid().ToString() : (caller ?? this.Client).ToString(),
                     ["roles"] = new[] { variant == "required-role" ? "Unrelated.Role" : "Profile.Read" },
                 };
+                if (variant == "roleless") claims.Remove("roles");
                 if (variant == "delegated") claims["scp"] = "Profile.Read";
                 if (variant == "missing-idtyp") claims.Remove("idtyp");
                 if (variant == "duplicate-client") claims["azp"] = new[] { this.Client.ToString(), Guid.NewGuid().ToString() };
