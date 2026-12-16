@@ -52,12 +52,44 @@ class EmailRegistrationTests(unittest.TestCase):
                     files.append(path)
                     self.assertEqual(0, path.stat().st_mode & 0o077)
                     self.assertEqual(32, len(base64.b64decode(path.read_bytes(), validate=True)))
-                if "functionapp" in args:
-                    return Mock(returncode=0, stdout="/subscriptions/id/sites/app")
                 return Mock(returncode=0)
             registrations.ensure_key(env, initialize)
             self.assertEqual(1, len(files))
             self.assertFalse(files[0].exists())
+
+    def test_verify_retries_a_stale_reference_even_with_an_existing_key_in_both_tiers(self):
+        for stage, row in json.loads(POLICY.read_text()).items():
+            env = {"AZURE_ENV_NAME": stage, "AZURE_RESOURCE_GROUP": row["resourceGroup"],
+                   "CUSTOM_DOMAIN_NAME": row["publicHost"]}
+
+            def check(states, refresh_ok=True):
+                statuses = iter(states)
+                actions = []
+                def run(args, **kwargs):
+                    self.assertTrue(kwargs["capture_output"])
+                    if "functionapp" in args:
+                        self.assertIn(row["functionApp"], args)
+                        return Mock(returncode=0, stdout="/subscriptions/id/sites/" + row["functionApp"])
+                    method = args[args.index("--method") + 1]
+                    actions.append(method)
+                    url = args[args.index("--uri") + 1]
+                    self.assertIn("/sites/" + row["functionApp"] + "/config/configreferences/appsettings/", url)
+                    if method == "post":
+                        self.assertIn("/refresh?", url)
+                        return Mock(returncode=0 if refresh_ok else 1)
+                    self.assertIn("/IDENTITYAPIOPTIONS__EMAILCODEKEY?", url)
+                    self.assertIn("properties.status", args)
+                    value = next(statuses, "SecretNotFound")
+                    return Mock(returncode=0 if value else 1, stdout=value)
+                registrations.verify_reference(env, run, Mock())
+                return actions
+
+            self.assertEqual(["get"], check(["Resolved"]))
+            self.assertEqual(["get", "post", "get", "get"], check(["SecretNotFound", "", "Resolved"]))
+            with self.assertRaises(BoundaryError):
+                check(["SecretNotFound"], refresh_ok=False)
+            with self.assertRaises(BoundaryError):
+                check(["SecretNotFound"])
 
     def test_only_test_checks_the_live_route_without_an_address_or_credentials(self):
         root = Path(__file__).resolve().parents[1]

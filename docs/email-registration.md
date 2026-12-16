@@ -59,8 +59,9 @@ Use [the approved environment map](identity-profile-environments.md). Check Key 
 consumer. When changing application registrations, run the deployment with
 `force_provision`. The [settings check](../scripts/email_registration.py)
 rejects stale registrations, extra indexes and incorrect vault references.
-An unavailable or unresolved verification key disables challenges for that
-app. Rotating it invalidates outstanding codes.
+Before publishing either tier the deployment checks the host's reference
+status, refreshes an unresolved reference and waits for resolution. This
+also runs when the key already exists. Unresolved references stop deployment. Rotating it invalidates outstanding codes.
 
 ### TEST inspection
 
@@ -82,12 +83,14 @@ cannot be obtained through a public HTTP response. The runtime determines this m
 host identity. A request or a setting called `TEST_ENVIRONMENT` cannot switch
 production into inspection mode.
 
-The reviewed Invoicing TEST workflow uses its existing Azure OIDC
-identity. The Storage Table Data Reader assignment covers the entire
+The [proposed Invoicing TEST workflow](https://github.com/niobium-nz/Niobium.Invoicing/issues/96)
+will use its existing Azure OIDC identity after independent review and
+activation. The installed pilot does not read verification codes.
+The planned Storage Table Data Reader assignment covers the entire
 TEST `Login` table. Azure RBAC at this scope cannot filter by row. Keep
 real credentials out of TEST. Neither production data nor a consumer's
 running service needs this assignment. The test code requests only fresh
-rows it generated. Both runners use the same identity on separate machines.
+rows it generated. The plan uses the same Azure identity on separate runners.
 
 Only generated TEST addresses of the form
 `<three lowercase ASCII letters>-<32 lowercase hex digits>@test.invalid`

@@ -59,16 +59,34 @@ def ensure_key(env, run=subprocess.run):
                        "--file", key.name, "--only-show-errors", "-o", "none"],
                       capture_output=True, check=False, timeout=90)
         require(created.returncode == 0, "Could not initialize the verification key.")
-    # Provisioning may have cached an unresolved reference before the first key existed.
+
+
+def verify_reference(env, run=subprocess.run, pause=time.sleep):
+    # A prior deployment can fail after creating the key and before the host
+    # refreshes its cached reference. Check this even when the key already exists.
+    policy = json.loads(POLICY.read_text())
+    stage = env["AZURE_ENV_NAME"]
+    require(stage in policy, "Unknown Identity tier.")
+    row = check_plan(stage, env, policy)
     resource = run(["az", "functionapp", "show", "-g", row["resourceGroup"], "-n", row["functionApp"],
                     "--query", "id", "-o", "tsv", "--only-show-errors"],
                    capture_output=True, text=True, check=False, timeout=60)
     require(resource.returncode == 0 and resource.stdout.strip().startswith("/subscriptions/"),
             "Could not locate Identity host.")
-    result = run(["az", "rest", "--method", "post", "--uri", "https://management.azure.com"
-                  + resource.stdout.strip() + "/config/configreferences/appsettings/refresh?api-version=2022-03-01",
-                  "--only-show-errors", "-o", "none"], capture_output=True, check=False, timeout=90)
-    require(result.returncode == 0, "Could not refresh Identity references.")
+    root = "https://management.azure.com" + resource.stdout.strip() + "/config/configreferences/appsettings"
+    for attempt in range(7):
+        status = run(["az", "rest", "--method", "get", "--uri", root + "/" + NAMES[1] + "?api-version=2022-09-01",
+                      "--query", "properties.status", "-o", "tsv", "--only-show-errors"],
+                     capture_output=True, text=True, check=False, timeout=30)
+        if status.returncode == 0 and status.stdout.strip() == "Resolved":
+            return
+        if attempt == 0:
+            refresh = run(["az", "rest", "--method", "post", "--uri", root + "/refresh?api-version=2022-03-01",
+                           "--only-show-errors", "-o", "none"], capture_output=True, check=False, timeout=90)
+            require(refresh.returncode == 0, "Could not refresh Identity references.")
+        if attempt < 6:
+            pause(5)
+    raise BoundaryError("The Identity host could not resolve its email verification key.")
 
 
 def verify(env, run=subprocess.run):
@@ -139,11 +157,13 @@ if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["--verify"]:
             verify(os.environ)
+            verify_reference(os.environ)
+            print("Verified the Identity host resolved its email verification key.")
         elif sys.argv[1:] == ["--ensure-key"]:
             ensure_key(os.environ)
         elif sys.argv[1:] == ["--check-test-route"]:
             count = check_test_route(os.environ)
-            print(f"Verified TEST email challenge routing and rejection for {count} registered apps without issuing a code.")
+            print(f"Verified TEST email challenge routing and rejection without issuing a code. Registered apps checked = {count}.")
         elif not sys.argv[1:]:
             print(project(os.environ))
         else:
