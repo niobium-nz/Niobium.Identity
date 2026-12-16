@@ -99,7 +99,7 @@ returns 401. Identity returns 403 for a denied operation. Stop on either.
 | --- | --- |
 | GET | 200 returns the row and ETag. Only an authorized lookup that finds no row returns 404 with `Niobium-Profile: missing`. |
 | PUT with `If-None-Match: *` | 201 creates the row. An existing row, concurrent winner or retry returns 412 and leaves the row intact. |
-| PUT without a creation condition | 200 merges supplied properties into an existing row. Include the current `ETag` in the JSON object for optimistic concurrency. A stale ETag returns 412. An absent row returns 404. |
+| PUT without a creation condition | 200 merges supplied properties into an existing row. Include the current `ETag` in the JSON object for optimistic concurrency. A stale ETag returns 412. Omitting it allows an unconditional merge. The server rejects the `If-Match` header. An absent row returns 404. |
 
 For example, an authorized workload can create a customer with no login.
 

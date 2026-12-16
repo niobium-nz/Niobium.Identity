@@ -23,7 +23,7 @@ sequenceDiagram
     participant E as Entra workload token service
     participant H as Identity TEST / Profile
     participant T as TEST Profile Table
-    C->>C: Authorize the business operation; select TEST integration
+    C->>C: Authorize the action and select the TEST app
     C->>E: Request Profile resource as the TEST managed identity
     E-->>C: App-only token for the configured resource
     C->>H: GET TEST hostname /profile/{tenant}/{user}
@@ -31,7 +31,7 @@ sequenceDiagram
     H->>H: Match caller client ID, Read and any required role
     H->>T: Read App ID and Profile ID from TEST account fixed at startup
     T-->>H: Fixture row, or missing
-    H-->>C: 200 if present; 404 if absent
+    H-->>C: 200 if present or 404 with the missing marker if absent
 ```
 
 PROD follows the same sequence with its own host, provider configuration, calling identity, grants, data account and production records. Both deployments currently declare the **same** Entra directory/resource application in source. A valid token for that resource is **not** proof of environment, a right to fetch any Profile, or an invoice entitlement. Do not substitute the DNS name for the configured Entra audience or assume separate audiences exist.
@@ -153,15 +153,15 @@ flowchart TD
     B -- Yes --> C{Expected hostname bound and expected data endpoint exists?}
     C -- No --> Y[Stop before publishing code]
     C -- Yes --> D{Hosted site and both configured Table routes match?}
-    D -- No --> Z[Worker refuses startup; no Profile read or write]
+    D -- No --> Z[Worker refuses startup before Profile access]
     D -- Yes --> I{Bearer present and valid for the exact operation?}
-    I -- No --> F[401 missing bearer or 403 denied; no row lookup]
+    I -- No --> F[401 for missing bearer or 403 for denied access]
     I -- Yes --> V{Operation}
     V -- GET --> R{Row exists in this account?}
     R -- No --> N[404 with missing marker]
     R -- Yes --> S[Return authorized response]
-    V -- Create --> C[201 created or 412 on conflict with If-None-Match]
-    V -- Merge --> M[Check existing row and supplied ETag]
+    V -- Create --> Created["If-None-Match: * returns 201 on creation or 412 on conflict"]
+    V -- Merge --> M[Check existing row and the JSON ETag if supplied]
 ```
 
 The [deployment gate](../scripts/check_identity_environment.py) checks the job's declared stage, resource-group name, prefix, custom hostname and explicitly projected Table routes at the start of provisioning (before the existing app-settings projection) and again in the project-level `predeploy` hook, even if provisioning is skipped. This separate routing check uses only ARM hostname-binding and storage-resource metadata immediately before code publication; missing/wrong bindings, a sibling tier's hostname bound here, or wrong storage metadata stop publication. The custom binding may be supplied by reviewed environment configuration; this check never guesses it.
