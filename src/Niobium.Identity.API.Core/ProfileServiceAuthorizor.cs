@@ -51,7 +51,7 @@ namespace Niobium.Identity.API
             if (ownProfile)
                 return true;
 
-            return await this.CheckServicePrincipalAsync(token, tenant, operation, cancellationToken);
+            return await this.CheckServicePrincipalAsync(token, operation, cancellationToken);
         }
 
         private async Task<bool> CheckClientTokenAsync(string token, Guid tenant, Guid user, CancellationToken cancellationToken)
@@ -72,8 +72,8 @@ namespace Niobium.Identity.API
             }
         }
 
-        private async Task<bool> CheckServicePrincipalAsync(string token, Guid profileTenant,
-            ProfileOperation operation, CancellationToken cancellationToken)
+        private async Task<bool> CheckServicePrincipalAsync(string token, ProfileOperation operation,
+            CancellationToken cancellationToken)
         {
             if (!this.configured.HasValidProfilePolicy() || this.configurationManager == null)
                 return false;
@@ -138,8 +138,10 @@ namespace Niobium.Identity.API
                     || !Guid.TryParse(clientClaim, out Guid clientId) || clientId == Guid.Empty)
                     return false;
 
-                ProfileWorkloadClient? grant = this.configured.ProfileWorkloadClients.SingleOrDefault(
-                    client => client.ClientId == clientId && client.ProfileTenants.Contains(profileTenant));
+                // A trusted backend authorizes the business operation across logical apps.
+                // The route still selects the storage partition. User assertions stay app-bound.
+                ProfileWorkloadClient? grant = this.configured.TrustedProfileClients.SingleOrDefault(
+                    client => client.ClientId == clientId);
                 if (grant == null
                     || (operation == ProfileOperation.Read ? !grant.CanRead : !grant.CanWrite))
                     return false;

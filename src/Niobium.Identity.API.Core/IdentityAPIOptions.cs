@@ -12,26 +12,22 @@ namespace Niobium.Identity.API
         /// <summary>Independent random 256-bit key, held in this environment's Key Vault.</summary>
         public string? EmailCodeKey { get; set; }
 
-        /// <summary>Explicit workload grants. An empty collection denies every workload caller.</summary>
-        public ProfileWorkloadClient[] ProfileWorkloadClients { get; set; } = [];
+        /// <summary>Trusted workload clients have the granted operations across all Profile partitions in this environment.</summary>
+        public ProfileWorkloadClient[] TrustedProfileClients { get; set; } = [];
 
         internal bool HasValidProfilePolicy() => TenantID is { } directory && directory != Guid.Empty
             && ApplicationID is { } resource && resource != Guid.Empty
-            && ProfileWorkloadClients is { Length: > 0 }
-            && ProfileWorkloadClients.All(client => client != null && client.ClientId != Guid.Empty
-                && client.ProfileTenants is { Length: > 0 }
-                && client.ProfileTenants.All(tenant => tenant != Guid.Empty)
+            && TrustedProfileClients is { Length: > 0 }
+            && TrustedProfileClients.All(client => client != null && client.ClientId != Guid.Empty
                 && (client.CanRead || client.CanWrite)
                 && (client.RequiredRole == null || !String.IsNullOrWhiteSpace(client.RequiredRole)))
-            && ProfileWorkloadClients.SelectMany(client => client.ProfileTenants.Select(app => (client.ClientId, app)))
-                .GroupBy(pair => pair).All(group => group.Count() == 1);
+            && TrustedProfileClients.Select(client => client.ClientId).Distinct().Count() == TrustedProfileClients.Length;
     }
 
-    /// <summary>Authorizes a service identity for specific Profile partitions and operations.</summary>
+    /// <summary>Authorizes an authenticated service identity for Profile operations.</summary>
     public sealed class ProfileWorkloadClient
     {
         public Guid ClientId { get; set; }
-        public Guid[] ProfileTenants { get; set; } = [];
         public bool CanRead { get; set; }
         public bool CanWrite { get; set; }
         public string? RequiredRole { get; set; }

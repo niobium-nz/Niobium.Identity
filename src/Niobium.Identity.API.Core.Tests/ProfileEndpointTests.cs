@@ -15,41 +15,38 @@ namespace Niobium.Identity.API.Core.Tests
         [TestMethod]
         [DataRow("1.0")]
         [DataRow("2.0")]
-        public async Task Grants_match_client_application_operation_and_role_independently(string version)
+        public async Task Multiple_clients_keep_independent_operations_and_roles_across_apps(string version)
         {
             using Fixture fixture = new();
-            Guid first = fixture.ProfileTenant, second = Guid.NewGuid(), other = Guid.NewGuid(), clientB = Guid.NewGuid();
-            Guid customer = Guid.NewGuid();
+            Guid clientB = Guid.NewGuid(), customer = Guid.NewGuid();
             string a = fixture.WorkloadToken(version), b = fixture.WorkloadToken(version, caller: clientB);
-            ProfileWorkloadClient readFirst = fixture.Options.ProfileWorkloadClients[0];
-            ProfileWorkloadClient writeSecond = new() { ClientId = fixture.Client, ProfileTenants = [second], CanWrite = true };
-            ProfileWorkloadClient readOther = new() { ClientId = clientB, ProfileTenants = [other], CanRead = true };
-            fixture.Options.ProfileWorkloadClients = [readFirst, writeSecond, readOther];
+            ProfileWorkloadClient reader = fixture.Options.TrustedProfileClients[0];
+            ProfileWorkloadClient writer = new() { ClientId = clientB, CanWrite = true };
+            fixture.Options.TrustedProfileClients = [reader, writer];
             using var auth = fixture.CreateAuthorizor();
             async Task<bool> Allowed(string token, Guid app, ProfileOperation op = ProfileOperation.Read)
                 => await auth.CheckPermissionAsync(token, app, customer, op, CancellationToken.None);
 
-            Assert.IsTrue(await Allowed(a, first));
-            Assert.IsFalse(await Allowed(a, first, ProfileOperation.Write));
-            Assert.IsFalse(await Allowed(a, second));
-            Assert.IsTrue(await Allowed(a, second, ProfileOperation.Write));
-            Assert.IsFalse(await Allowed(a, other));
-            Assert.IsTrue(await Allowed(b, other));
-            Assert.IsFalse(await Allowed(b, other, ProfileOperation.Write));
-            Assert.IsFalse(await Allowed(b, first));
-            Assert.IsFalse(await Allowed(b, second, ProfileOperation.Write));
-            Assert.IsFalse(await Allowed(fixture.WorkloadToken(version, "required-role"), first));
-            Assert.IsFalse(await Allowed(a, Guid.NewGuid(), ProfileOperation.Write));
-            fixture.Options.ProfileWorkloadClients = [writeSecond, readOther];
-            Assert.IsFalse(await Allowed(a, first));
-            Assert.IsTrue(await Allowed(a, second, ProfileOperation.Write));
-            Assert.IsTrue(await Allowed(b, other));
+            string wrongRole = fixture.WorkloadToken(version, "required-role");
+            Guid second = Guid.NewGuid();
+            foreach (Guid app in new[] { fixture.ProfileTenant, second })
+            {
+                Assert.IsTrue(await Allowed(a, app));
+                Assert.IsFalse(await Allowed(a, app, ProfileOperation.Write));
+                Assert.IsFalse(await Allowed(wrongRole, app));
+                Assert.IsFalse(await Allowed(b, app));
+                Assert.IsTrue(await Allowed(b, app, ProfileOperation.Write));
+            }
 
-            // Overlapping app lists are ambiguous even if permissions differ.
-            readFirst.ProfileTenants = [first, second];
-            fixture.Options.ProfileWorkloadClients = [readFirst, writeSecond, readOther];
+            fixture.Options.TrustedProfileClients = [writer];
+            Assert.IsFalse(await Allowed(a, second));
+            Assert.IsTrue(await Allowed(b, second, ProfileOperation.Write));
+
+            // A repeated client must never combine permissions or weaken a role.
+            fixture.Options.TrustedProfileClients = [reader, writer, new() { ClientId = reader.ClientId, CanWrite = true }];
+            Assert.IsFalse(await Allowed(a, second));
             Assert.IsFalse(await Allowed(a, second, ProfileOperation.Write));
-            Assert.IsFalse(await Allowed(b, other));
+            Assert.IsFalse(await Allowed(b, second, ProfileOperation.Write));
         }
 
         private static HttpRequest Request(string token, string? json = null, string? condition = "*")
@@ -131,9 +128,9 @@ namespace Niobium.Identity.API.Core.Tests
                 using Fixture fixture = new();
                 Guid row = Guid.NewGuid(), app = fixture.ProfileTenant, second = Guid.NewGuid();
                 Guid clientB = Guid.NewGuid();
-                fixture.Options.ProfileWorkloadClients[0].CanWrite = true;
-                fixture.Options.ProfileWorkloadClients = [fixture.Options.ProfileWorkloadClients[0],
-                    new() { ClientId = clientB, ProfileTenants = [second], CanRead = true, CanWrite = true }];
+                fixture.Options.TrustedProfileClients[0].CanWrite = true;
+                fixture.Options.TrustedProfileClients = [fixture.Options.TrustedProfileClients[0],
+                    new() { ClientId = clientB, CanRead = true, CanWrite = true }];
                 using var auth = fixture.CreateAuthorizor();
                 string workload = fixture.WorkloadToken("2.0"), other = fixture.WorkloadToken("1.0", caller: clientB);
                 Mock<IAzureTableClientFactory> factory = new();
@@ -171,8 +168,12 @@ namespace Niobium.Identity.API.Core.Tests
                 Assert.AreEqual(row.ToString(), stored["RowKey"]);
                 Assert.AreEqual("other", (await Read(other, second))["Name"]);
 
+                // Both services are trusted. The same row key still identifies different records per app.
+                Assert.AreEqual(stored["Name"], (await Read(other, app))["Name"]);
+                Assert.AreEqual("other", (await Read(workload, second))["Name"]);
+
                 string update = System.Text.Json.JsonSerializer.Serialize(new { ETag = stored["ETag"], Name = "updated" });
-                Assert.AreEqual(200, await Write(workload, app, update, null));
+                Assert.AreEqual(200, await Write(other, app, update, null));
                 Assert.AreEqual(412, await Write(workload, app, update, null));
                 Assert.AreEqual(true, (await Read(workload, app))["Active"]);
                 Assert.AreEqual(200, await Write(workload, app, """{"Name":"merge"}""", null));

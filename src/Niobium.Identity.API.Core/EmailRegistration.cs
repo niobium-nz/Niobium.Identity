@@ -34,12 +34,10 @@ internal sealed class EmailRegistrationPolicy(IOptions<IdentityAPIOptions> confi
 
     public byte[]? KeyFor(Guid app)
     {
-        // Every registered application supports sign-up, irrespective of which
-        // workload can read or write Profiles. Never route mail for an unknown tenant.
-        IdentityAPIOptions options = configuration.Value;
+        // Email challenges are independent of Profile workloads. The app scopes
+        // the Login key and the verification code even for the first sign-up.
         byte[] key = new byte[32];
-        return limiter != null && options.HasValidProfilePolicy()
-            && options.ProfileWorkloadClients.Any(client => client.ProfileTenants.Contains(app))
+        return limiter != null && app != Guid.Empty
             && configuration.Value.EmailCodeKey is { Length: 44 } value
             && Convert.TryFromBase64String(value, key, out int size) && size == key.Length
             && key.Distinct().Count() > 1 ? key : null;

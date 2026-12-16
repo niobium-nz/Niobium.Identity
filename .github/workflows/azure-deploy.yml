@@ -85,8 +85,7 @@ jobs:
           APPSETTING_IDENTITYSERVICEOPTIONS__TOKENVALIDITY: '01:00:00'
           APPSETTING_IDENTITYAPIOPTIONS__TENANTID: '0bc0ab9b-a65a-4435-830b-9f66e52b5769'
           APPSETTING_IDENTITYAPIOPTIONS__APPLICATIONID: 'e514f381-77cd-4ce9-ab6c-1a960fc7d9ed'
-          PROFILE_APP_CLIENT_ID: ${{ vars.PROFILE_APP_CLIENT_ID }}
-          PROFILE_APP_ID: ${{ vars.PROFILE_APP_ID }}
+          PROFILE_APP_CLIENT_IDS: ${{ vars.PROFILE_APP_CLIENT_IDS }}
           PROFILE_APP_CAN_READ: ${{ vars.PROFILE_APP_CAN_READ }}
           PROFILE_APP_CAN_WRITE: ${{ vars.PROFILE_APP_CAN_WRITE }}
           PROFILE_APP_REQUIRED_ROLE: ${{ vars.PROFILE_APP_REQUIRED_ROLE }}
@@ -104,10 +103,11 @@ jobs:
           azd package --no-prompt
           if [[ "${{ inputs.force_provision }}" == "true" || "${{ steps.infra-changes.outputs.changed }}" == "true" ]]; then
             azd provision --no-state --no-prompt
+            python3 scripts/profile_grants.py --reconcile
           else
             echo "Skipping azd provision because it was not forced and neither infra/ nor this workflow changed."
+            python3 scripts/profile_grants.py --verify
           fi
-          python3 scripts/profile_grants.py --verify
           python3 scripts/email_registration.py --ensure-key
           python3 scripts/email_registration.py --verify
           azd deploy --no-prompt
@@ -181,8 +181,7 @@ jobs:
           APPSETTING_IDENTITYSERVICEOPTIONS__TOKENVALIDITY: '720'
           APPSETTING_IDENTITYAPIOPTIONS__TENANTID: '0bc0ab9b-a65a-4435-830b-9f66e52b5769'
           APPSETTING_IDENTITYAPIOPTIONS__APPLICATIONID: 'e514f381-77cd-4ce9-ab6c-1a960fc7d9ed'
-          PROFILE_APP_CLIENT_ID: ${{ vars.PROFILE_APP_CLIENT_ID }}
-          PROFILE_APP_ID: ${{ vars.PROFILE_APP_ID }}
+          PROFILE_APP_CLIENT_IDS: ${{ vars.PROFILE_APP_CLIENT_IDS }}
           PROFILE_APP_CAN_READ: ${{ vars.PROFILE_APP_CAN_READ }}
           PROFILE_APP_CAN_WRITE: ${{ vars.PROFILE_APP_CAN_WRITE }}
           PROFILE_APP_REQUIRED_ROLE: ${{ vars.PROFILE_APP_REQUIRED_ROLE }}

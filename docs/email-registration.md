@@ -1,6 +1,6 @@
 # Verified email registration and sign-in
 
-Niobium.Identity verifies control of an email address for one registered
+Niobium.Identity verifies control of an email address for one logical
 application. The consumer owns the browser, account selection, OAuth
 transaction and any later business registration. Invoicing uses its selected
 management group as the App ID. A valid Identity account can exist without a
@@ -9,7 +9,7 @@ Profile. See [examples](profile-applications.md) and
 
 ## Consumer contract
 
-1. Resolve a registered application in the same environment. Bind it to the
+1. Select an app your service supports in this environment. Bind it to the
    original browser session and its request proof. Send
    `POST /applications/{app-guid}/email-challenges` over HTTPS with
    `Content-Type: application/json` and one field,
@@ -23,7 +23,7 @@ Profile. See [examples](profile-applications.md) and
 2. HTTP 202 contains only `{"challengeId":"<guid>"}`. This confirms the request
    was accepted. It says nothing about account existence or mailbox delivery.
    Keep the ID, application and address bound to the same transaction.
-   An invalid request returns 400, an unknown app or unavailable key returns 404, throttling
+   An invalid request returns 400, an empty App ID or unavailable key returns 404, throttling
    returns 429 and a failed dependency can return 503. Do not issue access
    after any of these failures. Restart an expired flow with a new request.
 3. Prompt for exactly eight digits, retaining leading zeros. For a successful
@@ -48,21 +48,19 @@ Profile. See [examples](profile-applications.md) and
 
 ## Operator setup
 
-The current [source of registered apps](authentication/profile-authorization-implementation.md#what-each-id-controls)
-is the set of distinct logical App IDs in the environment's Profile grants.
-Both issuing and verifying a code require a registered app. A consumer
-cannot enable an arbitrary application by placing a GUID in the request URL.
+Every nonempty App GUID can start a challenge and redeem it for that
+same app. Both steps work without an entry in the Profile client list.
+The consumer must enforce its supported App IDs and expected audience.
+A successful challenge alone grants no authority to act for another user.
 
 | Setting or resource | Scope and purpose |
 | --- | --- |
-| [App registrations](identity-profile-environments.md#profile-grants) | All distinct logical App IDs in the existing registrations accept sign-up. Workload roles and Profile permissions apply to service calls only. An unknown app cannot select a Notification tenant. |
 | `EMAIL-VERIFICATION-KEY` | The deployment initializes a private, random 32-byte key in each tier's Key Vault when absent. Only its reference reaches the host settings. Existing keys are never rotated by deployment. |
 | `Login` and `User` | The existing Identity tables for this tier. No consumer application needs direct Table permissions. |
 | Production Notification | The production Identity managed identity needs sender access to the production `notifycommand` queue. Provision the template described below for every participating app before activation. |
 
 Use [the approved environment map](identity-profile-environments.md). Check Key Vault resolution and deploy the corresponding
-consumer. When changing application registrations, run the deployment with
-`force_provision`. The [settings check](../scripts/email_registration.py)
+consumer. Adding a logical app requires no Identity deployment. The [settings check](../scripts/email_registration.py)
 rejects stale registrations, extra indexes and incorrect vault references.
 Before publishing either tier the deployment checks the host's reference
 status, refreshes an unresolved reference and waits for resolution. This
@@ -72,8 +70,8 @@ also runs when the key already exists. Unresolved references stop deployment. Ro
 
 After publishing, the [TEST route check](../scripts/email_registration.py)
 sends only JSON `null` or `{}` to the TEST host. It checks rejection of bad
-input, an empty App ID and the `no-store` response. Each registered
-application must reach address validation, which also requires a working
+input, an empty App ID and the `no-store` response. A fresh random
+application GUID must reach address validation, which also requires a working
 verification key. These requests cannot issue a code or create an account.
 Production does not run this check.
 
@@ -109,7 +107,7 @@ owners. Ordinary invoice notification tests use their existing recipient.
 
 The approved production Identity host uses its managed identity to send
 `NotifyCommand` to `niobiumnotify-sb-prod.servicebus.windows.net`, queue
-`notifycommand`. The template tenant is the registered logical App GUID. The
+`notifycommand`. The template tenant is the requested logical App GUID. The
 channel is `EmailVerification`. Configure a verified sender, the application
 name and a template with `{{VERIFICATIONCODE}}` and `{{VALIDITYMINUTES}}`
 in the body. Use a subject such as “Verify your email”. Keep codes out of
@@ -149,7 +147,10 @@ one. Each code expires in ten minutes. Five failed attempts exhaust it.
 Resending an outstanding code requires a minute. A successfully consumed
 challenge allows a new sign-in immediately. Five sends per hour per address
 and app are allowed. The deployment also limits requests to 30 per minute
-per worker process. Account for scale-out when setting upstream abuse limits.
+per worker process. A caller can select different App IDs, so per-app limits
+alone do not bound traffic to one mailbox. Account for this and for scale-out
+when setting upstream rate limits. Monitor failed Notification deliveries for
+apps without a configured template.
 
 Each attempt updates the exact ETag before Identity can resolve a user.
 Success or exhaustion clears the verification proof and the TEST code.
