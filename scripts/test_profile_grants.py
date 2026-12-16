@@ -16,8 +16,7 @@ CLIENT_B = "22222222-2222-4222-8222-222222222222"
 APP = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 APP_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 FIRST = {policy.CLIENT: CLIENT, policy.APP: APP}
-SECOND = {policy.CLIENT: CLIENT, policy.APP: APP_B, policy.READ: True, policy.WRITE: True, policy.ROLE: "Profile.Editor"}
-OTHER = {policy.CLIENT: CLIENT_B, policy.APP: APP, policy.READ: False, policy.WRITE: True}
+MULTI = {policy.APP: APP + "," + APP_B}
 
 
 class GrantProjectionTests(unittest.TestCase):
@@ -33,32 +32,25 @@ class GrantProjectionTests(unittest.TestCase):
                 self.assertEqual(rows[prefix + "CANWRITE"], "true")
         self.assertEqual("false", policy.settings(FIRST | {policy.WRITE: "false"})[policy.PREFIX + "__0__CANWRITE"])
 
-    def test_independent_grants(self):
-        rows = policy.settings(FIRST | {policy.ADDITIONAL: json.dumps([SECOND, OTHER])})
-        for index, (client, app, read, write, role) in enumerate((
-                (CLIENT, APP, "true", "true", None),
-                (CLIENT, APP_B, "true", "true", "Profile.Editor"),
-                (CLIENT_B, APP, "false", "true", None))):
+    def test_configured_permissions_and_role_apply_to_every_app(self):
+        rows = policy.settings(FIRST | MULTI | {policy.WRITE: "false", policy.ROLE: "Profile.Reader"})
+        self.assertEqual(len(rows), 10)
+        for index, app in enumerate((APP, APP_B)):
             prefix = f"{policy.PREFIX}__{index}__"
-            self.assertEqual(rows[prefix + "CLIENTID"], client)
+            self.assertEqual(rows[prefix + "CLIENTID"], CLIENT)
             self.assertEqual(rows[prefix + "PROFILETENANTS__0"], app)
-            self.assertEqual(rows[prefix + "CANREAD"], read)
-            self.assertEqual(rows[prefix + "CANWRITE"], write)
-            self.assertEqual(rows.get(prefix + "REQUIREDROLE"), role)
-        self.assertEqual(len(rows), 13)
-        self.assertEqual("true", policy.settings(FIRST | {policy.WRITE: "true"})[policy.PREFIX + "__0__CANWRITE"])
+            self.assertEqual(rows[prefix + "CANREAD"], "true")
+            self.assertEqual(rows[prefix + "CANWRITE"], "false")
+            self.assertEqual(rows[prefix + "REQUIREDROLE"], "Profile.Reader")
 
     def test_invalid_inputs_emit_no_partial_policy_or_values(self):
         invalid = [{policy.CLIENT: value} for value in ("", " ", "private", "0"*36, "00000000-0000-0000-0000-000000000000")]
         invalid += [{policy.APP: ""}, {policy.APP: APP.replace("-", "")}, {policy.WRITE: "yes"},
                     {policy.READ: "false", policy.WRITE: "false"}, {policy.APP: APP + ","},
-                    {policy.APP: APP + "," + APP.upper()}, {policy.ROLE: "bad\nrole"}, {policy.ADDITIONAL: '{"private":true}'},
-                    {policy.ADDITIONAL: '[{"x":1,"x":1}]'}, {policy.ADDITIONAL: "[broken"},
+                    {policy.APP: APP + "," + APP.upper()}, {policy.ROLE: "bad\nrole"},
+                    {policy.CLIENT: CLIENT + "," + CLIENT_B}, {policy.ROLE: "x" * 121},
+                    {policy.APP: APP + ",private"}, {policy.APP: APP + ",," + APP_B},
                     {"appsetting_kv_IdentityAPIOptions:ProfileWorkloadClients:2:ClientId": CLIENT}]
-        for row in (None, {}, SECOND | {policy.CLIENT: None}, SECOND | {policy.READ: "true"},
-                    SECOND | {policy.ROLE: ""}, SECOND | {"extra": True}, SECOND | {policy.APP: APP.upper()},
-                    SECOND | {policy.READ: False, policy.WRITE: False}, SECOND | {policy.WRITE: 1}):
-            invalid.append({policy.ADDITIONAL: json.dumps([row])})
         for changes in invalid:
             result = subprocess.run([sys.executable, "scripts/profile_grants.py"], cwd=ROOT,
                                     capture_output=True, text=True, env=FIRST | changes)
@@ -72,7 +64,7 @@ class GrantProjectionTests(unittest.TestCase):
         for stage, row in json.loads(policy.POLICY.read_text()).items():
             env = FIRST | {"AZURE_ENV_NAME": stage, "AZURE_RESOURCE_GROUP": row["resourceGroup"],
                            "CUSTOM_DOMAIN_NAME": row["publicHost"]}
-            multi = env | {policy.ADDITIONAL: json.dumps([SECOND])}
+            multi = env | MULTI
             deployed = policy.settings(multi)
 
             def run(cmd, **kwargs):
@@ -87,7 +79,7 @@ class GrantProjectionTests(unittest.TestCase):
             policy.verify(multi, run)
             with self.assertRaises(policy.BoundaryError):
                 policy.verify(env, run)
-            # Promote the retained pair to index zero with its own permissions and role.
+            # Removing the first app moves the retained app to index zero.
             retained = env | {policy.APP: APP_B, policy.WRITE: "true", policy.ROLE: "Profile.Editor"}
             deployed = policy.settings(retained)
             policy.verify(retained, run)
@@ -107,7 +99,7 @@ class GrantProjectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp) / "main.bicepparam"
             shutil.copy(ROOT / "infra/main.bicepparam", target)
-            for change in ({policy.ADDITIONAL: json.dumps([SECOND, OTHER])}, {}):
+            for change in (MULTI | {policy.ROLE: "Profile.Editor"}, {}):
                 env = FIRST | change | {"AZURE_ENV_NAME": "test", "PATH": os.environ["PATH"], "HOME": temp, "TARGET": str(target)}
                 if "DOTNET_ROOT" in os.environ:
                     env["DOTNET_ROOT"] = os.environ["DOTNET_ROOT"]

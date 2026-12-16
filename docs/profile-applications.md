@@ -132,9 +132,15 @@ Authorize complete pairs. For example, a host serving A1 and A2 can use
 workload W with `PROFILE_APP_ID` set to the GUIDs for A1 and A2. The
 default grants permit GET and PUT on both apps. Access to A3 remains denied.
 Registration is open on every registered app, including read-only consumers.
-The user need not have any Profile. See [settings](identity-profile-environments.md#profile-grants). Removing the first grant
-must preserve the second. A different workload needs its own registrations.
-Sharing a host never grants access by itself.
+The user need not have any Profile. Removing A1 must preserve A2.
+A different workload needs its own registrations. Sharing a host never grants
+access by itself.
+
+Invoicing sets `IDENTITY_APPLICATION_ID` to its default management group
+GUID. For a single group, use that same GUID for `PROFILE_APP_ID` in
+Identity. The two repositories deploy separately. Keep the Azure workload
+client GUID in `PROFILE_APP_CLIENT_ID` separate from the group GUID.
+See [how to look up the client and compare the two environments](identity-profile-environments.md#matching-invoicing-to-identity).
 
 ## Integrating a consumer
 
@@ -212,8 +218,8 @@ supports different rights per client and application. The
 explains per-environment grants and how to remove a single pair. See [environment naming](https://github.com/niobium-nz/Niobium.Identity/issues/10)
 and [multi-application provisioning](https://github.com/niobium-nz/Niobium.Identity/issues/11).
 
-Self-registration requires a workload grant for both GET and PUT in the
-selected application. [Create-only SetProfile](https://github.com/niobium-nz/Niobium.Identity/issues/14)
+Invoicing biller registration requires both GET and PUT in the selected
+application. Email sign-up is open to every registered app. [Create-only SetProfile](https://github.com/niobium-nz/Niobium.Identity/issues/14)
 does not grant write access by itself.
 
 For Invoicing, see [public onboarding](https://github.com/niobium-nz/Niobium.Invoicing/issues/94),
