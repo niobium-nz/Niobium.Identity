@@ -48,6 +48,11 @@ Profile. See [examples](profile-applications.md) and
 
 ## Operator setup
 
+The current [source of registered apps](authentication/profile-authorization-implementation.md#what-each-id-controls)
+is the set of distinct logical App IDs in the environment's Profile grants.
+Both issuing and verifying a code require a registered app. A consumer
+cannot enable an arbitrary application by placing a GUID in the request URL.
+
 | Setting or resource | Scope and purpose |
 | --- | --- |
 | [App registrations](identity-profile-environments.md#profile-grants) | All distinct logical App IDs in the existing registrations accept sign-up. Workload roles and Profile permissions apply to service calls only. An unknown app cannot select a Notification tenant. |

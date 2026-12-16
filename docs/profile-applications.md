@@ -140,7 +140,7 @@ Invoicing sets `IDENTITY_APPLICATION_ID` to its default management group
 GUID. For a single group, use that same GUID for `PROFILE_APP_ID` in
 Identity. The two repositories deploy separately. Keep the Azure workload
 client GUID in `PROFILE_APP_CLIENT_ID` separate from the group GUID.
-See [how to look up the client and compare the two environments](identity-profile-environments.md#matching-invoicing-to-identity).
+See [how to look up the client and compare the two environments](#matching-invoicing-to-identity).
 
 ## Integrating a consumer
 
@@ -166,6 +166,52 @@ See [how to look up the client and compare the two environments](identity-profil
    isolation and missing rows. Keep credentials and profile data out of
    logs. Never try a different partition or environment to recover a
    missing record.
+
+### Matching Invoicing to Identity
+
+This is a [consumer example](https://github.com/niobium-nz/Niobium.Invoicing/pull/79).
+Configure `PROFILE_APP_CLIENT_ID` and `PROFILE_APP_ID` in Identity for this integration. In Azure, open the
+**user-assigned managed identity attached to the Invoicing Function App**.
+Copy its **Client ID** into `PROFILE_APP_CLIENT_ID` in the matching Identity
+environment. These read-only commands return that field in the selected Azure subscription.
+
+```sh
+az identity show -g rg-niobium-invoicing-test -n niobiuminvoicing-id-test --query clientId -o tsv
+az identity show -g rg-niobium-invoicing-prod -n niobiuminvoicing-id-prod --query clientId -o tsv
+```
+
+The principal/object ID identifies the service principal for Azure RBAC.
+The GitHub Actions client deploys code. The ChatGPT client initiates OAuth.
+None of those values belongs in `PROFILE_APP_CLIENT_ID`. The Profile API's
+Entra resource and directory remain `IdentityAPIOptions.ApplicationID` and `TenantID`.
+
+For a single group, use **one existing management group GUID in two repositories**.
+GitHub scopes environment variables to a repository. Each deployment needs
+its own copy of the same logical App ID.
+
+| Repository | Setting | What the service does with it |
+| --- | --- | --- |
+| Niobium.Invoicing | `IDENTITY_APPLICATION_ID` | Selects the default registered app for sign-in and validates the signed assertion audience. |
+| Niobium.Identity | `PROFILE_APP_ID` | Registers the apps the calling workload can access. Each App ID selects a Profile partition. |
+
+Check the GUID against the **intended environment's** existing group, the
+app segment of the `Login` partition and, when present, the `Profile`
+partition. Changing a setting does not move records. A new GUID can make
+existing accounts or profiles appear missing. See [storage keys](#how-identity-stores-registrations).
+
+**For one group leave `IDENTITY_ADDITIONAL_APPLICATION_IDS` unset.**
+The [Invoicing pilot workflow](https://github.com/niobium-nz/Niobium.Invoicing/blob/55398edb29d8f17b9ccdfe5abb3d6bf0ec451887/.github/workflows/azure-deploy.yml)
+uses one application and separate fixed account and group bindings.
+Changing an App ID neither enables public onboarding nor replaces those bindings.
+
+Only after the [multi-group Invoicing rollout](https://github.com/niobium-nz/Niobium.Invoicing/issues/95)
+has deployed both the new workflow and service in this environment, add a
+second group if needed. Keep the same client and default app. Include both
+GUIDs in `PROFILE_APP_ID` and add the second GUID to
+`IDENTITY_ADDITIONAL_APPLICATION_IDS` in Invoicing. Verify both groups in TEST.
+Identity accepts [email sign-up](email-registration.md) automatically for
+each registered app. A user may have no Profile. Biller registration needs
+both GET and PUT.
 
 ## How Invoicing establishes a biller
 
@@ -214,8 +260,8 @@ private queue. A browser user cannot claim W1 by supplying its ID.
 ## Deployment status
 
 The Invoicing sign-in and biller flow above describes the intended consumer
-behavior. Its [single-account pilot](https://github.com/niobium-nz/Niobium.Invoicing/blob/55398edb29d8f17b9ccdfe5abb3d6bf0ec451887/docs/identity-business-binding.md)
-still uses fixed bindings. Verify the active Invoicing release separately
+behavior. The [single-account pilot at `55398ed`](https://github.com/niobium-nz/Niobium.Invoicing/blob/55398edb29d8f17b9ccdfe5abb3d6bf0ec451887/docs/identity-business-binding.md)
+uses fixed bindings. Verify the active Invoicing release separately
 before relying on public registration or additional groups.
 
 The [runtime policy](../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
