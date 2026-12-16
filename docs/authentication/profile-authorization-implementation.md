@@ -17,7 +17,7 @@ Both keys must be nonempty GUIDs.
 ## Enforced boundaries
 
 **A listed backend is trusted across all Profile partitions in its environment.**
-For example, clients W1 and W2 can both read the same profile in A1 or A2
+For example, backend clients B1 and B2 can both read the same profile in A1 or A2
 when they have read access. The same row key in A1 and A2 still addresses
 independent records. Never add a workload that must be confined to one
 partition. Each backend must authenticate its own users and authorize the
@@ -32,7 +32,10 @@ business action, app and row before calling Identity.
    enforces the requested GET or PUT permission and any required role.
    This is authorization. The GUID is public and cannot authenticate a
    caller on its own. Entra can issue [roleless app-only tokens](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-client-creds-grant-flow#controlling-tokens-without-the-roles-claim).
-   TEST and PROD share the directory and API audience. Keep the two lists separate.
+   TEST and PROD share the directory and API audience. Those checks alone
+   cannot distinguish which services should have Profile access in a tier.
+   Keep separate client lists. This Profile grant conveys no direct Table permissions and no right to
+   authenticate as a user.
 3. The [Profile endpoint](../../src/Niobium.Identity.API.Server/Profile.cs)
    accesses the requested partition and row only after authorization. It
    returns non-cacheable responses. A denied operation never reaches storage.

@@ -9,7 +9,7 @@ follow the documented separate rollout for legacy public contract renames.
 
 ## PR review and delivery
 
-Follow the [PR approval handoff](docs/pr-approval-handoff.md) for feature branches
+Use the `feature/` prefix for new branches. Follow the [PR approval handoff](docs/pr-approval-handoff.md) for PRs
 and reviewed merges into `main`. When `niobium-nz` authored the PR, request
 `5he11` as reviewer. If the current head lacks a valid formal approval,
 explicitly start a separate `pr_approver` agent or session to make an independent
@@ -41,6 +41,11 @@ workloads trusted across every logical app in that environment. Check the
 authenticated client, operation and optional role. The consumer selects
 its permitted apps. Keep the route App ID for storage and user assertions.
 Email registration must work without a Profile grant or an app list.
+Keep consumer-specific examples in the integration guides. Avoid consumer
+names, business roles and App ID lists in Identity settings and authorization
+logic. [TEST verification](docs/email-registration.md#test-inspection) reads
+the synthetic Login code privately. Never store readable codes in production
+Login or send them from automated production smoke checks.
 
 ## Niobium-wide integration environment boundary
 

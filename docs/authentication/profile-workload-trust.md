@@ -4,7 +4,13 @@
 
 ## Required boundary
 
-An integrating service validates its own end-user access token and authorizes the requested Profile operation. Its server then obtains an Entra workload token for the Identity Profile resource. Identity validates that workload token and authorizes the calling service. Identity does not receive or validate an Invoicing-issued user token as a Profile credential.
+An integrating service first authorizes the requested operation. Depending
+on the flow it verifies an Identity assertion for first-time registration,
+a service access token for a returning user, or a trusted private producer.
+Its server then obtains an Entra app-only token for the Identity Profile API.
+Identity authenticates and authorizes that workload. Keep user credentials
+out of the server-to-server request. The sequence below shows the returning
+user case.
 
 ```mermaid
 sequenceDiagram
@@ -26,7 +32,7 @@ sequenceDiagram
     end
 ```
 
-The historical route names `tenant` and `user` mean logical App ID and consumer-chosen Profile ID. Invoicing registers the management group GUID as the logical App ID. The Entra directory tenant, API token resource and managed identity client ID each have separate roles. Each listed backend is trusted across all logical applications in its environment. It must validate which apps a user can access. See [consumer onboarding](../profile-applications.md#integrating-a-consumer).
+The historical route names `tenant` and `user` mean logical App ID and consumer-chosen Profile ID. Invoicing uses the management group GUID as the logical App ID in its own application registry. The Entra directory tenant, API token resource and managed identity client ID each have separate roles. Each listed backend is trusted across all logical applications in its environment. It must validate which apps a user can access. See [consumer onboarding](../profile-applications.md#integrating-a-consumer).
 
 ## Implemented authorization
 
@@ -46,14 +52,14 @@ The [implementation guide](profile-authorization-implementation.md) specifies `I
 
 | Boundary | Verification in this change or still required |
 | --- | --- |
-| Correct signed v1/v2 workload, partition and read operation | Synthetic regression test |
+| Correct signed v1/v2 workload and GET operation across app partitions | Synthetic regression test |
 | Wrong issuer, tenant, audience, signature, algorithm, version or lifetime | Synthetic denial tests |
 | Valid token but unapproved client, delegated token or missing required role | Synthetic denial tests |
 | Read-only caller attempts PUT; explicitly write-enabled caller | Separate synthetic operation tests |
 | Exact Identity assertion application and own user | Synthetic positive and cross-application/user denial tests |
 | Invoicing-issued user token presented directly to Identity | Synthetic denial test |
 | Metadata transport receives no incoming bearer token | Captured synthetic HTTP request test |
-| Actual Invoicing workload and chosen Profile partition | Required live TEST activation evidence |
+| Actual Invoicing workload and chosen Profile partition | [TEST registration evidence](rollout-and-acceptance.md#registration-release-evidence) covers one deployed app. Verify other clients and tiers independently. |
 | Signing-key rotation, refresh failure and independent configurations | Required operational verification beyond the static synthetic fixture |
 
 No production Profile mutation is authorized as a verification shortcut. Current-head CI and deployment results belong in the PR evidence; code, passing tests and live authorization configuration are distinct deliverables.

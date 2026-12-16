@@ -19,7 +19,7 @@ before configuring an environment.
 
 ## How Identity stores registrations
 
-The following examples use A1, A2, U1, C1 and W1 as short labels for GUIDs.
+The examples use A1 and A2 for applications, U1 for a user, C1 for a customer and W1 for a website. Each label represents a GUID.
 Use actual GUIDs in API calls.
 
 | Table | Partition key | Row key | Meaning |
@@ -34,7 +34,9 @@ Use actual GUIDs in API calls.
    [Email has authentication kind 60](https://github.com/niobium-nz/Niobium/blob/15f1f77b19f4880993d32459e706adbaa0ca22cc/Niobium.Identity/AuthenticationKind.cs#L23-L29).
    The Login partition is `60|A1`. Splitting on `|` gives the numeric kind
    first and the app selected at registration second. The login identity
-   is the row key. Other kinds can use a username or phone number.
+   is the row key. A username or phone number can identify other kinds of
+   login. A password is a credential. The [registered handlers](../src/Niobium.Identity.API.Core/DependencyModule.cs)
+   currently support verified email and existing password accounts.
 2. Suppose the account GUID U1 is `1a2b3c4d-1111-4000-8000-000000000001`.
    The User partition is `1a2b3c4d`, the User row key is the complete GUID
    and the Login record's `User` field contains that same GUID.
@@ -97,7 +99,7 @@ returns 401. Identity returns 403 for a denied operation. Stop on either.
 | --- | --- |
 | GET | 200 returns the row and ETag. Only an authorized lookup that finds no row returns 404 with `Niobium-Profile: missing`. |
 | PUT with `If-None-Match: *` | 201 creates the row. An existing row, concurrent winner or retry returns 412 and leaves the row intact. |
-| PUT without a creation condition | 200 merges supplied properties into an existing row. Include the current `ETag` in the JSON object for optimistic concurrency. A stale ETag returns 412. An absent row returns 404. |
+| PUT without a creation condition | 200 merges supplied properties into an existing row. Include the current `ETag` in the JSON object for optimistic concurrency. A stale ETag returns 412. Omitting it allows an unconditional merge. The server rejects the `If-Match` header. An absent row returns 404. |
 
 For example, an authorized workload can create a customer with no login.
 
@@ -127,8 +129,29 @@ managed identity client GUIDs of the **backends trusted for all apps** there.
 Each listed client can perform its approved operations across A1, A2 and any
 other logical app, even when no user has signed in there. The default is GET
 and PUT. A valid Entra token for an unlisted client grants no access.
-Removing W1 revokes it for all apps and leaves W2 intact. No Profile grant
+Removing one managed identity client revokes its workload grant for all apps and leaves the other listed clients in place. No Profile grant
 is required to sign up. See [the settings guide](identity-profile-environments.md#profile-grants).
+
+## What changes when an application is added
+
+A logical app is the consumer's namespace for logins, assertions and profiles.
+“Register an app” here means the **consumer** chooses and accepts that GUID.
+Identity requires no catalog of the consumer's product names or groups.
+
+| Change | Who changes what |
+| --- | --- |
+| A backend already trusted for Profile operations starts serving A2 alongside A1 | The consumer adds A2, binds each request to one supported app and checks the signed audience and application claim. Keep the same backend client. No new Identity setting, partition grant or deployment is needed. |
+| A2 needs production sign-up emails | Prepare the [Notification sender and verification template](email-registration.md#production-delivery) for A2. An accepted challenge cannot establish that the mailbox received it. |
+| A different backend needs Profile access | Confirm it can be trusted across **every** app in that tier. Add its managed identity client GUID to the same [client list](identity-profile-environments.md#profile-grants) and verify the deployed policy. |
+| A user registers under A2 | For email sign-up, Identity prepares a pending login and confirms the account after verification. A user needs no Profile to authenticate. Each consumer decides whether to create a Profile later. |
+| A customer or website needs a Profile without a login | The consumer chooses a unique row GUID in A2. Creating the Profile creates neither a login nor a user. |
+
+This is an environment-wide trust decision for each backend. It supersedes
+the earlier proposal to pair each client with a partition. App IDs organize
+data and constrain **user assertions**. They do not isolate a trusted
+workload from other apps. A workload that needs only A1 cannot safely be
+added under this contract. Keep enforcement of end-user access in the
+consumer, even on a host serving only one app.
 
 ## Integrating a consumer
 
@@ -157,7 +180,7 @@ is required to sign up. See [the settings guide](identity-profile-environments.m
 
 ### Matching Invoicing to Identity
 
-This is a [consumer example](https://github.com/niobium-nz/Niobium.Invoicing/pull/79).
+This is a [consumer example](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/docs/identity-profile-environments.md).
 In Azure, open the
 **user-assigned managed identity attached to the Invoicing Function App**.
 Include its **Client ID** in `PROFILE_APP_CLIENT_IDS` in the matching Identity
@@ -178,14 +201,16 @@ must match the intended management group, the App ID segment of the Login
 partition and its Profile partition, when one exists. Changing the GUID
 does not migrate accounts or data. See [storage keys](#how-identity-stores-registrations).
 
-For the [single-account pilot](https://github.com/niobium-nz/Niobium.Invoicing/blob/55398edb29d8f17b9ccdfe5abb3d6bf0ec451887/.github/workflows/azure-deploy.yml#L266-L282),
-the TEST login app must still match the existing test accounts exactly.
-Its business group is a separate binding. With the multi-group workflow
-and service active, Invoicing selects the default group and optional
-`IDENTITY_ADDITIONAL_APPLICATION_IDS`. Leave the latter unset for one group.
-An additional group on an already trusted backend requires no change in
-Identity. Configure [production mail delivery](email-registration.md#production-delivery)
-for each app that will use it. Biller registration needs both GET and PUT.
+One Invoicing group needs only the primary application GUID. Leave
+`IDENTITY_ADDITIONAL_APPLICATION_IDS` unset. When another group shares
+the host, add its GUID in Invoicing. The user chooses a group in the
+browser and the first attempt binds it to that OAuth transaction. For
+multiple groups the API requires `X-Invoicing-Application` on registration
+and application exchange. Invoicing checks that selection against its own
+list and the verified assertion. All groups share a single managed identity
+in the tier for both GetProfile and SetProfile. Each production group
+needs its own [verification email setup](email-registration.md#production-delivery).
+Changing the primary GUID cannot migrate the old pilot account or assign its invoices.
 
 ## How Invoicing establishes a biller
 
@@ -205,18 +230,31 @@ For this path, **Login.User = User.ID = biller ID = billing Profile row key**.
 If several login methods point to U1, all of them lead to the same biller
 and profile at `(A1, U1)`. A user can act for only that biller.
 
-The [planned registration Web API and page](https://github.com/niobium-nz/Niobium.Invoicing/issues/98)
-complete the MCP OAuth sign-in journey.
+[Invoicing implements a registration API and browser form](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/docs/identity-business-binding.md#register-a-biller).
+They share the same registration rules in TEST and PROD. A new user can
+start with verified email. An existing password account can still sign in.
 
 1. Invoicing verifies the user's Identity assertion and uses GetProfile
    with the verified group and user IDs. Returning billers continue the
-   original OAuth flow. Only a confirmed missing billing profile leads
-   to registration. A failed or denied lookup is an error.
+   original OAuth flow. Only an authorized 404 with `Niobium-Profile: missing`
+   leads to registration. An unmarked 404, denied request or timeout is an error.
 2. A first-time biller enters business and billing details. The Invoicing
    server validates the form, derives both keys from the authenticated
-   context and calls Identity SetProfile to create `(A1, U1)`.
+   context and calls Identity SetProfile with `If-None-Match: *` to create
+   `(A1, U1)`. A conflict or uncertain response requires a read of the same
+   keys. Never overwrite another submission to finish registration.
 3. After confirming the save, Invoicing resumes the original authorization
    transaction. Later invoice issuance uses the saved billing information.
+
+Invoicing owns the one-user, one-biller, one-group rule. Before establishing a new `BillerHome` reservation, it checks other
+configured groups for an existing Profile for the same user. Conflicting profiles require investigation.
+Identity itself can store the same row GUID independently under A1 and A2.
+
+The browser submits `POST /oauth/register` to Invoicing before an MCP
+authorization code can be issued. An API client submits `POST /biller/registration`
+with its Identity assertion and can then retry `POST /token`. All three
+routes belong to the consumer. Identity receives Profile calls from the
+consumer's workload. Keep application tokens and MCP grants separate.
 
 ### A trusted website issues invoices without a user
 
@@ -233,10 +271,12 @@ private queue. A browser user cannot claim W1 by supplying its ID.
 
 ## Deployment status
 
-The Invoicing sign-in and biller flow above describes the intended consumer
-behavior. The [single-account pilot at `55398ed`](https://github.com/niobium-nz/Niobium.Invoicing/blob/55398edb29d8f17b9ccdfe5abb3d6bf0ec451887/docs/identity-business-binding.md)
-uses fixed bindings. Verify the active Invoicing release separately
-before relying on public registration or additional groups.
+[Invoicing #104](https://github.com/niobium-nz/Niobium.Invoicing/pull/104)
+implemented public biller registration and superseded the single-account
+pilot. The [release evidence](authentication/rollout-and-acceptance.md#registration-release-evidence)
+distinguishes deployed TEST registration from production deployment,
+real email delivery and a live ChatGPT session. Verify the running release
+before relying on an enabled feature.
 
 The [deployment guide](identity-profile-environments.md#profile-grants)
 covers trusted client IDs, operation permissions, removal and verification.

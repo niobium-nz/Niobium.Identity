@@ -86,14 +86,21 @@ cannot be obtained through a public HTTP response. The runtime determines this m
 host identity. A request or a setting called `TEST_ENVIRONMENT` cannot switch
 production into inspection mode.
 
-The [proposed Invoicing TEST workflow](https://github.com/niobium-nz/Niobium.Invoicing/issues/96)
-will use its existing Azure OIDC identity after independent review and
-activation. The installed pilot does not read verification codes.
-The planned Storage Table Data Reader assignment covers the entire
-TEST `Login` table. Azure RBAC at this scope cannot filter by row. Keep
-real credentials out of TEST. Neither production data nor a consumer's
-running service needs this assignment. The test code requests only fresh
-rows it generated. The plan uses the same Azure identity on separate runners.
+The [Invoicing TEST workflow](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/.github/workflows/azure-deploy.yml)
+uses the existing Actions OIDC identity on separate candidate and trusted
+runners. Its [Bicep assignment](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/infra/test-login-reader.bicep)
+takes `deployer().objectId` and grants **Storage Table Data Reader** on
+the TEST Login table. The deployer must be able to create that assignment.
+Azure RBAC permits reads of the entire table. The [fixture reader](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/test-support/SyntheticLoginReader.cs)
+requests only the fresh synthetic keys it generated. The assignment conveys
+no write permission, no User or Profile access and no production data access.
+Review other permissions separately and keep real credentials out of TEST.
+
+The Invoicing runtime needs no direct Table access to Identity. The check
+needs no extra Azure client, storage secret, mailbox or GitHub environment.
+Invoicing's `TEST_NOTIFICATION_RECIPIENT` remains an invoice-test fixture.
+It receives no registration codes. Do not put a code in a log, screenshot,
+chat or test report.
 
 Only generated TEST addresses of the form
 `<three lowercase ASCII letters>-<32 lowercase hex digits>@test.invalid`
@@ -108,7 +115,9 @@ owners. Ordinary invoice notification tests use their existing recipient.
 The approved production Identity host uses its managed identity to send
 `NotifyCommand` to `niobiumnotify-sb-prod.servicebus.windows.net`, queue
 `notifycommand`. The template tenant is the requested logical App GUID. The
-channel is `EmailVerification`. Configure a verified sender, the application
+channel is `EmailVerification`. In the Invoicing example this tenant
+is the management group GUID. Invoice notification uses the biller GUID
+for a different template. Configure a verified sender, the application
 name and a template with `{{VERIFICATIONCODE}}` and `{{VALIDITYMINUTES}}`
 in the body. Use a subject such as “Verify your email”. Keep codes out of
 subject lines, telemetry and delivery identifiers. Example body follows.

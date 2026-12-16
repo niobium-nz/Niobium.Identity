@@ -23,7 +23,7 @@ sequenceDiagram
     participant E as Entra workload token service
     participant H as Identity TEST / Profile
     participant T as TEST Profile Table
-    C->>C: Authorize the business operation; select TEST integration
+    C->>C: Authorize the action and select the TEST app
     C->>E: Request Profile resource as the TEST managed identity
     E-->>C: App-only token for the configured resource
     C->>H: GET TEST hostname /profile/{tenant}/{user}
@@ -31,7 +31,7 @@ sequenceDiagram
     H->>H: Match caller client ID, Read and any required role
     H->>T: Read App ID and Profile ID from TEST account fixed at startup
     T-->>H: Fixture row, or missing
-    H-->>C: 200 if present; 404 if absent
+    H-->>C: 200 if present or 404 with the missing marker if absent
 ```
 
 PROD follows the same sequence with its own host, provider configuration, calling identity, grants, data account and production records. Both deployments currently declare the **same** Entra directory/resource application in source. A valid token for that resource is **not** proof of environment, a right to fetch any Profile, or an invoice entitlement. Do not substitute the DNS name for the configured Entra audience or assume separate audiences exist.
@@ -53,8 +53,12 @@ Use `TEST_` only for test fixtures, including read-only checks in production.
 The Azure deployment uses the repository Actions variables `AZURE_CLIENT_ID`,
 `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`. A same-named Actions secret
 also works when the variable is unset. Use one source per setting. These
-identify the deployment context. The service uses its own managed identity
-for API calls.
+identify the deployment context. The owner chose one OIDC deployment
+identity across environments to reduce maintenance. Each GitHub federation
+subject must be authorized. The principal can exercise its combined Azure
+permissions, so restrict who can publish and review its role assignments.
+The running services retain their respective managed identities. Do not
+copy the Actions client ID into the Profile client list.
 
 | Identity environment variable | Value in each tier | Runtime field per client |
 | --- | --- | --- |
@@ -62,6 +66,25 @@ for API calls.
 | `PROFILE_APP_CAN_READ` | Optional, defaults to `true` | `CanRead` |
 | `PROFILE_APP_CAN_WRITE` | Optional, defaults to `true` | `CanWrite` |
 | `PROFILE_APP_REQUIRED_ROLE` | Optional case-sensitive role required in addition to client membership | `RequiredRole` |
+
+### Retired settings
+
+Disregard the following names in historical instructions. [The current
+workflow](../.github/workflows/azure-deploy.yml) reads the plural client
+list directly. It does not fall back to any previous name.
+
+| Historical name | Current treatment |
+| --- | --- |
+| `INVOICING_PROFILE_WORKLOAD_CLIENT_ID`, including earlier `TEST_` or `PROD_` variants, and `PROFILE_APP_CLIENT_ID` | Place the approved managed identity client GUID in `PROFILE_APP_CLIENT_IDS` for that tier. Review its wider access before doing so. A single GUID is valid. |
+| `INVOICING_PROFILE_PARTITION_ID` and its environment-prefixed variants, `PROFILE_APP_ID` | Remove. The consumer chooses a logical App ID and sends it on the request. There is no provider-side partition list. |
+| `PROFILE_APP_GRANTS` | Remove. [The deployment helper](../scripts/profile_grants.py) applies the same read and write defaults and optional role to every listed caller. |
+| `EMAIL_REGISTRATION_APP_IDS` | Remove. Neither an email registration list nor the Profile caller list selects apps eligible for sign-up. |
+
+The SDK option `ProfileOptions.ProfileAppID` still identifies the Entra API
+resource for a workload token. In Identity the matching resource is
+`IdentityAPIOptions.ApplicationID`. Keep both resource settings. Neither
+is the consumer's logical App ID, which remains part of the request and
+[storage contract](model-contracts.md#registration-and-profile-keys).
 
 ### Identifying a workload and its apps
 
@@ -88,6 +111,8 @@ Only the caller client IDs are configured in Identity.
 
 ### Scope and verification
 
+For a consumer that needs both GetProfile and SetProfile, leave both operation
+flags unset to get the read/write defaults, or explicitly enable both.
 The workflow applies the same permissions to the whole list. Use lowercase
 `true` or `false` and enable at least one operation. Role names allow
 1 to 120 letters, digits or `_.:-` characters. PUT allows both
@@ -128,12 +153,15 @@ flowchart TD
     B -- Yes --> C{Expected hostname bound and expected data endpoint exists?}
     C -- No --> Y[Stop before publishing code]
     C -- Yes --> D{Hosted site and both configured Table routes match?}
-    D -- No --> Z[Worker refuses startup; no Profile read or write]
+    D -- No --> Z[Worker refuses startup before Profile access]
     D -- Yes --> I{Bearer present and valid for the exact operation?}
-    I -- No --> F[401 missing bearer or 403 denied; no row lookup]
-    I -- Yes --> R{Row exists in this account?}
-    R -- No --> N[404 here; no cross-environment lookup]
+    I -- No --> F[401 for missing bearer or 403 for denied access]
+    I -- Yes --> V{Operation}
+    V -- GET --> R{Row exists in this account?}
+    R -- No --> N[404 with missing marker]
     R -- Yes --> S[Return authorized response]
+    V -- Create --> Created["If-None-Match: * returns 201 on creation or 412 on conflict"]
+    V -- Merge --> M[Check existing row and the JSON ETag if supplied]
 ```
 
 The [deployment gate](../scripts/check_identity_environment.py) checks the job's declared stage, resource-group name, prefix, custom hostname and explicitly projected Table routes at the start of provisioning (before the existing app-settings projection) and again in the project-level `predeploy` hook, even if provisioning is skipped. This separate routing check uses only ARM hostname-binding and storage-resource metadata immediately before code publication; missing/wrong bindings, a sibling tier's hostname bound here, or wrong storage metadata stop publication. The custom binding may be supplied by reviewed environment configuration; this check never guesses it.
@@ -148,4 +176,4 @@ At provider startup the [runtime guard](../src/Niobium.Identity.API.Core/Profile
 4. Publication is not an inert documentation check: the Azure workflow's PR-to-main event deploys to shared TEST; a main push selects TEST and PROD jobs. The [project hooks](../azure.yaml) validate the routing assumptions. A code-only release may skip provisioning. Review the actual deployment steps before drawing conclusions about changed settings. Coordinate the shared windows first. Ordinary pushes to slash-bearing feature branches match the separate verify workflow's `feature/**`; do not rely on the deployment workflow's `"*"` (single-segment) branch glob to certify such a push. Verify actual event/runs, not assumptions. Only reviewed deployment of the new revision activates runtime enforcement.
 5. On failure, stop the release and preserve tier, commit and safe error category. Repair *that environment's* reviewed binding, Table endpoint or exact ACL/fixture, then rerun the normal gate. If rollback is necessary, restore a previously verified same-tier revision/configuration through the normal reviews and re-check the same bindings. Do not remove guardrails, direct-push main, borrow the other environment's credentials, or widen grants as a shortcut.
 
-On 12 December 2026 NZDT, read-only ARM metadata confirmed both listed custom bindings and both listed data-account HTTPS Table endpoints. The two Invoicing user-assigned managed-identity registrations have different client IDs; that does not attest which identity a running client used or which grants were active. This observation was not a read of either account's Profile rows, a complete ACL inventory, a deployed binary attestation or verification of active app-setting values. The new gates and synthetic tests require normal independent review and rollout before they can describe live behavior.
+On 12 December 2026 NZDT, read-only ARM metadata confirmed both listed custom bindings and both listed data-account HTTPS Table endpoints. The two Invoicing user-assigned managed-identity registrations have different client IDs; that does not attest which identity a running client used or which grants were active. This observation was not a read of either account's Profile rows, a complete ACL inventory, a deployed binary attestation or verification of active app-setting values. See [later release evidence](authentication/rollout-and-acceptance.md#registration-release-evidence) for TEST usage and remaining checks.
