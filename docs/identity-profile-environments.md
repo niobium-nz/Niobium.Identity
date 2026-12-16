@@ -89,11 +89,19 @@ app segment of the `Login` partition and, when present, the `Profile`
 partition. Changing a setting does not move records. A new GUID can make
 existing accounts or profiles appear missing. See [storage keys](profile-applications.md#how-identity-stores-registrations).
 
-For a second group, keep the same client and default app. Include both GUIDs
-in `PROFILE_APP_ID` and add the second GUID to `IDENTITY_ADDITIONAL_APPLICATION_IDS`
-in Invoicing. Leave the latter unset for one group. Every registered app
-accepts [email sign-up](email-registration.md) automatically. A user may
-have no Profile. Biller registration needs both GET and PUT.
+**For one group leave `IDENTITY_ADDITIONAL_APPLICATION_IDS` unset.**
+The [Invoicing pilot workflow](https://github.com/niobium-nz/Niobium.Invoicing/blob/55398edb29d8f17b9ccdfe5abb3d6bf0ec451887/.github/workflows/azure-deploy.yml)
+uses one application and separate fixed account and group bindings.
+Changing an App ID neither enables public onboarding nor replaces those bindings.
+
+Only after the [multi-group Invoicing rollout](https://github.com/niobium-nz/Niobium.Invoicing/issues/95)
+has deployed both the new workflow and service in this environment, add a
+second group if needed. Keep the same client and default app. Include both
+GUIDs in `PROFILE_APP_ID` and add the second GUID to
+`IDENTITY_ADDITIONAL_APPLICATION_IDS` in Invoicing. Verify both groups in TEST.
+Identity accepts [email sign-up](email-registration.md) automatically for
+each registered app. A user may have no Profile. Biller registration needs
+both GET and PUT.
 
 ### Scope and verification
 

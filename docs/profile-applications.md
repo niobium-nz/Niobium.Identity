@@ -175,7 +175,8 @@ Invoicing rule. Identity keeps Profile IDs generic for other consumers.
 
 ### A user registers as a biller
 
-Anyone with a valid Identity ID token for A1 can register their own biller
+The [public onboarding design](https://github.com/niobium-nz/Niobium.Invoicing/issues/94)
+lets anyone with a valid Identity ID token for A1 register their own biller
 in Invoicing for free. No operator assignment or separate permission grant
 is needed. Identity account creation and Invoicing biller registration
 are separate steps.
@@ -211,6 +212,11 @@ producer for that identity, validates the command and calls GetProfile for
 private queue. A browser user cannot claim W1 by supplying its ID.
 
 ## Deployment status
+
+The Invoicing sign-in and biller flow above describes the intended consumer
+behavior. Its [single-account pilot](https://github.com/niobium-nz/Niobium.Invoicing/blob/55398edb29d8f17b9ccdfe5abb3d6bf0ec451887/docs/identity-business-binding.md)
+still uses fixed bindings. Verify the active Invoicing release separately
+before relying on public registration or additional groups.
 
 The [runtime policy](../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
 supports different rights per client and application. The
