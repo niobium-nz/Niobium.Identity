@@ -34,10 +34,12 @@ internal sealed class EmailRegistrationPolicy(IOptions<IdentityAPIOptions> confi
 
     public byte[]? KeyFor(Guid app)
     {
-        Guid[] apps = configuration.Value.SelfRegistrationApps;
+        // Every registered application supports sign-up, irrespective of which
+        // workload can read or write Profiles. Never route mail for an unknown tenant.
+        IdentityAPIOptions options = configuration.Value;
         byte[] key = new byte[32];
-        return limiter != null && apps is { Length: > 0 } && !apps.Contains(Guid.Empty)
-            && apps.Distinct().Count() == apps.Length && apps.Contains(app)
+        return limiter != null && options.HasValidProfilePolicy()
+            && options.ProfileWorkloadClients.Any(client => client.ProfileTenants.Contains(app))
             && configuration.Value.EmailCodeKey is { Length: 44 } value
             && Convert.TryFromBase64String(value, key, out int size) && size == key.Length
             && key.Distinct().Count() > 1 ? key : null;

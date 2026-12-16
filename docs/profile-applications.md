@@ -125,12 +125,14 @@ merge helper does not enforce create-only semantics.
 | Setting | Purpose |
 | --- | --- |
 | `PROFILE_APP_CLIENT_ID` | Client ID of the Azure managed identity the application uses for service calls. |
-| `PROFILE_APP_ID` | Registered logical application whose Profile partition the workload may access. |
+| `PROFILE_APP_ID` | One logical App GUID or several comma-separated GUIDs for this workload. |
 | Read and write permissions | Grant GET and PUT independently. A required role adds a condition to the grant. |
 
 Authorize complete pairs. For example, a host serving A1 and A2 can use
-workload W with explicit read grants for `(W, A1)` and `(W, A2)`.
-Those grants do not permit PUT or access to A3. Removing the first grant
+workload W with `PROFILE_APP_ID` set to the GUIDs for A1 and A2. The
+default grants permit GET and PUT on both apps. Access to A3 remains denied.
+Registration is open on every registered app, including read-only consumers.
+The user need not have any Profile. See [settings](identity-profile-environments.md#profile-grants). Removing the first grant
 must preserve the second. A different workload needs its own registrations.
 Sharing a host never grants access by itself.
 

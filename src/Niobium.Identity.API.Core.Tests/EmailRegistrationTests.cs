@@ -24,7 +24,9 @@ public sealed class EmailRegistrationTests
     private const string Address = "person@example.invalid";
     private static IdentityAPIOptions Settings(params Guid[] apps) => new()
     {
-        SelfRegistrationApps = apps, EmailCodeKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
+        TenantID = Guid.NewGuid(), ApplicationID = Guid.NewGuid(),
+        ProfileWorkloadClients = [new() { ClientId = Guid.NewGuid(), ProfileTenants = apps, CanRead = true }],
+        EmailCodeKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
         SelfRegistrationLimitPerMinute = 100,
     };
 
@@ -102,25 +104,31 @@ public sealed class EmailRegistrationTests
     }
 
     [TestMethod]
-    public async Task Registration_requires_opted_in_app_valid_address_dedicated_key_and_available_capacity()
+    public async Task All_registered_apps_support_signup_with_valid_address_dedicated_key_and_available_capacity()
     {
         Guid app = Guid.NewGuid();
         var options = Settings(app);
+        Guid other = Guid.NewGuid();
+        options.ProfileWorkloadClients = [options.ProfileWorkloadClients[0],
+            new() { ClientId = Guid.NewGuid(), ProfileTenants = [app, other], CanWrite = true }];
         options.SelfRegistrationLimitPerMinute = 1;
         using EmailRegistrationPolicy policy = new(Options.Create(options));
         EmailRegistration service = new(new(() => throw new AssertFailedException()),
             new(() => throw new AssertFailedException()), new Transport(true), policy, new Clock());
+        Assert.IsNotNull(policy.KeyFor(other));
+        Assert.IsNotNull(policy.KeyFor(app));
+        Assert.IsNull(policy.KeyFor(Guid.Empty));
         Assert.AreEqual(EmailChallengeStatus.Disabled, (await service.RequestAsync(Guid.NewGuid(), Address, default)).Status);
         foreach (string bad in new[] { "a", "a@b", "a|b@test.invalid", "person:other@test.invalid", "a/b@example.invalid",
             "A <a@test.invalid>", " bad@test.invalid", "bad@example.invalid\n", new string('a', 39) + "@test.invalid" })
             Assert.AreEqual(EmailChallengeStatus.Invalid, (await service.RequestAsync(app, bad, default)).Status);
         using var lease = policy.Acquire();
         Assert.AreEqual(EmailChallengeStatus.Limited, (await service.RequestAsync(app, Address, default)).Status);
-        options.SelfRegistrationApps = [app, app];
+        options.ProfileWorkloadClients[0].ProfileTenants = [app, app];
         Assert.IsNull(policy.KeyFor(app));
-        options.SelfRegistrationApps = [app, Guid.Empty];
+        options.ProfileWorkloadClients[0].ProfileTenants = [app, Guid.Empty];
         Assert.IsNull(policy.KeyFor(app));
-        options.SelfRegistrationApps = [app];
+        options.ProfileWorkloadClients[0].ProfileTenants = [app];
         foreach (var bad in new[] { null, "", "@Microsoft.KeyVault(SecretUri=...)", Convert.ToBase64String(new byte[32]) })
         {
             options.EmailCodeKey = bad;

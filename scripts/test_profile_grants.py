@@ -21,10 +21,22 @@ OTHER = {policy.CLIENT: CLIENT_B, policy.APP: APP, policy.READ: False, policy.WR
 
 
 class GrantProjectionTests(unittest.TestCase):
+    def test_shared_identity_supports_one_or_more_apps_without_extra_grants(self):
+        for apps in ([APP], [APP, APP_B]):
+            rows = policy.settings(FIRST | {policy.APP: ", ".join(apps)})
+            self.assertEqual(len(rows), 4 * len(apps))
+            for index, app in enumerate(apps):
+                prefix = f"{policy.PREFIX}__{index}__"
+                self.assertEqual(rows[prefix + "CLIENTID"], CLIENT)
+                self.assertEqual(rows[prefix + "PROFILETENANTS__0"], app)
+                self.assertEqual(rows[prefix + "CANREAD"], "true")
+                self.assertEqual(rows[prefix + "CANWRITE"], "true")
+        self.assertEqual("false", policy.settings(FIRST | {policy.WRITE: "false"})[policy.PREFIX + "__0__CANWRITE"])
+
     def test_independent_grants(self):
         rows = policy.settings(FIRST | {policy.ADDITIONAL: json.dumps([SECOND, OTHER])})
         for index, (client, app, read, write, role) in enumerate((
-                (CLIENT, APP, "true", "false", None),
+                (CLIENT, APP, "true", "true", None),
                 (CLIENT, APP_B, "true", "true", "Profile.Editor"),
                 (CLIENT_B, APP, "false", "true", None))):
             prefix = f"{policy.PREFIX}__{index}__"
@@ -39,7 +51,8 @@ class GrantProjectionTests(unittest.TestCase):
     def test_invalid_inputs_emit_no_partial_policy_or_values(self):
         invalid = [{policy.CLIENT: value} for value in ("", " ", "private", "0"*36, "00000000-0000-0000-0000-000000000000")]
         invalid += [{policy.APP: ""}, {policy.APP: APP.replace("-", "")}, {policy.WRITE: "yes"},
-                    {policy.READ: "false"}, {policy.ROLE: "bad\nrole"}, {policy.ADDITIONAL: '{"private":true}'},
+                    {policy.READ: "false", policy.WRITE: "false"}, {policy.APP: APP + ","},
+                    {policy.APP: APP + "," + APP.upper()}, {policy.ROLE: "bad\nrole"}, {policy.ADDITIONAL: '{"private":true}'},
                     {policy.ADDITIONAL: '[{"x":1,"x":1}]'}, {policy.ADDITIONAL: "[broken"},
                     {"appsetting_kv_IdentityAPIOptions:ProfileWorkloadClients:2:ClientId": CLIENT}]
         for row in (None, {}, SECOND | {policy.CLIENT: None}, SECOND | {policy.READ: "true"},
@@ -95,7 +108,7 @@ class GrantProjectionTests(unittest.TestCase):
             target = Path(temp) / "main.bicepparam"
             shutil.copy(ROOT / "infra/main.bicepparam", target)
             for change in ({policy.ADDITIONAL: json.dumps([SECOND, OTHER])}, {}):
-                env = FIRST | change | {"PATH": os.environ["PATH"], "HOME": temp, "TARGET": str(target)}
+                env = FIRST | change | {"AZURE_ENV_NAME": "test", "PATH": os.environ["PATH"], "HOME": temp, "TARGET": str(target)}
                 if "DOTNET_ROOT" in os.environ:
                     env["DOTNET_ROOT"] = os.environ["DOTNET_ROOT"]
                 command = before_package + 'pwsh -NoProfile -File ./infra/scripts/SetAppSettings.ps1 -OutputPath "$TARGET"'

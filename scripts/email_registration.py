@@ -1,31 +1,28 @@
-"""Project explicit public email registrations and verify their deployed references without resolving secrets."""
+"""Configure verification for every registered application without exposing key material."""
+import base64
 import http.client
 import json
 import os
+import secrets
 import subprocess
+import tempfile
 import sys
 import time
 import uuid
 
 from check_identity_environment import BoundaryError, POLICY, check_plan, require
-from profile_grants import guid
+import profile_grants
 
-APPS = "EMAIL_REGISTRATION_APP_IDS"
+KEY_NAME = "EMAIL-VERIFICATION-KEY"
 NAMES = ("IDENTITYAPIOPTIONS__SELFREGISTRATION", "IDENTITYAPIOPTIONS__EMAILCODEKEY")
 
 
 def settings(env):
-    raw = env.get(APPS) or ""
-    if not raw:
-        return {}
     stage = env.get("AZURE_ENV_NAME")
     require(stage in ("test", "prod"), "Missing Identity tier.")
-    apps = [guid(item.strip(), APPS) for item in raw.split(",")]
-    require(len(apps) <= 100 and len(set(apps)) == len(apps), "Invalid email application list.")
     return {
-        **{NAMES[0] + f"APPS__{i}": app for i, app in enumerate(apps)},
         NAMES[0] + "LIMITPERMINUTE": "30",
-        NAMES[1]: f"@Microsoft.KeyVault(SecretUri=https://niobiumidentity-kv-{stage}.vault.azure.net/secrets/EMAIL-VERIFICATION-KEY/)",
+        NAMES[1]: f"@Microsoft.KeyVault(SecretUri=https://niobiumidentity-kv-{stage}.vault.azure.net/secrets/{KEY_NAME}/)",
     }
 
 
@@ -35,6 +32,61 @@ def project(env):
         require(not any(field.startswith(("APPSETTING_" + name, "APPSETTING_KV_" + name)) for name in NAMES),
                 "Unexpected email registration setting.")
     return "\n".join(f"APPSETTING_{key}={value}" for key, value in settings(env).items())
+
+
+def ensure_key(env, run=subprocess.run):
+    # The environment's workflow serializes deployments. Check metadata only.
+    # Do not replace a disabled key or rotate outstanding codes during deploys.
+    policy = json.loads(POLICY.read_text())
+    stage = env["AZURE_ENV_NAME"]
+    require(stage in policy, "Unknown Identity tier.")
+    row = check_plan(stage, env, policy)
+    vault = f"niobiumidentity-kv-{stage}"
+    metadata = run(["az", "keyvault", "secret", "list", "--vault-name", vault, "--only-show-errors",
+                    "--query", "[].{name:name,enabled:attributes.enabled}", "-o", "json"],
+                   capture_output=True, check=False, timeout=90)
+    require(metadata.returncode == 0, "Could not verify verification key metadata.")
+    entries = json.loads(metadata.stdout)
+    require(isinstance(entries, list), "Invalid verification key metadata.")
+    found = [item["enabled"] for item in entries if item["name"].upper() == KEY_NAME]
+    if found:
+        require(len(found) == 1 and found[0] is True, "Verification key is disabled or ambiguous.")
+        return
+    with tempfile.NamedTemporaryFile() as key:
+        key.write(base64.b64encode(secrets.token_bytes(32)))
+        key.flush()
+        created = run(["az", "keyvault", "secret", "set", "--vault-name", vault, "--name", KEY_NAME,
+                       "--file", key.name, "--only-show-errors", "-o", "none"],
+                      capture_output=True, check=False, timeout=90)
+        require(created.returncode == 0, "Could not initialize the verification key.")
+
+
+def verify_reference(env, run=subprocess.run, pause=time.sleep):
+    # A prior deployment can fail after creating the key and before the host
+    # refreshes its cached reference. Check this even when the key already exists.
+    policy = json.loads(POLICY.read_text())
+    stage = env["AZURE_ENV_NAME"]
+    require(stage in policy, "Unknown Identity tier.")
+    row = check_plan(stage, env, policy)
+    resource = run(["az", "functionapp", "show", "-g", row["resourceGroup"], "-n", row["functionApp"],
+                    "--query", "id", "-o", "tsv", "--only-show-errors"],
+                   capture_output=True, text=True, check=False, timeout=60)
+    require(resource.returncode == 0 and resource.stdout.strip().startswith("/subscriptions/"),
+            "Could not locate Identity host.")
+    root = "https://management.azure.com" + resource.stdout.strip() + "/config/configreferences/appsettings"
+    for attempt in range(7):
+        status = run(["az", "rest", "--method", "get", "--uri", root + "/" + NAMES[1] + "?api-version=2022-09-01",
+                      "--query", "properties.status", "-o", "tsv", "--only-show-errors"],
+                     capture_output=True, text=True, check=False, timeout=30)
+        if status.returncode == 0 and status.stdout.strip() == "Resolved":
+            return
+        if attempt == 0:
+            refresh = run(["az", "rest", "--method", "post", "--uri", root + "/refresh?api-version=2022-03-01",
+                           "--only-show-errors", "-o", "none"], capture_output=True, check=False, timeout=90)
+            require(refresh.returncode == 0, "Could not refresh Identity references.")
+        if attempt < 6:
+            pause(5)
+    raise BoundaryError("The Identity host could not resolve its email verification key.")
 
 
 def verify(env, run=subprocess.run):
@@ -80,10 +132,11 @@ def check_test_route(env, send=challenge_response, pause=time.sleep):
     policy = json.loads(POLICY.read_text())
     host = check_plan("test", env, policy)["publicHost"]
     require(host == "test.api.identity.niobium.co.nz", "Unexpected TEST Identity origin.")
-    apps = [value for key, value in settings(env).items() if key.startswith(NAMES[0] + "APPS__")]
+    apps = sorted({value for key, value in profile_grants.settings(env).items()
+                   if key.endswith("__PROFILETENANTS__0")})
     disabled = str(uuid.UUID(int=0))
     # Null is rejected before registration. An empty object cannot create a
-    # Login. For enabled apps, 400 instead of 404 also checks key resolution.
+    # Login. For registered apps, 400 instead of 404 also checks key resolution.
     checks = [(disabled, b"null", 400), (disabled, b"{}", 404)]
     checks.extend((app, b"{}", 400) for app in apps)
     for app, body, expected in checks:
@@ -104,9 +157,13 @@ if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["--verify"]:
             verify(os.environ)
+            verify_reference(os.environ)
+            print("Verified the Identity host resolved its email verification key.")
+        elif sys.argv[1:] == ["--ensure-key"]:
+            ensure_key(os.environ)
         elif sys.argv[1:] == ["--check-test-route"]:
             count = check_test_route(os.environ)
-            print(f"Verified TEST email challenge routing and rejection for {count} enabled apps without issuing a code.")
+            print(f"Verified TEST email challenge routing and rejection without issuing a code. Registered apps checked = {count}.")
         elif not sys.argv[1:]:
             print(project(os.environ))
         else:
