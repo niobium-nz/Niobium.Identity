@@ -6,9 +6,6 @@ namespace Niobium.Identity.API
 
         public Guid? ApplicationID { get; set; }
 
-        /// <summary>Explicit application registrations for public account creation. Empty disables sign-up.</summary>
-        public Guid[] SelfRegistrationApps { get; set; } = [];
-
         /// <summary>Local limit per worker process. Zero disables sign-up.</summary>
         public int SelfRegistrationLimitPerMinute { get; set; }
 

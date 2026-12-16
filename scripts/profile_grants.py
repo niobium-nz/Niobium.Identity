@@ -41,8 +41,9 @@ def flag(env, name, default):
 
 
 def settings(env):
-    first = {CLIENT: env.get(CLIENT), APP: env.get(APP),
-             READ: flag(env, READ, "true"), WRITE: flag(env, WRITE, "false")}
+    # One service identity can own several logical apps with identical permissions.
+    apps = [guid(value.strip(), APP) for value in (env.get(APP) or "").split(",")]
+    first = {CLIENT: env.get(CLIENT), READ: flag(env, READ, "true"), WRITE: flag(env, WRITE, "true")}
     if env.get(ROLE):
         first[ROLE] = env[ROLE]
     try:
@@ -52,7 +53,8 @@ def settings(env):
     require(isinstance(additional, list), f"{ADDITIONAL} must be an array.")
     pairs = set()
     projected = {}
-    for index, row in enumerate([first, *additional]):
+    primary = [first | {APP: app} for app in apps]
+    for index, row in enumerate([*primary, *additional]):
         require(isinstance(row, dict) and set(row) <= {CLIENT, APP, READ, WRITE, ROLE},
                 f"Unexpected field or entry in {ADDITIONAL}.")
         client = guid(row.get(CLIENT), CLIENT)

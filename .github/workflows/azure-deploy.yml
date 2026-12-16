@@ -58,20 +58,23 @@ jobs:
       - name: Azure login
         uses: azure/login@v3
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ vars.AZURE_CLIENT_ID || secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID || secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID || secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: azd login
-        run: azd auth login --federated-credential-provider github --client-id ${{ secrets.AZURE_CLIENT_ID }} --tenant-id ${{ secrets.AZURE_TENANT_ID }}
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID || secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID || secrets.AZURE_TENANT_ID }}
+        run: azd auth login --federated-credential-provider github --client-id "$AZURE_CLIENT_ID" --tenant-id "$AZURE_TENANT_ID"
 
       - name: Publish
         env:
           AZURE_LOCATION: 'westus2'
           AZURE_RESOURCE_GROUP: 'rg-niobium-identity-test'
           AZURE_ENV_NAME: 'test'
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID || secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID || secrets.AZURE_SUBSCRIPTION_ID }}
           CUSTOM_DOMAIN_NAME: ${{ secrets.CUSTOM_DOMAIN_NAME }}
           IS_INTERACTIVE_DEPLOYER: false
           APPSETTING_SERVICE_NAME: 'Niobium.Identity.Server.Test'
@@ -82,7 +85,6 @@ jobs:
           APPSETTING_IDENTITYSERVICEOPTIONS__TOKENVALIDITY: '01:00:00'
           APPSETTING_IDENTITYAPIOPTIONS__TENANTID: '0bc0ab9b-a65a-4435-830b-9f66e52b5769'
           APPSETTING_IDENTITYAPIOPTIONS__APPLICATIONID: 'e514f381-77cd-4ce9-ab6c-1a960fc7d9ed'
-          EMAIL_REGISTRATION_APP_IDS: ${{ vars.EMAIL_REGISTRATION_APP_IDS }}
           PROFILE_APP_CLIENT_ID: ${{ vars.PROFILE_APP_CLIENT_ID }}
           PROFILE_APP_ID: ${{ vars.PROFILE_APP_ID }}
           PROFILE_APP_CAN_READ: ${{ vars.PROFILE_APP_CAN_READ }}
@@ -107,6 +109,7 @@ jobs:
             echo "Skipping azd provision because it was not forced and neither infra/ nor this workflow changed."
           fi
           python3 scripts/profile_grants.py --verify
+          python3 scripts/email_registration.py --ensure-key
           python3 scripts/email_registration.py --verify
           azd deploy --no-prompt
           if [[ "$AZURE_ENV_NAME" == "test" ]]; then
@@ -151,20 +154,23 @@ jobs:
       - name: Azure login
         uses: azure/login@v3
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ vars.AZURE_CLIENT_ID || secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID || secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID || secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: azd login
-        run: azd auth login --federated-credential-provider github --client-id ${{ secrets.AZURE_CLIENT_ID }} --tenant-id ${{ secrets.AZURE_TENANT_ID }}
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID || secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID || secrets.AZURE_TENANT_ID }}
+        run: azd auth login --federated-credential-provider github --client-id "$AZURE_CLIENT_ID" --tenant-id "$AZURE_TENANT_ID"
 
       - name: Publish
         env:
           AZURE_LOCATION: 'westus2'
           AZURE_RESOURCE_GROUP: 'rg-niobium-identity-prod'
           AZURE_ENV_NAME: 'prod'
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID || secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID || secrets.AZURE_SUBSCRIPTION_ID }}
           CUSTOM_DOMAIN_NAME: ${{ secrets.CUSTOM_DOMAIN_NAME }}
           IS_INTERACTIVE_DEPLOYER: false
           APPSETTING_SERVICE_NAME: 'Niobium.Identity.Server.Prod'
@@ -176,7 +182,6 @@ jobs:
           APPSETTING_IDENTITYSERVICEOPTIONS__TOKENVALIDITY: '720'
           APPSETTING_IDENTITYAPIOPTIONS__TENANTID: '0bc0ab9b-a65a-4435-830b-9f66e52b5769'
           APPSETTING_IDENTITYAPIOPTIONS__APPLICATIONID: 'e514f381-77cd-4ce9-ab6c-1a960fc7d9ed'
-          EMAIL_REGISTRATION_APP_IDS: ${{ vars.EMAIL_REGISTRATION_APP_IDS }}
           PROFILE_APP_CLIENT_ID: ${{ vars.PROFILE_APP_CLIENT_ID }}
           PROFILE_APP_ID: ${{ vars.PROFILE_APP_ID }}
           PROFILE_APP_CAN_READ: ${{ vars.PROFILE_APP_CAN_READ }}

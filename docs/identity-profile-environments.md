@@ -44,24 +44,39 @@ In [GitHub environments](https://github.com/niobium-nz/Niobium.Identity/settings
 configure each environment independently. Use the same names in `test` and
 `prod`. Keep registration data out of repository and organization defaults.
 Use `TEST_` only for test fixtures, including read-only checks in production.
+The Azure deployment uses the repository Actions variables `AZURE_CLIENT_ID`,
+`AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`. A same-named Actions secret
+also works when the variable is unset. Use one source per setting. These
+identify the deployment context. The service uses its own managed identity
+for API calls.
 
 | Environment variable | First registration | Runtime field under `IdentityAPIOptions.ProfileWorkloadClients:0` |
 | --- | --- | --- |
 | `PROFILE_APP_CLIENT_ID` | Required Azure managed identity client GUID | `ClientId` |
-| `PROFILE_APP_ID` | Required registered logical application GUID | `ProfileTenants:0` |
+| `PROFILE_APP_ID` | One registered GUID or a comma-separated list for this client | `ProfileTenants:0` |
 | `PROFILE_APP_CAN_READ` | Optional, defaults to `true` | `CanRead` |
-| `PROFILE_APP_CAN_WRITE` | Optional, defaults to `false` | `CanWrite` |
+| `PROFILE_APP_CAN_WRITE` | Optional, defaults to `true` | `CanWrite` |
 | `PROFILE_APP_REQUIRED_ROLE` | Optional exact app role for this pair | `RequiredRole` |
-| `PROFILE_APP_GRANTS` | Optional JSON array of additional complete registrations | Index 1 onward, one per pair |
+| `PROFILE_APP_GRANTS` | Optional JSON array of additional complete registrations | After the primary IDs, one entry per pair |
 
-The first two settings preserve a read-only integration by default. Check
+For Invoicing set just the first two variables. They grant GET and PUT
+to one service identity on each named app. For multiple groups, enter
+`A1,A2` using the actual GUIDs. Keep the same client ID. All registered
+apps accept [email registration](email-registration.md). No second list
+of sign-up apps is needed. A user's Profile row is optional.
+
+The primary registration now includes write access by default. Set
+`PROFILE_APP_CAN_WRITE=false` explicitly before deploying if the primary
+client must stay read-only. A separate service identity or a different
+policy on a particular app can use the optional additional grants.
+Check
 the caller's managed identity **client ID** against that environment's
 Azure identity, and the logical App ID against its registered app. Invoicing
 uses the management group GUID as that App ID. The Entra Profile resource
 and directory remain `IdentityAPIOptions.ApplicationID` and `TenantID`.
 A ChatGPT OAuth client ID has no place in a workload grant.
 
-A single host can serve several applications. The following synthetic
+For example, for a consumer with **different** permissions, the synthetic
 `PROFILE_APP_GRANTS` value adds read access for workload W on A2 and a
 different application's workload with an additional role check on A3.
 The first registration uses W (`11111111-1111-4111-8111-111111111111`)
@@ -85,9 +100,8 @@ and A1 (`aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa`) in the two required settings.
 ]
 ```
 
-Grant both GET and PUT explicitly only to a registering application that needs
-[create-only writes](profile-applications.md#reading-and-creating-a-profile).
-Write access also permits updates. Keep other clients read-only as appropriate.
+PUT allows both [create-only writes](profile-applications.md#reading-and-creating-a-profile)
+and updates. Keep other clients read-only as appropriate.
 An additional row requires both JSON booleans. The first registration uses
 lowercase `true` or `false` strings in the individual variables. Each pair
 must be unique, with at least one permission. A role is case-sensitive and
@@ -112,7 +126,7 @@ may have different permissions per App ID. No pairing is inferred.
    before code deployment. Missing, extra, duplicate or incorrect settings stop
    publication even when provisioning was skipped. The runner needs permission
    to list app settings. It never prints those responses.
-4. Verify W can GET A1 and A2 in TEST, cannot PUT either, and cannot GET A3.
+4. For this example verify W can GET A1 and A2 in TEST, PUT only A1, and cannot GET A3.
    The second workload needs the required role and may access A3 only.
    To revoke W/A1, move W/A2 **and its own permissions and role** into the
    first registration, remove W/A2 from the additional list and retain the

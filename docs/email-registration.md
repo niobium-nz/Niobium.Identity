@@ -23,7 +23,7 @@ Profile. See [examples](profile-applications.md) and
 2. HTTP 202 contains only `{"challengeId":"<guid>"}`. This confirms the request
    was accepted. It says nothing about account existence or mailbox delivery.
    Keep the ID, application and address bound to the same transaction.
-   An invalid request returns 400, a disabled app returns 404, throttling
+   An invalid request returns 400, an unknown app or unavailable key returns 404, throttling
    returns 429 and a failed dependency can return 503. Do not issue access
    after any of these failures. Restart an expired flow with a new request.
 3. Prompt for exactly eight digits, retaining leading zeros. For a successful
@@ -50,14 +50,13 @@ Profile. See [examples](profile-applications.md) and
 
 | Setting or resource | Scope and purpose |
 | --- | --- |
-| `EMAIL_REGISTRATION_APP_IDS` | GitHub environment variable with comma-separated, nonempty, distinct registered App GUIDs. Empty disables the feature. Configure only approved apps. An app's Profile workload grant does not opt it into registration. |
-| `EMAIL-VERIFICATION-KEY` | Independent random 32-byte secret encoded in Base64 in each Identity Key Vault. The deployment projects only a Key Vault reference. Never reuse an assertion, OAuth, storage or password key. |
+| [App registrations](identity-profile-environments.md#profile-grants) | All distinct logical App IDs in the existing registrations accept sign-up. Workload roles and Profile permissions apply to service calls only. An unknown app cannot select a Notification tenant. |
+| `EMAIL-VERIFICATION-KEY` | The deployment initializes a private, random 32-byte key in each tier's Key Vault when absent. Only its reference reaches the host settings. Existing keys are never rotated by deployment. |
 | `Login` and `User` | The existing Identity tables for this tier. No consumer application needs direct Table permissions. |
 | Production Notification | The production Identity managed identity needs sender access to the production `notifycommand` queue. Provision the template described below for every participating app before activation. |
 
-Use [the approved environment map](identity-profile-environments.md). Prepare
-the key privately, check Key Vault resolution and deploy the corresponding
-consumer. When changing the allowlist, run the deployment with
+Use [the approved environment map](identity-profile-environments.md). Check Key Vault resolution and deploy the corresponding
+consumer. When changing application registrations, run the deployment with
 `force_provision`. The [settings check](../scripts/email_registration.py)
 rejects stale registrations, extra indexes and incorrect vault references.
 An unavailable or unresolved verification key disables challenges for that
@@ -67,10 +66,9 @@ app. Rotating it invalidates outstanding codes.
 
 After publishing, the [TEST route check](../scripts/email_registration.py)
 sends only JSON `null` or `{}` to the TEST host. It checks rejection of bad
-input, an unregistered application and the `no-store` response. Each enabled
+input, an empty App ID and the `no-store` response. Each registered
 application must reach address validation, which also requires a working
 verification key. These requests cannot issue a code or create an account.
-A pass with zero enabled applications establishes route availability only.
 Production does not run this check.
 
 The approved TEST host uses the same verification and identity rules.
@@ -84,35 +82,26 @@ cannot be obtained through a public HTTP response. The runtime determines this m
 host identity. A request or a setting called `TEST_ENVIRONMENT` cannot switch
 production into inspection mode.
 
-Invoicing's separate TEST runners can use short-lived, read-only, HTTPS Table
-service SAS credentials. Scope each to the exact email partition of one test
-application. Only for generated TEST addresses of the exact form
-`<three lowercase ASCII letters>-<32 lowercase hex digits>@test.invalid`,
-Identity stores a Login row key of `synthetic|<email>`. The separator is
-forbidden in an ordinary email login. Normal addresses, even those beginning
-with the same letters, stay outside the reserved ranges. Domain casing
-cannot move a reserved TEST login into an ordinary row. Production uses
-ordinary email keys. The browser always submits the email alone.
+The reviewed Invoicing TEST workflow uses its existing Azure OIDC
+identity. The Storage Table Data Reader assignment covers the entire
+TEST `Login` table. Azure RBAC at this scope cannot filter by row. Keep
+real credentials out of TEST. Neither production data nor a consumer's
+running service needs this assignment. The test code requests only fresh
+rows it generated. Both runners use the same identity on separate machines.
 
-Issue readers only after the provider enforces this separation. Use
-`synthetic|ivc-` through `synthetic|ivc-~` for candidate tests and
-`synthetic|ivt-` through `synthetic|ivt-~` for the independent test suite.
-A credential can read that suite's synthetic range within one application.
-It is not tied to one run. The test requests only its own fresh row. Never
-grant access to unprefixed email keys, other Login rows, Users or Profiles.
-Before giving a reader to a runner, verify Azure TEST accepts an in-range
-point read and denies reads outside the range. Use random unused keys and
-select only `PartitionKey` for this check. Azurite allowed an out-of-range
-read in a local check, so it cannot establish Azure access boundaries.
-The consumer's runner secret is `TEST_IDENTITY_LOGIN_READ_SAS`. Review
-retention of synthetic accounts and profiles with both service owners.
-Ordinary invoice email delivery is a separate test.
+Only generated TEST addresses of the form
+`<three lowercase ASCII letters>-<32 lowercase hex digits>@test.invalid`
+use `synthetic|<email>`. Candidate tests use `ivc-` and the independent
+suite uses `ivt-`. Ordinary email logins cannot contain the separator.
+Production uses ordinary email keys. The browser submits only the address.
+Review retention of synthetic accounts and profiles with both service
+owners. Ordinary invoice notification tests use their existing recipient.
 
 ### Production delivery
 
 The approved production Identity host uses its managed identity to send
 `NotifyCommand` to `niobiumnotify-sb-prod.servicebus.windows.net`, queue
-`notifycommand`. The template tenant is the enabled logical App GUID. The
+`notifycommand`. The template tenant is the registered logical App GUID. The
 channel is `EmailVerification`. Configure a verified sender, the application
 name and a template with `{{VERIFICATIONCODE}}` and `{{VALIDITYMINUTES}}`
 in the body. Use a subject such as “Verify your email”. Keep codes out of
