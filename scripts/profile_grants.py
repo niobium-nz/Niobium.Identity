@@ -64,17 +64,18 @@ def project(env):
     return "\n".join(f"APPSETTING_{key}={value}" for key, value in projected.items())
 
 
-def verify(env, run=subprocess.run):
+def verify(env, run=subprocess.run, *, reconcile=False):
     stage = env["AZURE_ENV_NAME"]
     policy = json.loads(POLICY.read_text())
     require(stage in policy, "Unknown deployment environment.")
     row = check_plan(stage, env, policy)
     expected = settings(env)
+    command = ["az", "functionapp", "config", "appsettings"]
+    target = ["--resource-group", row["resourceGroup"], "--name", row["functionApp"], "--only-show-errors"]
+
     # Check only the grant namespace. Never log CLI output, stderr or the grant values.
     def read(query):
-        result = run(["az", "functionapp", "config", "appsettings", "list",
-                      "--resource-group", row["resourceGroup"], "--name", row["functionApp"],
-                      "--only-show-errors", "--output", "json", "--query", query],
+        result = run([*command, "list", *target, "--output", "json", "--query", query],
                      capture_output=True, timeout=90, check=False)
         require(result.returncode == 0, "Could not verify deployed Profile grants.")
         data = json.loads(result.stdout)
@@ -85,19 +86,38 @@ def verify(env, run=subprocess.run):
     # even one that would not match the case-sensitive, value-filtering CLI query.
     names = [name for name in read("[].name") if name.upper().replace(":", "__").startswith(POLICY_PREFIXES)]
     mismatch = "Profile grants differ. Check this environment and rerun with force_provision."
-    require(sorted(names) == sorted(expected), mismatch)
+    # The AVM site module merges settings. Only provisioned runs may remove
+    # obsolete indexes, optional roles and the former partition policy.
+    stale = sorted(set(names) - expected.keys())
+    require(len(names) == len(set(names)) and expected.keys() <= set(names),
+            "Missing or duplicate Profile settings. Check provisioning.")
+    if stale:
+        require(reconcile, mismatch)
+        for name in stale:
+            require(re.fullmatch(r"IDENTITYAPIOPTIONS__(?:TRUSTEDPROFILECLIENTS|PROFILEWORKLOADCLIENTS)"
+                                 r"__[0-9]+__(?:CLIENTID|CANREAD|CANWRITE|REQUIREDROLE|PROFILETENANTS__[0-9]+)", name),
+                    "Unexpected Profile policy key. Inspect aliases before provisioning.")
     entries = read("[?starts_with(name, '" + PREFIX + "')].{name:name,value:value}")
     actual = {}
     for item in entries:
         name = item["name"].upper().replace(":", "__")
         require(name not in actual, "Ambiguous deployed Profile grant.")
         actual[name] = item["value"]
-    require(actual == expected, mismatch)
+    require(all(actual.get(name) == value for name, value in expected.items()),
+            "Profile setting values differ. Check the configured clients and provisioning.")
+    if stale:
+        result = run([*command, "delete", *target, "--output", "none", "--setting-names", *stale],
+                     capture_output=True, timeout=90, check=False)
+        require(result.returncode == 0, "Could not retire obsolete Profile settings.")
+        # Re-read every name and value. Never infer success from the delete response.
+        verify(env, run)
+    else:
+        require(actual == expected, mismatch)
 
 
 def main():
-    if sys.argv[1:] == ["--verify"]:
-        verify(os.environ)
+    if sys.argv[1:] in (["--verify"], ["--reconcile"]):
+        verify(os.environ, reconcile=sys.argv[1] == "--reconcile")
         print("Verified the full set of trusted Profile clients and permissions.")
     elif not sys.argv[1:]:
         print(project(os.environ))

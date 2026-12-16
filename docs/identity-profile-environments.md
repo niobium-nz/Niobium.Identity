@@ -98,7 +98,12 @@ and updates.
    trims whitespace and normalizes GUID casing. It rejects missing, blank,
    zero, malformed or duplicate entries before packaging. The [settings hook](../infra/scripts/SetAppSettings.ps1)
    generates indexed `IdentityAPIOptions.TrustedProfileClients` entries.
-   [Bicep](../infra/function-app.bicep) replaces the entire settings resource.
+   The [site module](../infra/function-app.bicep) merges app settings by default.
+   After provisioning the workflow checks that every intended value is present,
+   removes only obsolete indexed Profile settings and reads the policy back
+   again. This includes old partition grants and optional roles removed from
+   the configuration. A code-only run checks the policy without changing it.
+   Unknown keys or aliases stop deployment for operator review.
 2. For configuration-only changes run **Azure Deployment** with
    `force_provision=true` on the reviewed feature branch for TEST. A main
    dispatch targets both TEST and PROD. Workflow and infrastructure changes

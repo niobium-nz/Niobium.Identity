@@ -93,6 +93,58 @@ class GrantProjectionTests(unittest.TestCase):
             with self.assertRaises(policy.BoundaryError):
                 policy.verify(retained, Mock(return_value=Mock(returncode=1)))
 
+    def test_only_provisioned_runs_retire_known_stale_fields_and_verify_readback(self):
+        for stage, row in json.loads(policy.POLICY.read_text()).items():
+            env = FIRST | {"AZURE_ENV_NAME": stage, "AZURE_RESOURCE_GROUP": row["resourceGroup"],
+                           "CUSTOM_DOMAIN_NAME": row["publicHost"]}
+            desired = policy.settings(env)
+            stale = policy.settings(MULTI | {policy.ROLE: "Profile.Editor"})
+            stale.update({policy.POLICY_PREFIXES[1] + "__0__" + field: "obsolete"
+                          for field in ("CLIENTID", "PROFILETENANTS__0", "CANREAD", "CANWRITE")})
+            unrelated = {"OTHER_SETTING": "preserve"}
+            retired = sorted(stale.keys() - desired.keys())
+            deployed = stale | unrelated
+            deletes = []
+
+            def command(args, **kwargs):
+                self.assertIn(row["resourceGroup"], args)
+                self.assertIn(row["functionApp"], args)
+                self.assertTrue(kwargs["capture_output"])
+                if "delete" in args:
+                    self.assertEqual("none", args[args.index("--output") + 1])
+                    removed = args[args.index("--setting-names") + 1:]
+                    self.assertEqual(retired, removed)
+                    deletes.append(removed)
+                    if apply:
+                        for key in removed:
+                            del deployed[key]
+                    return Mock(returncode=0)
+                data = list(deployed) if args[-1] == "[].name" else [
+                    {"name": k, "value": v} for k, v in deployed.items() if k.startswith(policy.PREFIX)]
+                return Mock(returncode=0, stdout=json.dumps(data))
+
+            apply = False
+            with self.assertRaises(policy.BoundaryError):
+                policy.verify(env, command)
+            first = policy.PREFIX + "__0__CLIENTID"
+            for broken in ({first: CLIENT_B}, {policy.PREFIX + "__0__UNKNOWN": CLIENT},
+                           {"IdentityApiOptions:TrustedProfileClients:1:ClientID": CLIENT}):
+                deployed = stale | unrelated | broken
+                with self.assertRaises(policy.BoundaryError):
+                    policy.verify(env, command, reconcile=True)
+            del deployed[first]
+            with self.assertRaises(policy.BoundaryError):
+                policy.verify(env, command, reconcile=True)
+            self.assertFalse(deletes)
+            deployed = stale | unrelated
+            with self.assertRaises(policy.BoundaryError):
+                policy.verify(env, command, reconcile=True)
+            apply = True
+            policy.verify(env, command, reconcile=True)
+            self.assertEqual(desired | unrelated, deployed)
+            policy.verify(env, command, reconcile=True)
+            self.assertEqual(2, len(deletes))
+
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell is required for the azd app settings hook")
     def test_actual_publish_script_and_hook_regenerate_indexes(self):
         workflow = (ROOT / ".github/workflows/azure-deploy.yml").read_text()

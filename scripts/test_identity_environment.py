@@ -98,7 +98,9 @@ class IdentityEnvironmentTests(unittest.TestCase):
             self.assertTrue(f"AZURE_ENV_NAME: '{stage}'" in lines, "Publish step must pin its tier.")
             self.assertTrue(f"AZURE_RESOURCE_GROUP: '{self.policy[stage]['resourceGroup']}'" in lines, "Publish step must pin its resource group.")
             self.assertLess(lines.index("azd package --no-prompt"), lines.index("azd provision --no-state --no-prompt"))
-            self.assertEqual(["fi", "python3 scripts/profile_grants.py --verify",
+            provision = lines.index("azd provision --no-state --no-prompt")
+            self.assertEqual(["python3 scripts/profile_grants.py --reconcile", "else"], lines[provision+1:provision+3])
+            self.assertEqual(["python3 scripts/profile_grants.py --verify", "fi",
                               "python3 scripts/email_registration.py --ensure-key", "python3 scripts/email_registration.py --verify"],
                              lines[lines.index("azd deploy --no-prompt")-4:lines.index("azd deploy --no-prompt")])
         cfg = (self.root / "azure.yaml").read_text().split("\ninfra:",1)[0]
