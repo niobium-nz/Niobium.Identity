@@ -132,9 +132,15 @@ Authorize complete pairs. For example, a host serving A1 and A2 can use
 workload W with `PROFILE_APP_ID` set to the GUIDs for A1 and A2. The
 default grants permit GET and PUT on both apps. Access to A3 remains denied.
 Registration is open on every registered app, including read-only consumers.
-The user need not have any Profile. See [settings](identity-profile-environments.md#profile-grants). Removing the first grant
-must preserve the second. A different workload needs its own registrations.
-Sharing a host never grants access by itself.
+The user need not have any Profile. Removing A1 must preserve A2.
+A different workload needs its own registrations. Sharing a host never grants
+access by itself.
+
+Invoicing sets `IDENTITY_APPLICATION_ID` to its default management group
+GUID. For a single group, use that same GUID for `PROFILE_APP_ID` in
+Identity. The two repositories deploy separately. Keep the Azure workload
+client GUID in `PROFILE_APP_CLIENT_ID` separate from the group GUID.
+See [how to look up the client and compare the two environments](identity-profile-environments.md#matching-invoicing-to-identity).
 
 ## Integrating a consumer
 
@@ -169,7 +175,8 @@ Invoicing rule. Identity keeps Profile IDs generic for other consumers.
 
 ### A user registers as a biller
 
-Anyone with a valid Identity ID token for A1 can register their own biller
+The [public onboarding design](https://github.com/niobium-nz/Niobium.Invoicing/issues/94)
+lets anyone with a valid Identity ID token for A1 register their own biller
 in Invoicing for free. No operator assignment or separate permission grant
 is needed. Identity account creation and Invoicing biller registration
 are separate steps.
@@ -206,14 +213,19 @@ private queue. A browser user cannot claim W1 by supplying its ID.
 
 ## Deployment status
 
+The Invoicing sign-in and biller flow above describes the intended consumer
+behavior. Its [single-account pilot](https://github.com/niobium-nz/Niobium.Invoicing/blob/55398edb29d8f17b9ccdfe5abb3d6bf0ec451887/docs/identity-business-binding.md)
+still uses fixed bindings. Verify the active Invoicing release separately
+before relying on public registration or additional groups.
+
 The [runtime policy](../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
 supports different rights per client and application. The
 [deployment guide](identity-profile-environments.md#profile-grants)
 explains per-environment grants and how to remove a single pair. See [environment naming](https://github.com/niobium-nz/Niobium.Identity/issues/10)
 and [multi-application provisioning](https://github.com/niobium-nz/Niobium.Identity/issues/11).
 
-Self-registration requires a workload grant for both GET and PUT in the
-selected application. [Create-only SetProfile](https://github.com/niobium-nz/Niobium.Identity/issues/14)
+Invoicing biller registration requires both GET and PUT in the selected
+application. Email sign-up is open to every registered app. [Create-only SetProfile](https://github.com/niobium-nz/Niobium.Identity/issues/14)
 does not grant write access by itself.
 
 For Invoicing, see [public onboarding](https://github.com/niobium-nz/Niobium.Invoicing/issues/94),

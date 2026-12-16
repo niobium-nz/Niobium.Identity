@@ -36,7 +36,7 @@ sequenceDiagram
 
 PROD follows the same sequence with its own host, provider configuration, calling identity, grants, data account and production records. Both deployments currently declare the **same** Entra directory/resource application in source. A valid token for that resource is **not** proof of environment, a right to fetch any Profile, or an invoice entitlement. Do not substitute the DNS name for the configured Entra audience or assume separate audiences exist.
 
-The existing [workload authorizer](../src/Niobium.Identity.API.Core/ProfileServiceAuthorizor.cs) validates signed tokens and the version-specific issuer/audience, requires a single app-only identity and rejects delegated scopes. It authorizes the exact workload *client ID* (v1 `appid`, v2 `azp`), permitted Profile tenant, GET/PUT operation and any required app role. An empty or invalid ACL denies workloads. Each environment's approved grants are authoritative; there is no second caller database. Validate the app's managed identity **client ID**, not the deployment GitHub identity, the user's identity, a principal/object ID or the audience. The release workflow projects an explicit set of grants per environment. Each pair has independent permissions. These source declarations are not a readback of other grants. Do not copy the other environment's ACL. Until an inventory of all legitimate clients is approved, this change does not independently determine which environment each arbitrarily configured client belongs to. A mistaken explicit grant still needs operator detection and correction. For direct access, it binds the assertion to its application audience and the requested user. [Full authorization contract](authentication/profile-authorization-implementation.md).
+The existing [workload authorizer](../src/Niobium.Identity.API.Core/ProfileServiceAuthorizor.cs) validates signed tokens and the version-specific issuer/audience, requires a single app-only identity and rejects delegated scopes. It authorizes the exact workload *client ID* (v1 `appid`, v2 `azp`), permitted Profile tenant, GET/PUT operation and any required app role. An empty or invalid ACL denies workloads. Each environment's approved grants are authoritative; there is no second caller database. Validate the app's managed identity **client ID**, not the deployment GitHub identity, the user's identity, a principal/object ID or the audience. The release workflow creates one entry per registered app for the configured workload. The authorizer evaluates each pair separately. These source declarations are not a readback of other grants. Do not copy the other environment's ACL. Until an inventory of all legitimate clients is approved, this change does not independently determine which environment each arbitrarily configured client belongs to. A mistaken explicit grant still needs operator detection and correction. For direct access, it binds the assertion to its application audience and the requested user. [Full authorization contract](authentication/profile-authorization-implementation.md).
 
 ## Profile grants
 
@@ -50,93 +50,91 @@ also works when the variable is unset. Use one source per setting. These
 identify the deployment context. The service uses its own managed identity
 for API calls.
 
-| Environment variable | First registration | Runtime field under `IdentityAPIOptions.ProfileWorkloadClients:0` |
+| Identity environment variable | Value for this environment | Runtime field per app |
 | --- | --- | --- |
-| `PROFILE_APP_CLIENT_ID` | Required Azure managed identity client GUID | `ClientId` |
-| `PROFILE_APP_ID` | One registered GUID or a comma-separated list for this client | `ProfileTenants:0` |
+| `PROFILE_APP_CLIENT_ID` | Required client GUID of the caller's Azure managed identity | `ClientId` |
+| `PROFILE_APP_ID` | One logical App GUID or a comma-separated list for that client | `ProfileTenants:0` |
 | `PROFILE_APP_CAN_READ` | Optional, defaults to `true` | `CanRead` |
 | `PROFILE_APP_CAN_WRITE` | Optional, defaults to `true` | `CanWrite` |
-| `PROFILE_APP_REQUIRED_ROLE` | Optional exact app role for this pair | `RequiredRole` |
-| `PROFILE_APP_GRANTS` | Optional JSON array of additional complete registrations | After the primary IDs, one entry per pair |
+| `PROFILE_APP_REQUIRED_ROLE` | Optional exact app role required on every call | `RequiredRole` |
 
-For Invoicing set just the first two variables. They grant GET and PUT
-to one service identity on each named app. For multiple groups, enter
-`A1,A2` using the actual GUIDs. Keep the same client ID. All registered
-apps accept [email registration](email-registration.md). No second list
-of sign-up apps is needed. A user's Profile row is optional.
+### Matching Invoicing to Identity
 
-The primary registration now includes write access by default. Set
-`PROFILE_APP_CAN_WRITE=false` explicitly before deploying if the primary
-client must stay read-only. A separate service identity or a different
-policy on a particular app can use the optional additional grants.
-Check
-the caller's managed identity **client ID** against that environment's
-Azure identity, and the logical App ID against its registered app. Invoicing
-uses the management group GUID as that App ID. The Entra Profile resource
-and directory remain `IdentityAPIOptions.ApplicationID` and `TenantID`.
-A ChatGPT OAuth client ID has no place in a workload grant.
+Configure just the first two variables for Invoicing. In Azure, open the
+**user-assigned managed identity attached to the Invoicing Function App**.
+Copy its **Client ID** into `PROFILE_APP_CLIENT_ID` in the matching Identity
+environment. These read-only commands return that field in the selected Azure subscription.
 
-For example, for a consumer with **different** permissions, the synthetic
-`PROFILE_APP_GRANTS` value adds read access for workload W on A2 and a
-different application's workload with an additional role check on A3.
-The first registration uses W (`11111111-1111-4111-8111-111111111111`)
-and A1 (`aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa`) in the two required settings.
-
-```json
-[
-  {
-    "PROFILE_APP_CLIENT_ID": "11111111-1111-4111-8111-111111111111",
-    "PROFILE_APP_ID": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-    "PROFILE_APP_CAN_READ": true,
-    "PROFILE_APP_CAN_WRITE": false
-  },
-  {
-    "PROFILE_APP_CLIENT_ID": "22222222-2222-4222-8222-222222222222",
-    "PROFILE_APP_ID": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
-    "PROFILE_APP_CAN_READ": true,
-    "PROFILE_APP_CAN_WRITE": false,
-    "PROFILE_APP_REQUIRED_ROLE": "Profile.Reader"
-  }
-]
+```sh
+az identity show -g rg-niobium-invoicing-test -n niobiuminvoicing-id-test --query clientId -o tsv
+az identity show -g rg-niobium-invoicing-prod -n niobiuminvoicing-id-prod --query clientId -o tsv
 ```
 
-PUT allows both [create-only writes](profile-applications.md#reading-and-creating-a-profile)
-and updates. Keep other clients read-only as appropriate.
-An additional row requires both JSON booleans. The first registration uses
-lowercase `true` or `false` strings in the individual variables. Each pair
-must be unique, with at least one permission. A role is case-sensitive and
-may contain 1 to 120 letters, digits or `_.:-` characters. The same workload
-may have different permissions per App ID. No pairing is inferred.
+The principal/object ID identifies the service principal for Azure RBAC.
+The GitHub Actions client deploys code. The ChatGPT client initiates OAuth.
+None of those values belongs in `PROFILE_APP_CLIENT_ID`. The Profile API's
+Entra resource and directory remain `IdentityAPIOptions.ApplicationID` and `TenantID`.
 
-### Apply, verify and revoke
+For a single group, use **one existing management group GUID in two repositories**.
+GitHub scopes environment variables to a repository. Each deployment needs
+its own copy of the same logical App ID.
 
-1. Stage the two required variables from each environment's own approved
-   registration before changing the workflow. Existing service-specific names
-   are ignored. Keep the previous approved configuration available for rollback.
-2. Review all pairs and rights as one set. [The deployment script](../scripts/profile_grants.py)
-   validates before packaging. It emits `APPSETTING_IDENTITYAPIOPTIONS__PROFILEWORKLOADCLIENTS__<index>__...`.
-   The [settings hook](../infra/scripts/SetAppSettings.ps1) generates parameter
-   references. [Bicep](../infra/function-app.bicep) replaces the complete
-   app-settings resource, including sequential indexes starting at zero.
-3. To change settings alone, dispatch **Azure Deployment** with
-   `force_provision=true` on the reviewed feature branch for TEST. Verify
-   the selected branch and tier. A main dispatch targets both TEST and PROD.
-   The ordinary infra/workflow diff also triggers provisioning. Every publish
-   checks the grant names and reads back only matching values through Azure CLI
-   before code deployment. Missing, extra, duplicate or incorrect settings stop
-   publication even when provisioning was skipped. The runner needs permission
-   to list app settings. It never prints those responses.
-4. For this example verify W can GET A1 and A2 in TEST, PUT only A1, and cannot GET A3.
-   The second workload needs the required role and may access A3 only.
-   To revoke W/A1, move W/A2 **and its own permissions and role** into the
-   first registration, remove W/A2 from the additional list and retain the
-   other workload's entry. Reprovision, verify the old indexes disappeared and
-   repeat both positive and negative checks. Omit the additional array or use
-   `[]` for a single pair. The workflow requires one complete primary pair.
-5. Confirm production's own inputs before promotion. Retire obsolete variable
-   names once both deployments succeed. On drift, restore the previous
-   same-tier set and force provisioning of the reviewed revision. Recheck
-   both access and denials. Changing grants never rekeys or migrates profiles.
+| Repository | Setting | What the service does with it |
+| --- | --- | --- |
+| Niobium.Invoicing | `IDENTITY_APPLICATION_ID` | Selects the default registered app for sign-in and validates the signed assertion audience. |
+| Niobium.Identity | `PROFILE_APP_ID` | Registers the apps the calling workload can access. Each App ID selects a Profile partition. |
+
+Check the GUID against the **intended environment's** existing group, the
+app segment of the `Login` partition and, when present, the `Profile`
+partition. Changing a setting does not move records. A new GUID can make
+existing accounts or profiles appear missing. See [storage keys](profile-applications.md#how-identity-stores-registrations).
+
+**For one group leave `IDENTITY_ADDITIONAL_APPLICATION_IDS` unset.**
+The [Invoicing pilot workflow](https://github.com/niobium-nz/Niobium.Invoicing/blob/55398edb29d8f17b9ccdfe5abb3d6bf0ec451887/.github/workflows/azure-deploy.yml)
+uses one application and separate fixed account and group bindings.
+Changing an App ID neither enables public onboarding nor replaces those bindings.
+
+Only after the [multi-group Invoicing rollout](https://github.com/niobium-nz/Niobium.Invoicing/issues/95)
+has deployed both the new workflow and service in this environment, add a
+second group if needed. Keep the same client and default app. Include both
+GUIDs in `PROFILE_APP_ID` and add the second GUID to
+`IDENTITY_ADDITIONAL_APPLICATION_IDS` in Invoicing. Verify both groups in TEST.
+Identity accepts [email sign-up](email-registration.md) automatically for
+each registered app. A user may have no Profile. Biller registration needs
+both GET and PUT.
+
+### Scope and verification
+
+The release workflow configures one workload per environment. All its listed
+apps share the same permissions and optional role. Use lowercase `true` or
+`false` for permissions and enable at least one. Roles are case-sensitive,
+with 1 to 120 letters, digits or `_.:-` characters. PUT allows both
+[create-only writes](profile-applications.md#reading-and-creating-a-profile)
+and updates. The [runtime](../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
+can enforce distinct workloads and rights independently. Before onboarding an
+unrelated workload, extend the deployment to supply its own explicit pairs.
+Adding its apps to the current client's list would grant the wrong caller access.
+
+1. Check all registered apps and the calling identity in this environment.
+   [Validation](../scripts/profile_grants.py) rejects missing, malformed and
+   duplicate IDs before packaging. The [settings hook](../infra/scripts/SetAppSettings.ps1)
+   generates indexed references under `IdentityAPIOptions.ProfileWorkloadClients`.
+   [Bicep](../infra/function-app.bicep) replaces the entire app settings resource.
+   Hand-edited entries will be lost.
+2. For settings-only changes, dispatch **Azure Deployment** on the reviewed
+   feature branch with `force_provision=true` for TEST. A main dispatch targets
+   both TEST and PROD. Infrastructure and workflow changes also trigger provisioning.
+   Each publish checks the complete deployed set before code deployment, even
+   if provisioning was skipped. Missing, extra and incorrect entries stop publication.
+   The runner needs permission to list settings and never prints their values.
+3. In TEST check GET and PUT for the registered groups and denial for an
+   unrelated group. To revoke one of two apps, remove its GUID, keep the
+   remaining GUID and reprovision. Verify the old index disappeared, the
+   removed app is denied and the retained app still works. The workflow
+   requires at least one app.
+4. Confirm production's own inputs before promotion. To roll back, restore
+   that environment's previous approved settings and force provisioning
+   of the reviewed revision. Recheck both access and denials.
 
 ## Failure and diagnosis
 

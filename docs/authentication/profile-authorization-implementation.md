@@ -20,7 +20,11 @@ settings](../identity-profile-environments.md#profile-grants).
 
 ## Operator configuration required before activating the change
 
-Keep the existing `IdentityAPIOptions.TenantID` and `ApplicationID` values. For each authorized service, supply these settings through the existing environment/application configuration path:
+Keep the existing `IdentityAPIOptions.TenantID` and `ApplicationID` values.
+The [deployment settings](../identity-profile-environments.md#profile-grants)
+describe one workload and the apps it serves. The workflow generates a
+runtime entry for each client and App ID pair. The table describes the
+runtime fields. Configure the workflow inputs and leave the indexes to the deployment.
 
 | Setting below `IdentityAPIOptions.ProfileWorkloadClients:<index>` | Meaning |
 | --- | --- |

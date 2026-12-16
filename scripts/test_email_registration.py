@@ -12,7 +12,7 @@ from check_identity_environment import BoundaryError, POLICY
 class EmailRegistrationTests(unittest.TestCase):
     def test_no_independent_app_filter_or_key_value_is_projected(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/azure-deploy.yml").read_text()
-        self.assertNotIn("EMAIL_REGISTRATION_APP_IDS", workflow)
+        self.assertNotRegex(workflow, r"(?:vars|secrets)\.EMAIL_REGISTRATION_")
         for name in ("AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID"):
             self.assertIn("vars." + name + " || secrets." + name, workflow)
         for stage in ("test", "prod"):

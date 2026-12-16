@@ -90,7 +90,6 @@ jobs:
           PROFILE_APP_CAN_READ: ${{ vars.PROFILE_APP_CAN_READ }}
           PROFILE_APP_CAN_WRITE: ${{ vars.PROFILE_APP_CAN_WRITE }}
           PROFILE_APP_REQUIRED_ROLE: ${{ vars.PROFILE_APP_REQUIRED_ROLE }}
-          PROFILE_APP_GRANTS: ${{ vars.PROFILE_APP_GRANTS }}
           APPSETTING_PASSWORD_HASH_KEY: '@Microsoft.KeyVault(SecretUri=https://niobiumidentity-kv-test.vault.azure.net/secrets/PASSWORD-HASH-KEY/)'
         run: &publish |
           set -euo pipefail
@@ -187,5 +186,4 @@ jobs:
           PROFILE_APP_CAN_READ: ${{ vars.PROFILE_APP_CAN_READ }}
           PROFILE_APP_CAN_WRITE: ${{ vars.PROFILE_APP_CAN_WRITE }}
           PROFILE_APP_REQUIRED_ROLE: ${{ vars.PROFILE_APP_REQUIRED_ROLE }}
-          PROFILE_APP_GRANTS: ${{ vars.PROFILE_APP_GRANTS }}
         run: *publish

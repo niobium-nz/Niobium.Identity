@@ -78,8 +78,9 @@ class IdentityEnvironmentTests(unittest.TestCase):
         test, prod = (self.root / ".github/workflows/azure-deploy.yml").read_text().split("\n  prod:")
         for stage, job in (("test", test), ("prod", prod)):
             self.assertIn(f"environment: '{stage}'", job)
-            for suffix in ("CLIENT_ID", "ID", "CAN_READ", "CAN_WRITE", "REQUIRED_ROLE", "GRANTS"):
-                field = "PROFILE_APP_" + suffix
+            fields = {"PROFILE_APP_" + suffix for suffix in ("CLIENT_ID", "ID", "CAN_READ", "CAN_WRITE", "REQUIRED_ROLE")}
+            self.assertEqual(fields, set(re.findall(r"(?:vars|secrets)\.(PROFILE_APP_\w+)", job)))
+            for field in fields:
                 self.assertIn(field + ": " + "${{ vars." + field + " }}", job)
             self.assertNotIn("PROFILEWORKLOADCLIENTS__", job)
             self.assertNotRegex(job, r"(?:vars|secrets)\.\w+_PROFILE_")
