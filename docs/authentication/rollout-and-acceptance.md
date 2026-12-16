@@ -21,7 +21,7 @@ flowchart TD
     M --> C
 ```
 
-Documentation PRs can be reviewed in parallel. Runtime deployment must not treat a document merge as package availability or a completed service migration. The owner waived backward compatibility; this permits a coordinated breaking release, not mixed old/new protocols or an unreviewed immediate cutover.
+Documentation PRs can be reviewed in parallel. Runtime deployment must not treat a document merge as package availability or a completed service migration. Before customer launch the owner accepted a coordinated breaking change without parallel operation of the old customer sign-in. Review and verify each release using the supported protocol.
 
 ## Repository work and current gaps
 
@@ -29,7 +29,7 @@ Documentation PRs can be reviewed in parallel. Runtime deployment must not treat
 | --- | --- | --- |
 | Niobium | Shared-package APIs, transport behavior, package graph and migration notes | Framework 5.0.0 is published. Verify resolved package versions when each consumer adopts it. |
 | Niobium.Identity | Canonical authentication/assertion/challenge/Profile contracts | Uses 5.0.0 and enforces Profile grants. Verify each logical application, signing and rotation, actual challenge delivery and effective permissions per environment. |
-| Niobium.Invoicing | Service issuer/resource, static MCP clients, scopes, login transaction, biller policy and cutover | Implements MCP OAuth with PKCE and a separate application exchange. Track [multi-group validation](https://github.com/niobium-nz/Niobium.Invoicing/issues/95) and [first-time biller registration](https://github.com/niobium-nz/Niobium.Invoicing/issues/98). Verify client activation separately. |
+| Niobium.Invoicing | Service issuer/resource, static MCP clients, scopes, login transaction, biller policy and activation | Implements [group selection and biller registration](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/docs/identity-business-binding.md), MCP OAuth with PKCE and a separate application exchange. Check the running build and actual plugin connection. |
 
 ## Configuration inventory
 
@@ -37,22 +37,26 @@ Keep actual values in the approved environment configuration, not in this docume
 
 | Owner | Required configuration or decision |
 | --- | --- |
-| Identity | Approved integration/application identifiers and allowed authentication methods; assertion issuer and accepted audience contract; signing-key storage/distribution/rotation; assertion lifetime/reuse policy |
-| Identity Profile | Entra tenant/resource, trusted workload client IDs for all apps in this tier, read/write policy and any additional role per grant |
-| Each integrating service | Exact trusted Identity issuer/audience/key configuration; own token issuer/resource and signing material; authorized exchange clients, registration and business ownership rules |
+| Identity | Authentication methods, signing-key storage and rotation, effective issuer, assertion lifetime and verification key. Any nonempty logical App GUID can use verified email. |
+| Notification | Production sender and `EmailVerification` template for each participating app. TEST uses [private Login inspection](../email-registration.md#test-inspection). |
+| Identity Profile | Entra directory and API resource, trusted managed identity client GUIDs and shared read/write policy with an optional role. The policy applies across every app partition in that tier. |
+| Each integrating service | Supported App IDs, expected audience, issuer and public key, service token issuer/resource, signing material, exchange clients, business registration and data ownership rules. |
 | Invoicing OAuth | Real static client IDs, public/confidential authentication policy, exact callback URIs, allowed resources/scopes, transaction/code persistence and expiry, service-owned login integration point |
 | Client applications | Compatible Channel/Blazor packages, configured service endpoints and public client identifiers; no embedded confidential credentials |
 
-The existing option names are not a completed new registry schema. Operator-supplied client IDs/callbacks and canonical deployed issuer/resource identifiers have not been established by the source review. Missing values must fail closed and remain a release blocker, not be replaced with guessed production settings.
+Check the [deployed workload policy](../identity-profile-environments.md#scope-and-verification)
+and consumer settings in each environment. Identity does not maintain a
+catalog of consumer App IDs, business tenants or MCP clients. Verify actual
+callbacks and deployed origins before enabling the client.
 
 ## Required evidence before cutover
 
 1. Record each source HEAD and the exact resolved direct/transitive package versions. Publish affected dependent packages in the breaking release; do not substitute ProjectReferences as proof that published consumers work.
 2. Complete framework CI and code/security review at the current head, including repeated assertion validation with one key, host-wide/client-specific redirect-policy composition and malformed exchange cases. Do not suppress package vulnerability auditing to obtain a green result.
-3. Verify Identity authentication/challenge delivery with approved test data, correct integration-bound assertions, invalid issuer/audience/algorithm/signature/lifetime rejection and explicit replay semantics. Prove second-integration isolation.
+3. Request and redeem a TEST email challenge using a synthetic Login row. Check that the code is cleared. Validate the resulting app-bound assertion and exercise wrong issuer, audience, algorithm, signature, lifetime and replay cases. Verify actual production mail readiness separately without production smoke sends.
 4. Verify Profile workload caller authorization and that no incoming service user token is forwarded to Identity. Test two applications on one host, the same row GUID in both, an unrelated client, create-only retries and revocation of one client across all apps. Exercise key rotation and configuration/cache isolation.
 5. Verify Invoicing's exact static clients/callbacks, PKCE, protected browser transaction, one-time codes including concurrent redemption, scopes, resource binding, business ownership and issuer metadata. A read token must not perform draft writes.
-6. Exercise a real MCP client with operator-supplied registration data in TEST. Only then coordinate service/client upgrades and remove customer-facing Entra OAuth configuration. Preserve Entra workload authentication and Azure infrastructure identity.
+6. Exercise the registered ChatGPT client in TEST, including first-time enrollment, returning sign-in and denial of another biller's data. Invoicing retired customer Entra authentication. Preserve Entra workload authentication, the Profile API resource and Azure deployment identity.
 
 ## Security test matrix
 
@@ -62,12 +66,35 @@ The existing option names are not a completed new registry schema. Operator-supp
 | Identity assertion | Wrong or multiple audience, wrong issuer/signature/algorithm, expired/not-yet-valid assertion, invalid subject/application claims, repeated valid requests with same signing key |
 | MCP authorization | Unknown client, callback mismatch, missing/plain PKCE, wrong verifier, expired/replayed code, concurrent redemption, tampered login transaction, mismatched issuer |
 | Invoicing permissions | Cross-biller and cross-management-group access, wrong resource token, scope escalation, read-only draft-write attempt, old Entra end-user token after cutover |
-| Profile trust | Wrong tenant/resource/caller, delegated token on workload-only path, unauthorized integration, inbound user-token forwarding, rollover and cache-isolation failures |
+| Profile trust | Wrong tenant/resource/caller, delegated token on workload-only path, unlisted client, disallowed operation, direct user in another app, inbound user-token forwarding, rollover and cache-isolation failures |
 
 ## Test and delivery status
 
 The framework PR resolved the RSA validation and redirect findings and passed 51 platform tests. The main Publish run released 37 framework packages at 5.0.0 from `15f1f77b19f4880993d32459e706adbaa0ca22cc`. [Framework PR #10](https://github.com/niobium-nz/Niobium/pull/10) · [Publish run](https://github.com/niobium-nz/Niobium/actions/runs/48729157829)
 
 Identity's Azure Deployment workflow deploys PRs to TEST and enables its production job on `main`. Invoicing's feature pushes run its TEST pipeline. The environments each require their own evidence for service adoption and the coordinated cutover.
+
+### Registration release evidence
+
+As of **17 December 2026 NZDT**, the following checks had completed.
+
+- [Identity #22](https://github.com/niobium-nz/Niobium.Identity/pull/22)
+  replaced partition-specific workload grants with the client list.
+  [Verification](https://github.com/niobium-nz/Niobium.Identity/actions/runs/49795104332)
+  passed 102 .NET tests and 17 deployment-script tests.
+  [Azure Deployment](https://github.com/niobium-nz/Niobium.Identity/actions/runs/49803230580)
+  succeeded in TEST and PROD on `917794a`. The provider's TEST route check
+  deliberately uses invalid requests. It sends no code.
+- [Invoicing #104](https://github.com/niobium-nz/Niobium.Invoicing/pull/104)
+  used the real Identity TEST service for [two deployed suites](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/49857851480)
+  on `73106a6`. Each passed 86 tests with no skips. The suites redeemed codes
+  from synthetic Login rows, checked two unrelated users in one app, created
+  billing profiles, retried registration and checked access on return.
+  Multi-app cases used local tests. Interactive MCP OAuth was disabled.
+- Production email delivery, Invoicing production deployment and ChatGPT
+  connectivity are separate checks. Verify the [Notification prerequisites](../email-registration.md#production-delivery)
+  and follow [Identity #17](https://github.com/niobium-nz/Niobium.Identity/issues/17)
+  and the [consumer rollout](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/docs/implementation-progress.md#b10-invoicing-owned-mcp-oauth).
+  No production registration or Profile mutation is part of these smoke tests.
 
 Record actual current-head CI URLs, test counts, deployed versions, native review receipts, independent approval and test/production results in the implementation PRs. A pending review, skipped test, local mock or documentation diagram is not evidence of a completed authentication rollout.

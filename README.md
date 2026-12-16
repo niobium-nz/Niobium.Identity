@@ -2,6 +2,14 @@
 
 Niobium.Identity is the central authentication and profile service used by Niobium integrations. The approved architecture keeps it headless: an integrating service owns its login experience, business authorization and, where needed, its OAuth authorization server.
 
+A consumer chooses its logical App IDs. Several can share a deployment.
+Identity uses the selected GUID to scope the login, assertion and Profile
+partition. Verified email is open to every nonempty App GUID. Each trusted
+backend in `PROFILE_APP_CLIENT_IDS` can perform its permitted Profile
+operations across **all** app partitions in that environment.
+
+[Choose the right IDs](docs/profile-applications.md#what-changes-when-an-application-is-added) · [Update older settings](docs/identity-profile-environments.md#retired-settings) · [Check deployment evidence](docs/authentication/rollout-and-acceptance.md#registration-release-evidence)
+
 ## Onboarding
 
 - **Service operators** can follow the [Profile authorization guide](docs/authentication/profile-authorization-implementation.md) and [environment checks](docs/identity-profile-environments.md).
@@ -25,7 +33,7 @@ Identity uses Niobium 5.0.0. Invoicing owns its token exchange and MCP authoriza
 
 `src/Niobium.Identity.API.Abstractions` defines authentication contracts. `src/Niobium.Identity.API.Core` implements handlers, domains and Profile authorization. `src/Niobium.Identity.API.Server` exposes Azure Functions. `src/Niobium.Identity.API.Core.Tests` contains the MSTest project. See the solution and `global.json` for the supported SDK.
 
-Read [AGENTS.md](AGENTS.md) before making changes. Use feature branches and inspect workflow triggers: documentation changes are not a guarantee of a deployment-free pull request. Do not copy signing keys, bearer tokens or operational credentials into examples.
+Read [AGENTS.md](AGENTS.md) before making changes. Use `feature/` branches. Even a documentation PR can deploy to TEST and a merge can deploy to both tiers. Do not copy signing keys, bearer tokens or operational credentials into examples.
 
 ## Model conventions
 

@@ -58,7 +58,9 @@ A [trusted workload](authentication/profile-authorization-implementation.md) has
 The consumer authorizes the underlying business action. See
 [grant names](https://github.com/niobium-nz/Niobium.Identity/issues/10),
 [multiple applications](https://github.com/niobium-nz/Niobium.Identity/issues/11)
-and [provider and consumer responsibilities](https://github.com/niobium-nz/Niobium.Identity/issues/12).
+and [provider and consumer responsibilities](https://github.com/niobium-nz/Niobium.Identity/issues/12)
+for the design history. The [current policy](identity-profile-environments.md#profile-grants)
+supersedes earlier proposals to store client-to-partition pairs.
 
 Any future rename of legacy public members requires its own compatibility
 rollout preserving lookup ranges, normalization, serialized values and

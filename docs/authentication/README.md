@@ -1,6 +1,6 @@
 # Authentication and profile integration
 
-This is the canonical shared documentation for the owner-approved Niobium authentication redesign. Invoicing-specific scopes, biller mappings, MCP clients and login branding belong in Niobium.Invoicing, not in Identity.
+This is the canonical shared documentation for the owner-approved Niobium authentication redesign. Invoicing owns its MCP scopes, billing profile rules, OAuth clients and login branding. Identity treats its management groups like any other logical application.
 
 ## Start here
 
@@ -8,6 +8,12 @@ This is the canonical shared documentation for the owner-approved Niobium authen
 and [per-environment deployment](../identity-profile-environments.md).
 **Consumers** should follow [the registration and Profile examples](../profile-applications.md)
 and [key definitions](../model-contracts.md#registration-and-profile-keys).
+
+The [application guide](../profile-applications.md#what-changes-when-an-application-is-added)
+distinguishes adding an app from trusting a new backend. For older setup
+instructions, see [retired settings](../identity-profile-environments.md#retired-settings).
+Check [registration release evidence](rollout-and-acceptance.md#registration-release-evidence)
+before inferring production readiness from TEST.
 
 ## Reading order
 

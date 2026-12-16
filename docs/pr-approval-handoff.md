@@ -1,6 +1,10 @@
 # PR review and approval handoff
 
-Use the owner-authorized delivery process for feature changes targeting `main`.
+Use `feature/` branches for changes targeting `main`. The owner authorized
+production deployment after reviewed merges during the pre-launch period.
+Revisit the production approval policy before going live to customers.
+This authority covers normal deployment. Keep production verification
+read-only and preserve GitHub protections.
 The delivery session stays responsible through verification, independent approval,
 merge, and deployment. Native Codex code and security reviews publish findings.
 The independent approver records the formal decision in GitHub.
@@ -8,7 +12,11 @@ The independent approver records the formal decision in GitHub.
 1. Open or update a ready PR from a feature branch. Confirm the authenticated
    author and request a different reviewer. Use `5he11` for PRs authored by
    `niobium-nz`, and request `niobium-nz` when another account authored the PR.
-   Verify the reviewer request is recorded.
+   Verify the reviewer request is recorded. This is the default assignment.
+   Any one valid current-head approval accepted by GitHub is sufficient.
+   A TEST environment reviewer and **Prevent self-review** are separate
+   optional deployment settings. Honor any configured protections. The PR
+   author cannot supply the independent approval.
 2. Inspect the workflows for the current head. Require the successful `verify`
    job in **Build and security regression tests** and the successful `test` job
    in the PR's **Azure Deployment** run. Check the native code and security

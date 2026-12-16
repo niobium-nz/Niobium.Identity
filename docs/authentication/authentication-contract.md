@@ -4,7 +4,7 @@
 
 ## Observed authentication API, not a new OAuth endpoint
 
-The [Authenticate Function](../../src/Niobium.Identity.API.Server/Authenticate.cs) accepts GET and POST on the `auth` route declared by `Constants.DefaultIDTokenEndpoint`. Check the deployed Functions route prefix before constructing an absolute URL. [Authenticator](../../src/Niobium.Identity.API.Core/Authenticator.cs) reads the authorization credentials, selects a login handler and returns an authentication result. This is not an OIDC authorization endpoint or the service's RFC 8693 token endpoint.
+The [Authenticate Function](../../src/Niobium.Identity.API.Server/Authenticate.cs) accepts GET and POST on the `auth` route declared by `Constants.DefaultIDTokenEndpoint`. The [host configuration](../../src/Niobium.Identity.API.Server/host.json) sets an empty route prefix. [Authenticator](../../src/Niobium.Identity.API.Core/Authenticator.cs) reads the authorization credentials, selects a login handler and returns an authentication result. This is not an OIDC authorization endpoint or the service's RFC 8693 token endpoint.
 
 | Result in the inspected handler | Response |
 | --- | --- |
@@ -20,7 +20,7 @@ The [Core composition](../../src/Niobium.Identity.API.Core/DependencyModule.cs)
 registers the existing password handler and [verified email](../email-registration.md).
 Request a code from `POST /applications/{app-guid}/email-challenges`. Complete
 the same browser transaction through `POST /auth`. Production uses Notification.
-In TEST inspect the code in the exact synthetic Login row. OAuth provider
+In TEST use the [Login inspection procedure](../email-registration.md#test-inspection) for the exact address and app. OAuth provider
 source alone does not enable provider sign-in.
 
 ## Service-owned challenge flow - required target
@@ -62,6 +62,27 @@ The existing object informally called an ID token is treated by this design as a
 | Replay | The exchange permits assertion reuse within the validated lifetime for the access-token refresh flow. Document and test changes to that contract if a service introduces one-time assertions. |
 
 Identity pins [Niobium.Platform.Identity 5.0.0](../../src/Niobium.Identity.API.Core/Niobium.Identity.API.Core.csproj). Validate the packaged implementation before claiming a deployed wire shape. There is no evidence here of a deployed OIDC discovery endpoint or JWKS rotation service. Public-key publication, active/retiring key selection and rotation are release work, not features supplied by this documentation.
+
+### Handing off assertion verification
+
+1. The Identity operator confirms signing mode and the effective issuer for
+   this tier. In [5.0.0](https://github.com/niobium-nz/Niobium/blob/15f1f77b19f4880993d32459e706adbaa0ca22cc/Niobium.Platform.Identity/BearerTokenBuilder.cs#L76),
+   `IdentityServiceOptions.AccessTokenIssuer` supplies the issuer for the RSA
+   assertion. Both issuer settings [default to `niobium.platform`](https://github.com/niobium-nz/Niobium/blob/15f1f77b19f4880993d32459e706adbaa0ca22cc/Niobium.Identity/Constants.cs).
+   Confirm overrides before handing off the exact value.
+2. Give the consumer the matching **public** RSA key for that tier in PEM
+   format. Keep private signing material in Identity. An issuer string
+   shared across tiers cannot establish key or environment isolation.
+3. The consumer checks the exact issuer, signature and time bounds, the
+   selected App ID in both `aud` and `GroupSid` and the user's `Sid`. Invoicing
+   calls these inputs `IDENTITY_ASSERTION_ISSUER`, `IDENTITY_ASSERTION_PUBLIC_KEY`
+   and `IDENTITY_APPLICATION_ID`. They apply to all eligible users of the
+   selected application. [Consumer configuration](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/docs/environment-configuration.md#production-mcp-oauth)
+4. Verify with a synthetic TEST account and reject an assertion for a
+   different app. The consumer can complete its own registration before
+   issuing service credentials. A ChatGPT client uses the consumer's
+   OAuth endpoints. It never needs the Identity signing key or Profile
+   workload credential.
 
 ## RFC 8693 exchange - service-owned endpoint
 
