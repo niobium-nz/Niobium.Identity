@@ -95,6 +95,16 @@ module rbac 'rbac.bicep' = {
   }
 }
 
+// TEST keeps verification codes in Login and must never acquire production send access.
+var productionIdentity = environmentName == 'prod' && appShortName == 'niobiumidentity' && toLower(resourceGroup().name) == 'rg-niobium-identity-prod'
+module notificationSender 'notification-sender.bicep' = if (productionIdentity) {
+  name: 'identity-email-notification-sender'
+  scope: resourceGroup('rg-niobium-notify-prod')
+  params: {
+    principalId: app.outputs.managedIdentityPrincipalId
+  }
+}
+
 output functionAppName string = app.outputs.functionAppName
 output dataStorageAccountName string = dataStorageAccount.outputs.name
 output appInsightsName string = app.outputs.appInsightsName
