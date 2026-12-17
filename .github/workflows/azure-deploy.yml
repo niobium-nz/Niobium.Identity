@@ -186,3 +186,6 @@ jobs:
           PROFILE_APP_CAN_WRITE: ${{ vars.PROFILE_APP_CAN_WRITE }}
           PROFILE_APP_REQUIRED_ROLE: ${{ vars.PROFILE_APP_REQUIRED_ROLE }}
         run: *publish
+
+      - name: Verify the production Identity sender assignment on notifycommand
+        run: python3 scripts/check_notification_sender.py

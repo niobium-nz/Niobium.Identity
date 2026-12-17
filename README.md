@@ -26,6 +26,7 @@ Identity uses Niobium 5.0.0. Invoicing owns its token exchange and MCP authoriza
 | [Architecture and ownership](docs/authentication/architecture.md) | Headless Identity, multiple integrations, service-owned OAuth and trust boundaries |
 | [Authentication and assertion contract](docs/authentication/authentication-contract.md) | Current API behavior, challenge limitations, token semantics and exchange contract |
 | [Verified email](docs/email-registration.md) | Consumer sign-up, TEST Login inspection and production delivery through Notification |
+| [Production email checks](docs/production-email-setup.md) | Identify the sender workload, verify queue access and check the app template and Resend domain |
 | [Profile workload trust](docs/authentication/profile-workload-trust.md) | Service authorization without forwarding end-user tokens |
 | [Rollout and acceptance](docs/authentication/rollout-and-acceptance.md) | Repository dependencies, configuration ownership and evidence required before cutover |
 

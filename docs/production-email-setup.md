@@ -1,0 +1,118 @@
+# Verify production sign-up email
+
+Identity submits a command to Service Bus. Notification reads the app's
+template, renders the message and calls Resend. These checks need no sign-up,
+test email or production data change. Use an authorized operator account
+and keep credentials, addresses, codes and production IDs private.
+
+## 1. Identify the workload and its queue permission
+
+1. In [Azure](https://portal.azure.com/), select the production subscription.
+   Open resource group `rg-niobium-identity-prod`, Function App
+   `niobiumidentity-func-prod`, then **Identity → User assigned**.
+2. Open `niobiumidentity-id-prod`. Record its **Object (principal) ID**
+   privately for the comparison below. Azure RBAC assigns roles to that
+   principal. The [Function](../src/Niobium.Identity.API.Server/NotificationEmailCodeSender.cs)
+   selects this identity using its **Client ID** from `AzureWebJobsStorage__clientId`.
+   The GitHub Actions login deploys resources. The Invoicing workload calls
+   Profile. Neither is the sender of registration commands.
+3. Open `rg-niobium-notify-prod` → Service Bus namespace
+   `niobiumnotify-sb-prod` → **Queues → notifycommand → Access control (IAM)**.
+   Open **Role assignments**, filter by **Azure Service Bus Data Sender** and
+   locate the managed identity. Match its principal ID and confirm the scope
+   is **This resource**, ending in `/queues/notifycommand`. Check the queue
+   accepts sends. **Check access** shows inherited permissions and applicable
+   deny assignments when investigating effective access.
+4. The production [Azure Deployment](../.github/workflows/azure-deploy.yml)
+   runs [a metadata check](../scripts/check_notification_sender.py) after
+   publication. An operator signed in to Azure CLI in the same subscription
+   can repeat it from this repository with `python3 scripts/check_notification_sender.py`.
+   It checks attachment and the direct, unconditional queue role without
+   sending anything. It cannot prove delivery or rule out an Azure deny
+   assignment or network restriction.
+
+[Bicep](../infra/main.bicep) passes the Function identity's principal ID
+to the [sender module](../infra/notification-sender.bicep) only for production
+Identity. The deployment principal needs deployment and role assignment
+permissions at the relevant scopes in the Notification resource group.
+The module uses the existing queue. It grants no receive, queue management,
+storage or namespace-wide access. No additional GitHub setting is needed.
+Allow [up to five minutes for propagation](https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-managed-service-identity).
+If Azure reports a duplicate assignment, inspect the existing scope, role
+and principal before reconciling it. Do not add a second manual grant.
+
+## 2. Find the correct template and body
+
+1. Use the logical App ID for the production registration. For Invoicing,
+   open [GitHub environments](https://github.com/niobium-nz/Niobium.Invoicing/settings/environments)
+   → **prod → Environment variables → IDENTITY_APPLICATION_ID**.
+   Use the standard lowercase GUID with hyphens. Repeat for any additional
+   participating app. A biller ID selects a different invoice template.
+2. In Azure Storage Explorer, sign in with your authorized Microsoft Entra
+   account. Choose the production subscription and **Storage Accounts →
+   niobiumnotifystdprod → Tables → Template**. Filter on both keys, replacing
+   the angle-bracketed text with the actual app GUID.
+
+   ```text
+   PartitionKey eq '<app-guid>' and RowKey eq 'EmailVerification'
+   ```
+
+3. Inspect the matching row. A permission error leaves its existence unknown.
+   An authorized read that returns no match means the app needs a template.
+   A Notification operator can use these fields for setup. Preserve a working row.
+
+   | String field | What to check |
+   | --- | --- |
+   | `From` | Bare address at the verified sending domain from step 3 |
+   | `FromName` | Application display name, for example `Niobium Invoicing` |
+   | `Subject` | A nonempty subject such as “Verify your email”. Keep codes out of it. |
+   | `Blob` | File path relative to the app directory, for example `EmailVerification.html` |
+
+4. On the same account open **Blob Containers → templates** and select
+   the directory named for the app GUID.
+   Follow the exact, case-sensitive path in `Blob`. Read the body privately.
+   With the example above, the full path is
+   `templates/<app-guid>/EmailVerification.html`. The body must include
+   both uppercase placeholders exactly. A minimal body looks like this.
+
+   ```html
+   <p>Enter {{VERIFICATIONCODE}} to verify your email.</p>
+   <p>This code expires in {{VALIDITYMINUTES}} minutes.</p>
+   ```
+
+5. Table and blob access are separate. An operator can use **Storage Table
+   Data Reader** on the table and **Storage Blob Data Reader** on the container.
+   If access is denied, use the Notification operator's existing authorized
+   access. Avoid sharing storage keys or expanding the Actions runner's access.
+
+## 3. Check the Resend sending domain
+
+1. Take the exact part after `@` in the template's `From` address. For
+   `signups@mail.example.com`, check `mail.example.com`. Resend verifies
+   [each sending domain or subdomain separately](https://resend.com/docs/add-a-domain).
+   A verified parent, a return-path hostname or the Function's API domain
+   does not establish this subdomain's status.
+2. Open [Resend Domains](https://resend.com/domains) in the team that owns
+   the key used by **production Notification**. Select that domain. Look
+   for **Verified** with sending enabled. For a [partial status](https://resend.com/docs/dashboard/domains/manage-domains),
+   inspect the **Records** tab and confirm the sending capability specifically.
+   Receiving mail is optional. Record any outstanding sending or fallback
+   record separately. Pending or failed sending verification needs follow-up.
+3. If missing, the domain owner can choose **Add Domain**, enter the exact
+   domain and select a region. In **Records**, copy the precise sending DNS
+   records shown by Resend to the DNS provider. These can include DKIM,
+   SPF and return-path MX or provider-specific CNAME records. Preserve
+   existing inbound mail routing. Choose **Verify DNS Records** and allow
+   DNS changes to propagate. [Resend's setup steps](https://resend.com/docs/add-a-domain)
+4. In [API Keys](https://resend.com/api-keys), have the operator confirm the
+   production key permits sending for this domain. Check any domain restriction
+   on the active key using [key metadata](https://resend.com/docs/dashboard/api-keys/introduction).
+   Notification uses a domain-specific key when configured, otherwise its
+   global key. Never reveal or rotate the key for this check. Resend requires
+   [no separate sender mailbox registration](https://resend.com/docs/knowledge-base/how-do-I-create-an-email-address-or-sender-in-resend).
+
+Report the queue assignment, template row, body placeholders, sending status
+and key scope as verified, missing or inaccessible. This establishes
+configuration readiness. A broker acknowledgement or a successful audit
+cannot prove inbox delivery. [TEST sign-up](email-registration.md#test-inspection)
+uses the TEST Login code without sending any registration email.

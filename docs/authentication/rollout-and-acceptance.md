@@ -38,7 +38,7 @@ Keep actual values in the approved environment configuration, not in this docume
 | Owner | Required configuration or decision |
 | --- | --- |
 | Identity | Authentication methods, signing-key storage and rotation, effective issuer, assertion lifetime and verification key. Any nonempty logical App GUID can use verified email. |
-| Notification | Production sender and `EmailVerification` template for each participating app. TEST uses [private Login inspection](../email-registration.md#test-inspection). |
+| Notification | [Check the Identity queue assignment, production sender and per-app template](../production-email-setup.md). TEST uses [private Login inspection](../email-registration.md#test-inspection). |
 | Identity Profile | Entra directory and API resource, trusted managed identity client GUIDs and shared read/write policy with an optional role. The policy applies across every app partition in that tier. |
 | Each integrating service | Supported App IDs, expected audience, issuer and public key, service token issuer/resource, signing material, exchange clients, business registration and data ownership rules. |
 | Invoicing OAuth | Real static client IDs, public/confidential authentication policy, exact callback URIs, allowed resources/scopes, transaction/code persistence and expiry, service-owned login integration point |

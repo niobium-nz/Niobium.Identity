@@ -57,7 +57,7 @@ A successful challenge alone grants no authority to act for another user.
 | --- | --- |
 | `EMAIL-VERIFICATION-KEY` | The deployment initializes a private, random 32-byte key in each tier's Key Vault when absent. Only its reference reaches the host settings. Existing keys are never rotated by deployment. |
 | `Login` and `User` | The existing Identity tables for this tier. No consumer application needs direct Table permissions. |
-| Production Notification | The production Identity managed identity needs sender access to the production `notifycommand` queue. Provision the template described below for every participating app before activation. |
+| Production Notification | [Identity infrastructure](../infra/notification-sender.bicep) grants the production Function identity send access to `notifycommand`. [Check the assignment, template and verified sender](production-email-setup.md) before activation. |
 
 Use [the approved environment map](identity-profile-environments.md). Check Key Vault resolution and deploy the corresponding
 consumer. Adding a logical app requires no Identity deployment. The [settings check](../scripts/email_registration.py)
@@ -111,6 +111,10 @@ Review retention of synthetic accounts and profiles with both service
 owners. Ordinary invoice notification tests use their existing recipient.
 
 ### Production delivery
+
+Follow the [production email setup guide](production-email-setup.md) for
+the Azure principal, queue scope, per-app template and Resend checks.
+TEST uses Login inspection and receives no production queue grant.
 
 The approved production Identity host uses its managed identity to send
 `NotifyCommand` to `niobiumnotify-sb-prod.servicebus.windows.net`, queue
