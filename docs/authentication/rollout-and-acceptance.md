@@ -86,6 +86,10 @@ token lifetime; no exchange-token grant is a scoped MCP authorization grant.
   The actual shared Invoicing TEST candidate `3bc5ffe9fd8dd874bd8c644d500828724da39a54`
   ran [51447637729](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/51447637729);
   publisher and all 397 Core / 363 Integration local hosted tests passed.
+  The [actual candidate deployed TEST suite](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/51447637729/job/158986391617)
+  passed all 86 tests with zero failures or skips, including the new
+  shared signed marker, standard claims, expected personalized Table
+  entitlements and real own/foreign resource signature verification.
   The [repeat of the actual local Release browser against the shared server](https://github.com/niobium-nz/Niobium.Invoicing/issues/109#issuecomment-8010721372)
   passed: TEST health exact candidate before/after, synthetic challenge and
   verified assertion, registration-required then successful token exchange,
