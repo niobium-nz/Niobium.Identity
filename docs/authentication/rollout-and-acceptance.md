@@ -102,12 +102,21 @@ token lifetime; no exchange-token grant is a scoped MCP authorization grant.
   one. These are the browser-observed operations; deployed test suites
   separately verify signed token contents and cross-owner denial. No
   elapsed-server-expiry claim, production test account or hosting was created.
-- [Invoicing #109](https://github.com/niobium-nz/Niobium.Invoicing/issues/109)
-  proceeds through [protected PR #119](https://github.com/niobium-nz/Niobium.Invoicing/pull/119)
-  after both exact deployed suites passed. The repeat browser result above
-  is actual shared-server TEST evidence, not a claim of production Portal
-  operation. Verify protected review/merge, ordinary read-only production
-  release and the package publication before closing the consumer issue.
+- [Invoicing #109](https://github.com/niobium-nz/Niobium.Invoicing/issues/109#issuecomment-8012062519)
+  completed after [protected PR #119](https://github.com/niobium-nz/Niobium.Invoicing/pull/119)
+  merged at `51b60a37295a87505c4002063db8b1a51f783789` (tree identical to
+  tested candidate, both native reviews completed and exact 5he11 approval).
+  The normal [production deployment and read-only smoke 51456959659](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/51456959659)
+  succeeded; independent public production health returned ready on that
+  exact merged commit. The [actual Contracts publication](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/51456959595)
+  released [Niobium.Invoicing.Contracts 2.0.118](https://www.nuget.org/packages/Niobium.Invoicing.Contracts/2.0.118).
+  Public download, repository signature and nuspec metadata matched the
+  merge and Niobium.Profile 5.0.120. The previously tested Portal uses
+  Contracts 2.0.113 with the resolved shared Framework 5.0.120 graph; the
+  Contracts change was dependency alignment, not a new DTO or wire format.
+  The repeat browser result above is actual shared-server TEST evidence,
+  not a claim of production Portal operation. No production registration,
+  business data mutation or scope expansion was performed.
 
 ## Repository work and current gaps
 
@@ -115,7 +124,7 @@ token lifetime; no exchange-token grant is a scoped MCP authorization grant.
 | --- | --- | --- |
 | Niobium | Shared-package APIs, transport behavior, package graph and migration notes | Framework 5.0.0 is the historic initial release; 5.0.120 is the verified shared server/client repair. Verify resolved versions in each consumer. |
 | Niobium.Identity | Canonical authentication/assertion/challenge/Profile contracts | Uses 5.0.0 and enforces Profile grants. Verify each logical application, signing and rotation, actual challenge delivery and effective permissions per environment. |
-| Niobium.Invoicing | Service issuer/resource, static MCP clients, scopes, login transaction, biller policy and activation | Implements [group selection and biller registration](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/docs/identity-business-binding.md), MCP OAuth with PKCE and a separate application exchange. Verify single shared handler adoption, running build and actual plugin connection. |
+| Niobium.Invoicing | Service issuer/resource, static MCP clients, scopes, login transaction, biller policy and activation | Implements [group selection and biller registration](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/docs/identity-business-binding.md), MCP OAuth with PKCE and a separate application exchange. Shared single-handler adoption and the exact deployed TEST and production read-only smoke are verified above. A live production Portal site/client or expanded MCP scope activation is not part of this repair. |
 
 ## Configuration inventory
 
