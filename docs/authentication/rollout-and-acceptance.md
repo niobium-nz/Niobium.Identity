@@ -75,10 +75,31 @@ token lifetime; no exchange-token grant is a scoped MCP authorization grant.
   Real-server elapsed expiry was **not** claimed. The final fixture restricted
   the local artifact to loopback and HTTP requests to exact TEST targets;
   no public Portal hosting or production registration was performed.
+- [Invoicing #118](https://github.com/niobium-nz/Niobium.Invoicing/pull/118)
+  staged only the trusted TEST signed-token verifier. Exact candidate and
+  independently reviewed-main integration suites both passed 86/86 with no
+  skips in [51438033833](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/51438033833);
+  its normal [production read-only run](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/51447586430)
+  succeeded on merge `e222ae4`. This did not replace the service handler.
+- Portal #2 merged as `420440a51c27e69fb7cdacc95d0bb0e4f5a726e8`,
+  with [main build-only verification 51447853582](https://github.com/niobium-nz/Niobium.Invoicing.Portal/actions/runs/51447853582).
+  The actual shared Invoicing TEST candidate `3bc5ffe9fd8dd874bd8c644d500828724da39a54`
+  ran [51447637729](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/51447637729);
+  publisher and all 397 Core / 363 Integration local hosted tests passed.
+  The [repeat of the actual local Release browser against the shared server](https://github.com/niobium-nz/Niobium.Invoicing/issues/109#issuecomment-8010721372)
+  passed: TEST health exact candidate before/after, synthetic challenge and
+  verified assertion, registration-required then successful token exchange,
+  remembered renewal and clean returning same-biller sign-in, five real
+  resource signatures and corresponding own-partition table reads across
+  both journeys, and no nonempty credentials retained for the nonremembered
+  one. These are the browser-observed operations; deployed test suites
+  separately verify signed token contents and cross-owner denial. No
+  elapsed-server-expiry claim, production test account or hosting was created.
 - [Invoicing #109](https://github.com/niobium-nz/Niobium.Invoicing/issues/109)
-  tracks deployed shared-server migration and the repeat Portal run against
-  that build. The test-only stage and local unpublished development tests
-  are not proof that the shared middleware has been deployed.
+  remains open until exact candidate and independently reviewed-main deployed
+  suites, protected review/merge and ordinary read-only production release
+  have been verified. The repeat browser result above is already actual
+  shared-server TEST evidence, not a claim of production Portal operation.
 
 ## Repository work and current gaps
 
