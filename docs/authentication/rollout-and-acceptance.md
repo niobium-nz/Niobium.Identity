@@ -90,6 +90,9 @@ token lifetime; no exchange-token grant is a scoped MCP authorization grant.
   passed all 86 tests with zero failures or skips, including the new
   shared signed marker, standard claims, expected personalized Table
   entitlements and real own/foreign resource signature verification.
+  The [independent trusted deployed suite](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/51447637729/job/158996945395),
+  pinned to reviewed staging main `e222ae4`, also passed 86/86 with zero
+  failures or skips. The candidate workflow completed successfully.
   The [repeat of the actual local Release browser against the shared server](https://github.com/niobium-nz/Niobium.Invoicing/issues/109#issuecomment-8010721372)
   passed: TEST health exact candidate before/after, synthetic challenge and
   verified assertion, registration-required then successful token exchange,
@@ -100,10 +103,11 @@ token lifetime; no exchange-token grant is a scoped MCP authorization grant.
   separately verify signed token contents and cross-owner denial. No
   elapsed-server-expiry claim, production test account or hosting was created.
 - [Invoicing #109](https://github.com/niobium-nz/Niobium.Invoicing/issues/109)
-  remains open until exact candidate and independently reviewed-main deployed
-  suites, protected review/merge and ordinary read-only production release
-  have been verified. The repeat browser result above is already actual
-  shared-server TEST evidence, not a claim of production Portal operation.
+  proceeds through [protected PR #119](https://github.com/niobium-nz/Niobium.Invoicing/pull/119)
+  after both exact deployed suites passed. The repeat browser result above
+  is actual shared-server TEST evidence, not a claim of production Portal
+  operation. Verify protected review/merge, ordinary read-only production
+  release and the package publication before closing the consumer issue.
 
 ## Repository work and current gaps
 
