@@ -23,6 +23,15 @@ the same browser transaction through `POST /auth`. Production uses Notification.
 In TEST use the [Login inspection procedure](../email-registration.md#test-inspection) for the exact address and app. OAuth provider
 source alone does not enable provider sign-in.
 
+The existing [challenge Function](../../src/Niobium.Identity.API.Server/EmailChallenges.cs)
+sets `Cache-Control: no-store`. The [legacy assertion response helper](https://github.com/niobium-nz/Niobium/blob/15f1f77b19f4880993d32459e706adbaa0ca22cc/Niobium.Platform.Identity/HttpRequestExtensions.cs#L9-L13)
+sets `Authorization` and exposes it to the browser; it does not itself set a
+response cache directive. Do not claim the issuer's `/auth` response carries
+the shared `/token` cache contract. The new shared credential client requests
+no-store and disables redirects. Explicit issuer assertion-response caching
+behavior is separate follow-up work, not a prerequisite or a runtime change
+in this consumer migration.
+
 ## Service-owned challenge flow - required target
 
 ```mermaid
@@ -84,18 +93,19 @@ Identity pins [Niobium.Platform.Identity 5.0.0](../../src/Niobium.Identity.API.C
    OAuth endpoints. It never needs the Identity signing key or Profile
    workload credential.
 
-## RFC 8693 exchange - service-owned endpoint
+## RFC 8693 exchange - service-hosted endpoint, shared implementation
 
 ```mermaid
 sequenceDiagram
     participant Caller as Service UI or integration
     participant ID as Identity
-    participant Service as Target service token endpoint
+    participant Service as Shared Platform.Identity on target service
     participant API as Target service API
     Caller->>ID: Authenticate for integration A
     ID-->>Caller: Identity assertion with audience A
     Caller->>Service: POST form with token-exchange grant and resource
-    Service->>Service: Validate client, assertion, resource and service policy
+    Service->>Service: Validate registered client/app, assertion, resource and eligibility fact
+    Service->>Service: Existing roles, entitlement descriptors, token builder
     Service-->>Caller: OAuth JSON service access token response
     Caller->>API: Bearer service access token
     API->>API: Validate service issuer, resource and authorization
@@ -121,12 +131,12 @@ grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=R
 
 The response uses an illustrative lifetime. Use the service's approved lifetime in production. Successful token responses and errors must not be cached. Read the token from the JSON response. Framework 5.0.0 uses the configured endpoint, which defaults to `/token`. Invoicing uses `/token` for the application exchange. Its separate `/oauth/token` endpoint redeems an MCP authorization code with PKCE. Each management group is a [registered application](../profile-applications.md) with its own expected assertion audience.
 
-The generic exchange in 5.0.0 accepts registered **public** clients, a single explicit HTTPS resource, a JWT subject token and an access-token result. It rejects `scope`, `audience`, actor tokens and supplied confidential-client credentials. Confidential integrations require service-owned client authentication. Keep their secrets on the server.
+The shared exchange accepts registered **public** clients, a single explicit HTTPS resource, a JWT subject token and an access-token result. The initial 5.0.0 handler supported one app audience and used the requested resource as the issued audience. The later shared migration allows a registered logical-app selection and configured internal JWT audience distinct from the public resource. Strict signed app verification is unchanged. Resource permission claims still come from existing role data and `IEntitlementDescriptor`; returning no grants is not a token issuance veto. It rejects `scope`, `audience`, actor tokens and supplied confidential-client credentials. Confidential integrations require service-owned client authentication. Keep their secrets on the server.
 
 For scope-aware service grants, compute the allowed intersection of the request, client registration, resource policy and authenticated user's service entitlements. Identity does not decide service scopes. Invoicing enforces MCP scope policy separately. Keep MCP scope requests out of the generic exchange.
 
 ## Client and transport integration
 
-`Niobium.Channel.Identity` implements the authentication/exchange client; `Niobium.Channel.Identity.Blazor` supplies UI integration. Services own their branding and challenge presentation. Server-side multi-user login transactions must not reuse process-wide saved credentials from the existing default Channel authenticator.
+`Niobium.Channel.Identity` implements the authentication/exchange client; `Niobium.Channel.Identity.Blazor` supplies UI integration. Services own their branding and challenge presentation. The verified-email client calls the configured application's challenge endpoint and redeems the eight-digit code through this issuer's existing `/auth` contract. The upstream assertion still comes in its `Authorization` response header; only the application exchange uses form POST and OAuth JSON. Do not add GET compatibility to the consuming service or reinvent either client flow. Server-side multi-user login transactions must not reuse process-wide saved credentials from the existing default Channel authenticator.
 
 Framework 5.0.0 exchanges form POST requests for JSON responses. The native client uses the shared redirect policy and the Blazor integration sets the per-request browser redirect option to `error`. Configure equivalent safeguards for clients constructed directly. The framework suite verified repeated validation with the same RSA public key and native redirect-policy composition. Verify redirects and retries with the service's actual HTTP configuration during adoption. [Framework CI](https://github.com/niobium-nz/Niobium/actions/runs/48728492589)

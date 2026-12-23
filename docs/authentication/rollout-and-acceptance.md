@@ -2,7 +2,7 @@
 
 [Documentation index](README.md) | [Architecture](architecture.md)
 
-## Dependency order
+## Original redesign dependency order
 
 ```mermaid
 flowchart TD
@@ -23,13 +23,70 @@ flowchart TD
 
 Documentation PRs can be reviewed in parallel. Runtime deployment must not treat a document merge as package availability or a completed service migration. Before customer launch the owner accepted a coordinated breaking change without parallel operation of the old customer sign-in. Review and verify each release using the supported protocol.
 
+## Shared exchange repair (24 December 2026)
+
+This consumer repair supersedes only the historical duplicate application-token
+handler and incompatible Portal client. The existing standalone Identity
+issuer, `/auth` assertion and Profile workload behavior do not need a runtime
+change or a new Identity package adoption for this work.
+
+```mermaid
+flowchart TD
+    F["Publish reusable Framework 5.0.120"]
+    S["Stage reviewed main TEST verifier for both exact signed token formats"]
+    P["Portal local Release adopts published shared Channel/Blazor"]
+    V["Invoicing consumes shared middleware; remove duplicate exchange/Role reader"]
+    T["Candidate and reviewed-main deployed TEST suites; real local Portal browser"]
+    C["Reviewed Invoicing merge and ordinary read-only production smoke"]
+    D["Record verified source/package/consumer adoption in this documentation"]
+    F --> P
+    S --> V
+    F --> V
+    P --> T
+    V --> T
+    T --> C
+    C --> D
+```
+
+The test-only verifier transition is separate from the service change. Both
+formats identify the verified subject/app using the standard claims, exactly
+one supported signed resource marker and the internal TEST audience. Invoicing
+keeps the legacy application-token marker rejected at MCP throughout the old
+token lifetime; no exchange-token grant is a scoped MCP authorization grant.
+
+**Recorded verification**
+
+- [Framework #21 release record](https://github.com/niobium-nz/Niobium/issues/21#issuecomment-8010046239):
+  [PR #22](https://github.com/niobium-nz/Niobium/pull/22) merged at
+  `0faf0b83fa3bdb4c96c41d90143189fc93875cd3`. Hosted checks passed 238 tests
+  and 22 workflow assertions. [Publish 51443227425](https://github.com/niobium-nz/Niobium/actions/runs/51443227425)
+  released 18 affected packages at 5.0.120. Each was downloaded from public
+  NuGet, signature-verified and matched that repository commit.
+- [Portal #2](https://github.com/niobium-nz/Niobium.Invoicing.Portal/pull/2)
+  Release code and resolved locks at `b9f142f` consumed official 5.0.120
+  packages and ran local Chrome 155 against the existing TEST deployment
+  `cd1c1cf452339a8ab470c0af544301ae4c9053cd` of Invoicing. The
+  verified synthetic email challenge was redeemed, first-time registration
+  returned 201, a returning biller reached the requested Invoices route,
+  remembered renewal used form POST/OAuth JSON, and verified own-partition
+  Billee/Invoice queries via resource signatures returned 200. Nonremembered
+  session left no nonempty token/signature cache. A separate controlled
+  browser fixture exercised simulated expiry and legacy cache cleanup.
+  Real-server elapsed expiry was **not** claimed. The final fixture restricted
+  the local artifact to loopback and HTTP requests to exact TEST targets;
+  no public Portal hosting or production registration was performed.
+- [Invoicing #109](https://github.com/niobium-nz/Niobium.Invoicing/issues/109)
+  tracks deployed shared-server migration and the repeat Portal run against
+  that build. The test-only stage and local unpublished development tests
+  are not proof that the shared middleware has been deployed.
+
 ## Repository work and current gaps
 
 | Repository | Documentation owner | Implementation still required or unverified |
 | --- | --- | --- |
-| Niobium | Shared-package APIs, transport behavior, package graph and migration notes | Framework 5.0.0 is published. Verify resolved package versions when each consumer adopts it. |
+| Niobium | Shared-package APIs, transport behavior, package graph and migration notes | Framework 5.0.0 is the historic initial release; 5.0.120 is the verified shared server/client repair. Verify resolved versions in each consumer. |
 | Niobium.Identity | Canonical authentication/assertion/challenge/Profile contracts | Uses 5.0.0 and enforces Profile grants. Verify each logical application, signing and rotation, actual challenge delivery and effective permissions per environment. |
-| Niobium.Invoicing | Service issuer/resource, static MCP clients, scopes, login transaction, biller policy and activation | Implements [group selection and biller registration](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/docs/identity-business-binding.md), MCP OAuth with PKCE and a separate application exchange. Check the running build and actual plugin connection. |
+| Niobium.Invoicing | Service issuer/resource, static MCP clients, scopes, login transaction, biller policy and activation | Implements [group selection and biller registration](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/docs/identity-business-binding.md), MCP OAuth with PKCE and a separate application exchange. Verify single shared handler adoption, running build and actual plugin connection. |
 
 ## Configuration inventory
 
@@ -57,6 +114,7 @@ callbacks and deployed origins before enabling the client.
 4. Verify Profile workload caller authorization and that no incoming service user token is forwarded to Identity. Test two applications on one host, the same row GUID in both, an unrelated client, create-only retries and revocation of one client across all apps. Exercise key rotation and configuration/cache isolation.
 5. Verify Invoicing's exact static clients/callbacks, PKCE, protected browser transaction, one-time codes including concurrent redemption, scopes, resource binding, business ownership and issuer metadata. A read token must not perform draft writes.
 6. Exercise the registered ChatGPT client in TEST, including first-time enrollment, returning sign-in and denial of another biller's data. Invoicing retired customer Entra authentication. Preserve Entra workload authentication, the Profile API resource and Azure deployment identity.
+7. Separately exercise the Portal's real Release browser build using compatible shared Channel/Blazor packages. The owner confirmed the Portal is **local development only**; use its actual locally served Release origin against the matching deployed TEST services, a synthetic biller, an owned resource read, a remembered and a nonremembered session, and the renewal path. Record browser, artifact source and API versions and distinguish controlled client expiry/cached reload from elapsed server-token expiry. Do not infer Portal hosting or PROD Portal access from a backend deployment; neither a new site nor PROD exchange-client activation is part of the local-only repair.
 
 ## Security test matrix
 
