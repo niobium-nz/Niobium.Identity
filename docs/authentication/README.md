@@ -44,6 +44,17 @@ direct own-profile assertions. [Activation](profile-authorization-implementation
 requires checking each environment's actual grants. A green build alone
 cannot verify a live workload call.
 
-Invoicing implements its own MCP OAuth server and application exchange.
+### Where application tokens are issued
+
+```text
+Portal -> Identity service /auth          -> signed assertion for one logical application
+Portal -> integrating service /token      -> application access token (shared v5 exchange)
+MCP client -> Invoicing /oauth/token      -> scoped MCP token (separate flow)
+```
+
+The first line is this **deployable microservice**. It is not the [Niobium.Identity NuGet project](https://github.com/niobium-nz/Niobium/tree/main/Niobium.Identity) of the same name, which provides wire contracts. The integrating service hosts the second endpoint. [Platform.Identity](https://github.com/niobium-nz/Niobium/tree/main/Niobium.Platform.Identity) should implement its POST/form and JSON exchange; [Channel.Identity](https://github.com/niobium-nz/Niobium/tree/main/Niobium.Channel.Identity) supplies the client. The service's configured roles and [entitlement descriptors](https://github.com/niobium-nz/Niobium/blob/ae839114fbda52f938664608589fcafb6d101d24/Niobium.Identity/IEntitlementDescriptor.cs) describe resource permissions. Empty entitlements do not mean that issuance was refused. This central issuer neither assigns invoice permissions nor decides whether someone has completed biller registration.
+
+**Current vs agreed direction:** Invoicing currently puts a [service-local exchange handler](https://github.com/niobium-nz/Niobium.Invoicing/blob/0945e6dde08d4f247a236a0e3bd664c0a6591dcc/src/Niobium.Invoicing.Server/Program.cs#L21-L28) before the generic one. That is not a requirement or example to copy. [Framework #21](https://github.com/niobium-nz/Niobium/issues/21) and [Invoicing #109](https://github.com/niobium-nz/Niobium.Invoicing/issues/109) track single-handler reuse while preserving registered-app selection, biller outcomes and separation from MCP. This service's upstream assertion and login contract stay unchanged. TEST integrations use TEST Identity, PROD uses PROD. The [Portal upgrade](https://github.com/niobium-nz/Niobium.Invoicing.Portal/issues/1) must verify a real browser sign-in and renewal. Track canonical documentation in [#25](https://github.com/niobium-nz/Niobium.Identity/issues/25).
+
 See [the rollout checklist](rollout-and-acceptance.md) for sign-in,
 registration, isolation and live verification. See [verified email](../email-registration.md) for account creation, TEST inspection and production delivery.
