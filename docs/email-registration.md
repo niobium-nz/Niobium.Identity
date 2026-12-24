@@ -43,7 +43,7 @@ Profile. See [examples](profile-applications.md) and
 5. A first sign-in creates the Identity user. The consumer can now ask for
    its own registration details. Invoicing checks the billing profile using
    `(App ID, verified User ID)` and can create it using its authorized
-   workload. A website biller or customer without an account never needs
+   workload. A website biller or billee without an account never needs
    to enter this sign-in flow.
 
 ## Operator setup

@@ -52,6 +52,25 @@ includes the app and authentication kind. The same login text under A2
 does not establish a link to U1. Check each deployment separately for
 the sign-up and challenge methods it supports.
 
+### Existing account links across applications
+
+`User` is global within the selected environment, but a `Login` is scoped
+to the chosen logical application. The same email address under two apps
+can have two different completed User references. Successful email
+verification proves control of that mailbox in the selected challenge;
+it does not automatically select or merge a Login in another app.
+A completed Login can refer to the same active User as another Login.
+The Authenticator resolves the linked User and signs the chosen app as
+the assertion audience/group regardless of the other Login keys.
+
+Any operator-directed linkage correction must verify the person owns both
+accounts, the intended active User exists, and the Login is completed.
+A change to the User reference does not migrate Profile rows or application
+business data and does not replace existing service access/refresh grants.
+Consumers must check their own application-specific Profile and data ownership.
+For Invoicing, a signed-in service user is the biller; the invoice recipient
+is the billee. See the [Invoicing account-binding guide](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/docs/identity-business-binding.md#existing-account-under-another-logical-application).
+
 ### A profile without an account
 
 The consumer chooses a meaningful, unique GUID for each Profile row in its
@@ -68,7 +87,7 @@ in the same partition.
 
 Creating a profile grants no login, management-group membership or invoice
 permissions. The customer example illustrates a storage option. It does not
-change where Invoicing currently stores its own customer records.
+change where Invoicing currently stores its own billee records.
 
 ## How Identity authorizes Profile access
 
