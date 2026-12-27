@@ -51,6 +51,28 @@ sign-up. [Email registration](../email-registration.md) binds the code and
 Login to that app. Production delivery needs the corresponding Notification
 template. Each consumer decides which application audiences it accepts.
 
+## Durable field identity
+
+Profile business fields occupy one case-insensitive logical namespace; the
+stored property spelling is preserved. A conditional first create retains the
+submitted authority-defined field names. The Profile endpoint rejects an input
+object with duplicate logical names (including metadata or null occurrences).
+Existing unambiguous Profile rows may contain Pascal or camel names. When an
+already-authorized write merges a logical field, the authority reads the exact
+row internally and retains that field's existing spelling; new distinct fields
+keep their submitted names. The internal lookup does not confer external GET
+permission on a write-only caller.
+
+The merge uses the observed exact durable row ETag, even when the caller omits a
+precondition. A supplied nonempty ETag must match it; wildcard is rejected.
+Concurrent row changes can now return 412 instead of creating alternate case
+columns. This is not an invitation to retry blindly after an uncertain write.
+If a pre-existing row has multiple spellings or a conflicting reserved name,
+GET returns non-cacheable 409 with `Niobium-Profile: ambiguous`; PUT refuses
+without modifying that row. Never infer historical field ownership or silently
+repair/migrate real rows. A storage lookup failure is unavailable, not a missing
+profile; no change to workload/route ownership rules or configuration.
+
 ## Operator configuration
 
 Use the [environment settings guide](../identity-profile-environments.md#profile-grants).
