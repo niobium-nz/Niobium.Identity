@@ -4,6 +4,12 @@
 
 ## Required boundary
 
+<a id="rule-workload"></a>
+
+<!-- rule:workload -->
+Authorize the business action, app and row in the consumer. Obtain a same-tier app-only token for the Profile API. Never forward a user credential. Verify version-specific issuer, audience, tenant and client, require idtyp=app and reject delegated scopes.
+<!-- /rule -->
+
 An integrating service first authorizes the requested operation. Depending
 on the flow it verifies an Identity assertion for first-time registration,
 a service access token for a returning user, or a trusted private producer.
@@ -32,36 +38,61 @@ sequenceDiagram
     end
 ```
 
-The historical route names `tenant` and `user` mean logical App ID and consumer-chosen Profile ID. Invoicing uses the management group GUID as the logical App ID in its own application registry. The Entra directory tenant, API token resource and managed identity client ID each have separate roles. Each listed backend is trusted across all logical applications in its environment. It must validate which apps a user can access. See [consumer onboarding](../profile-applications.md#integrating-a-consumer).
+Read `/profile/{tenant}/{user}` as `/profile/{appId}/{profileId}`.
+Invoicing uses its management group GUID as the logical App ID. See
+[consumer onboarding](../profile-applications.md#integrating-a-consumer)
+for the difference between that ID, the directory tenant, the API resource
+and the managed identity client.
 
 ## Implemented authorization
 
-[Profile](../../src/Niobium.Identity.API.Server/Profile.cs) exposes GET and PUT for `profile/{tenant}/{user}` and passes separate Read/Write operations to [ProfileServiceAuthorizor](../../src/Niobium.Identity.API.Core/ProfileServiceAuthorizor.cs).
+The [Profile Function](../../src/Niobium.Identity.API.Server/Profile.cs)
+passes Read for GET and Write for PUT to
+[ProfileServiceAuthorizor](../../src/Niobium.Identity.API.Core/ProfileServiceAuthorizor.cs).
+The [provider contract](profile-authorization-implementation.md#enforced-boundaries)
+specifies the separate direct-user and workload checks.
 
-The own-profile path uses the published strict Identity assertion parser with the exact route partition as its application audience, then requires the asserted user to match the route user. The previous blank-audience validation is no longer used. This retains explicitly bounded direct Identity-client access; it does not accept a service-issued user token or make it a workload token.
+Signing-key discovery uses an IdentityModel configuration manager owned by
+the authorizer. Metadata requests carry no incoming bearer credential and
+the [named HTTP client](../../src/Niobium.Identity.API.Core/DependencyModule.cs)
+disables redirects. Test refresh and rollover independently in the target
+environment.
 
-The workload path validates RS256 signatures, lifetime, a version-specific exact Entra issuer/audience and application client ID. It requires the configured directory tenant, `idtyp=app`, no delegated `scp`, a trusted caller and the requested read/write permission. An optional app-role requirement further restricts that ACL grant. Missing, duplicate or malformed client configuration fails closed.
+### Consumer adapter checks
 
-Signing-key discovery now uses an instance-owned IdentityModel configuration manager rather than a process-static key set. Metadata requests carry no incoming user token and use the framework's explicit no-redirect policy. Refresh, rollover and live credential configuration still require environment verification; a local static-key test is not rollover evidence.
+Invoicing [registers its Profile adapter](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/src/Niobium.Invoicing.Server/DependencyModule.cs)
+with `AddProfile(useServicePrincipalAuthentication: true)`. Preserve that
+mode. Keep the user-token adapter that forwards `X-IDT` out of this path.
 
-Invoicing registers `AddProfile(useServicePrincipalAuthentication: true)`. Preserve that mode. The separate client-token adapter that forwards `X-IDT` must not be selected for this service-to-service path. The shared Profile token cache must also be reviewed for resource/credential isolation when operating multiple configurations in one process; this service change does not modify that separate adapter.
+Check the consumer's actual package graph and call site. In the
+[5.0.142 service principal adapter](https://github.com/niobium-nz/Niobium/blob/59ca77572d04ce58fc0ed1384420fce05dbbc494/Niobium.Platform.Profile/ServicePrincipalProfileService.cs)
+the token cache is static per closed generic type. The
+[generic Profile client](https://github.com/niobium-nz/Niobium/blob/59ca77572d04ce58fc0ed1384420fce05dbbc494/Niobium.Profile/GenericProfileService.cs)
+uses the route app and row but its merge helper omits the creation
+precondition. Verify isolation between credentials and resources before
+reusing clients. Check HTTP status and conditional semantics for
+[create-only operations](../profile-applications.md#reading-and-creating-a-profile).
 
 ## Configuration and remaining rollout evidence
 
-The [implementation guide](profile-authorization-implementation.md) specifies `IdentityAPIOptions.TrustedProfileClients`, exact caller client IDs, separate operations, optional required roles and the Entra `idtyp` configuration. It intentionally contains no invented live registrations or credentials. Verify the allowlist before production activation; an empty list denies all workload calls.
+Check [deployed grants](../identity-profile-environments.md#scope-and-verification)
+before activation. The [authorization tests](../../src/Niobium.Identity.API.Core.Tests/ProfileAuthorizationTests.cs)
+and [endpoint tests](../../src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs)
+use synthetic credentials.
 
 | Boundary | Verification in this change or still required |
 | --- | --- |
 | Correct signed v1/v2 workload and GET operation across app partitions | Synthetic regression test |
 | Wrong issuer, tenant, audience, signature, algorithm, version or lifetime | Synthetic denial tests |
 | Valid token but unapproved client, delegated token or missing required role | Synthetic denial tests |
-| Read-only caller attempts PUT; explicitly write-enabled caller | Separate synthetic operation tests |
+| PUT by read-only and write-enabled callers | Separate synthetic operation tests |
 | Exact Identity assertion application and own user | Synthetic positive and cross-application/user denial tests |
 | Invoicing-issued user token presented directly to Identity | Synthetic denial test |
 | Metadata transport receives no incoming bearer token | Captured synthetic HTTP request test |
 | Actual Invoicing workload and chosen Profile partition | [TEST registration evidence](rollout-and-acceptance.md#registration-release-evidence) covers one deployed app. Verify other clients and tiers independently. |
 | Signing-key rotation, refresh failure and independent configurations | Required operational verification beyond the static synthetic fixture |
 
-No production Profile mutation is authorized as a verification shortcut. Current-head CI and deployment results belong in the PR evidence; code, passing tests and live authorization configuration are distinct deliverables.
+Keep production verification read-only. Report current-head CI, deployment
+and live authorization results separately in the PR.
 
 [Provider environment isolation](../identity-profile-environments.md) explains why the shared Entra audience is not an environment boundary and how deployment, exact workload grants and data routing fit together.

@@ -13,6 +13,31 @@ or integration comparison requires renewed review. Native automated reviews are
 supplementary; all actual outstanding findings must still be reconciled.
 The independent approver records the formal decision in GitHub.
 
+## Deployment triggers
+
+Inspect the actual event and proposed merge commit before delivery. The
+[verification workflow](../.github/workflows/verify.yml) and [Azure Deployment](../.github/workflows/azure-deploy.yml)
+apply to documentation changes too.
+
+| Event | Expected runs |
+| --- | --- |
+| Push to `feature/**` | Verification. The deployment push glob `*` matches a single segment and omits slash-bearing branch names. |
+| PR targeting `main` | Verification and deployment to shared TEST. |
+| Push to `main` after merge | TEST and PROD jobs can start independently. Both results matter. |
+| Manual Azure Deployment | TEST, plus PROD on `main`. Review the [provisioning effects](identity-profile-environments.md#scope-and-verification) first. |
+
+The older [Azure Pipelines definition](../azure-pipelines.yml) targets
+`master` and an earlier project name. Use the GitHub checks below for
+the current solution.
+
+## Current-head review
+
+<a id="rule-review"></a>
+
+<!-- rule:review -->
+Use feature/ branches. Verify the PR build and authorized TEST deployment. Require exhaustive independent code and security review of every head and changed comparison. Resolve any native findings and verify formal current-head approval. Start a separate pr_approver session when approval is missing. Recheck the merge tree and monitor the reviewed main deployment through production.
+<!-- /rule -->
+
 1. Open or update a ready PR from a feature branch. Confirm the authenticated
    author and request a different reviewer. Use `5he11` for PRs authored by
    `niobium-nz`, and request `niobium-nz` when another account authored the PR.
@@ -33,7 +58,7 @@ The independent approver records the formal decision in GitHub.
    separate `pr_approver` agent or session. Give it the PR URL, base and head SHAs,
    complete diff, check and deployment links, the independent exact-head code and
    security review receipts (including actual configured model/reasoning), and any
-   outstanding findings. Ask for an independent decision. A GitHub reviewer
+   outstanding findings. Include the applicable [design rules and checks](development/agent-guidance.md). Ask for an independent decision. A GitHub reviewer
    request assigns the account. The delivery session starts the review agent.
 4. The approver verifies the authorized GitHub identity and its repository
    permissions. It independently inspects the diff and evidence and submits an
@@ -47,7 +72,7 @@ The independent approver records the formal decision in GitHub.
    The `5he11` connection may merge once these conditions are satisfied. Run
    verification and obtain a fresh decision if the proposed merge tree changes.
 6. Follow the main push's **Azure Deployment** run for the merge commit through
-   the `prod` job's terminal result. Report the commit and result. Investigate
+   the terminal results of both `test` and `prod`. Report the commit and results. Investigate
    any failure through the same feature branch process.
 
 If the handoff fails, record the concrete reason and keep the PR open until a

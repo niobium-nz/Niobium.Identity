@@ -1,0 +1,114 @@
+[
+  {
+    "id": "email",
+    "title": "Request and redeem an email challenge",
+    "guide": "email-registration.md",
+    "terms": ["email", "email challenge", "email code", "verified email", "email registration", "EmailRegistration", "email login", "sign up", "signup", "TestEmailCode", "synthetic login", "email-challenges", "resend limit", "verification code", "EMAIL-VERIFICATION-KEY", "SelfRegistrationLimitPerMinute", "Login.Email"],
+    "paths": ["*EmailLoginRequestHandler*", "*EmailRegistration*", "*EmailChallenges.cs", "*Login.Email.cs", "*IdentityAPIOptions.cs", "scripts/*email_registration.py"],
+    "tests": ["src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs", "src/Niobium.Identity.API.Core.Tests/EmailLoginRequestHandlerTests.cs", "scripts/test_email_registration.py"]
+  },
+  {
+    "id": "notification",
+    "title": "Check production verification email delivery",
+    "guide": "production-email-setup.md",
+    "terms": ["Notification", "production email", "mail delivery", "email delivery", "NotificationEmailCodeSender", "Resend", "notifycommand", "Service Bus", "EmailVerification", "sender assignment", "template", "verification email"],
+    "paths": ["*NotificationEmailCodeSender.cs", "infra/notification-sender.bicep", "scripts/*notification_sender.py"],
+    "tests": ["scripts/test_notification_sender.py", "src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs"]
+  },
+  {
+    "id": "login",
+    "title": "Change login handlers and signed assertions",
+    "guide": "authentication/authentication-contract.md",
+    "terms": ["/auth", "login", "login handler", "password", "PIN", "basic authentication", "sign in", "assertion", "authentication", "bearer assertion", "authentication handler", "AccessTokenIssuer", "IDTokenIssuer", "GroupSid", "Identity assertion", "OAuthLoginRequestHandler", "credential", "authentication domain"],
+    "paths": ["src/Niobium.Identity.API.Abstractions/*.cs", "*Authenticator.cs", "*Authenticate.cs", "*AuthenticationDomain.cs", "*HttpRequestExtensions.cs", "*LoginRequestHandler*.cs", "*Core/DependencyModule.cs", "*Server/host.json"],
+    "tests": ["src/Niobium.Identity.API.Core.Tests/PasswordLoginRequestHandlerTests.cs", "src/Niobium.Identity.API.Core.Tests/EmailLoginRequestHandlerTests.cs", "src/Niobium.Identity.API.Core.Tests/OAuthLoginRequestHandlerTests.cs", "src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs"]
+  },
+  {
+    "id": "exchange",
+    "title": "Separate Identity assertions from service token exchange",
+    "guide": "authentication/architecture.md",
+    "terms": ["OAuth", "RFC 8693", "token exchange", "exchange endpoint", "/token", "MCP", "service token", "application access token", "PKCE", "Channel.Identity", "Platform.Identity", "service login", "entitlement", "headless", "integration architecture"],
+    "paths": ["*Server/DependencyModule.cs", "*Server/Program.cs", "*Core/AuthenticationDomain.cs", "docs/authentication/README.md", "docs/authentication/authentication-contract.md"],
+    "tests": ["src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs", "src/Niobium.Identity.API.Core.Tests/ProfileAuthorizationTests.cs"]
+  },
+  {
+    "id": "applications",
+    "title": "Choose application IDs and account links",
+    "guide": "profile-applications.md",
+    "terms": ["App ID", "logical application", "add an application", "new application", "register an app", "application GUID", "consumer integration", "biller registration", "Profile ID", "account linking", "account linkage", "Login.User", "link accounts", "management group", "existing account"],
+    "paths": ["*Core/Login.cs", "*Core/User.cs", "*Core/AuthenticationDomain.cs", "*Core/EmailRegistration.cs"],
+    "tests": ["src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs", "src/Niobium.Identity.API.Core.Tests/ProfileAuthorizationTests.cs"]
+  },
+  {
+    "id": "profile",
+    "title": "Read, create and merge Profile rows",
+    "guide": "profile-applications.md",
+    "terms": ["Profile", "Profile API", "Profile endpoint", "Profile create", "create a Profile", "GetProfile", "SetProfile", "If-None-Match", "If-Match", "Profile ETag", "Profile merge", "missing profile", "Niobium-Profile", "ProfileRepository", "Profile row", "concurrent insert", "create-only"],
+    "paths": ["*Server/Profile.cs", "*BearerForbidResult.cs", "*ProfileRepository.cs", "*ProfileEndpointTests.cs"],
+    "tests": ["src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs"]
+  },
+  {
+    "id": "grants",
+    "title": "Authorize direct users and trusted Profile clients",
+    "guide": "authentication/profile-authorization-implementation.md",
+    "terms": ["Profile grant", "Profile grants", "Profile authorization", "trusted client", "trusted workload", "PROFILE_APP_CLIENT_IDS", "PROFILE_APP_CAN_READ", "PROFILE_APP_CAN_WRITE", "PROFILE_APP_REQUIRED_ROLE", "ProfileWorkloadClient", "TrustedProfileClients", "ProfileServiceAuthorizor", "app role", "own profile", "direct user", "roleless", "workload policy", "permission grant", "profile client"],
+    "paths": ["*ProfileServiceAuthorizor.cs", "*IdentityAPIOptions.cs", "*Server/Profile.cs", "*BearerForbidResult.cs", "scripts/*profile_grants.py", "*ProfileEnvironmentTests.cs", ".github/workflows/azure-deploy.yml", "infra/scripts/SetAppSettings.ps1"],
+    "tests": ["src/Niobium.Identity.API.Core.Tests/ProfileAuthorizationTests.cs", "src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs", "scripts/test_profile_grants.py"]
+  },
+  {
+    "id": "workload",
+    "title": "Call Profile from a backend",
+    "guide": "authentication/profile-workload-trust.md",
+    "terms": ["Profile workload", "service principal", "managed identity", "app-only token", "Entra", "workload token", "workload identity", "idtyp", "appid", "azp", "X-IDT", "metadata refresh", "signing key rollover", "service to service", "Profile resource"],
+    "paths": ["*Core/ProfileServiceAuthorizor.cs", "*Core/DependencyModule.cs", "*ProfileAuthorizationTests.cs"],
+    "tests": ["src/Niobium.Identity.API.Core.Tests/ProfileAuthorizationTests.cs"]
+  },
+  {
+    "id": "environment",
+    "title": "Keep Identity deployment and data in one environment",
+    "guide": "identity-profile-environments.md",
+    "terms": ["environment", "tier", "PROD", "TEST deployment", "Azure Deployment", "deployment", "environment isolation", "Azure naming", "resource group", "Table endpoint", "StorageTableOptions", "AzureWebJobsStorage", "Bicep", "force_provision", "azd", "Profile settings", "GitHub environment", "ProfileEnvironmentBoundary", "identity-profile-environments", "custom domain", "vault reference", "Key Vault", "deployment routing"],
+    "paths": ["config/identity-profile-environments.json", "*ProfileEnvironment*.cs", "src/Niobium.Identity.API.Core/Niobium.Identity.API.Core.csproj", "*Server/Properties/*", "infra/*", "scripts/*identity_environment.py", "scripts/*profile_grants.py", "scripts/*email_registration.py", "azure.yaml", ".github/workflows/azure-deploy.yml"],
+    "tests": ["src/Niobium.Identity.API.Core.Tests/ProfileEnvironmentTests.cs", "scripts/test_identity_environment.py", "scripts/test_profile_grants.py"]
+  },
+  {
+    "id": "models",
+    "title": "Preserve stored keys and public contracts",
+    "guide": "model-contracts.md",
+    "terms": ["model", "model contract", "Table model", "Table key", "partition key", "row key", "EntityKey", "storage key", "Login key", "User key", "Profile partition", "key builder", "serialized shape", "wire contract", "legacy row", "normalization", "fingerprint", "file reference", "Table mapping", "model rename", "RegistrationID"],
+    "paths": ["*Core/Login.cs", "*Core/Login.Email.cs", "*Core/User.cs", "*Core/ProfileRepository.cs", "*Core/LoginRequestHandler.cs", "*Core/PasswordLoginRequestHandler.cs", "*Core/OAuthLoginRequestHandler.cs"],
+    "tests": ["src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs", "src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs"]
+  },
+  {
+    "id": "build",
+    "title": "Build, test and update dependencies",
+    "guide": "development/build-and-test.md",
+    "terms": ["build", "test suite", "testing", "regression tests", "Azurite", "MSTest", "dotnet", ".NET 10", "Microsoft.Testing.Platform", "package upgrade", "package reference", "framework upgrade", "framework package", "NuGet", "dependency", "dependencies", "restore", "CI", "verify workflow", "service registration", "dependency injection", "host startup"],
+    "paths": ["src/*/*.csproj", "Niobium.Identity.API.slnx", "global.json", "*DependencyModule.cs", "*Server/Program.cs", "*Server/host.json", "*Server/Properties/*", ".github/workflows/verify.yml", ".editorconfig", ".vscode/*", "docs/framework-package-upgrade-2026-12.md", "docs/development/project-inventory.md"],
+    "tests": ["src/Niobium.Identity.API.Core.Tests/Niobium.Identity.API.Core.Tests.csproj", "scripts/test_identity_environment.py"]
+  },
+  {
+    "id": "rollout",
+    "title": "Verify release readiness across services",
+    "guide": "authentication/rollout-and-acceptance.md",
+    "terms": ["rollout", "release evidence", "acceptance", "activation", "cutover", "Portal", "release readiness", "consumer adoption", "production verification", "registration evidence", "migration checklist", "key rotation", "live verification"],
+    "paths": ["docs/authentication/README.md", "docs/framework-package-upgrade-2026-12.md", ".github/workflows/azure-deploy.yml", "azure.yaml"],
+    "tests": ["scripts/test_identity_environment.py", "scripts/test_email_registration.py", "scripts/test_notification_sender.py"]
+  },
+  {
+    "id": "review",
+    "title": "Hand off independent PR approval and delivery",
+    "guide": "pr-approval-handoff.md",
+    "terms": ["feature branch", "feature branches", "pull request", "PR", "PR approval", "reviewer", "pr_approver", "approval", "formal review", "review handoff", "native review", "merge", "delivery", "GitHub review", "main branch", "branch protection"],
+    "paths": ["AGENTS.md", ".github/workflows/*.yml", "azure-pipelines.yml"],
+    "tests": ["scripts/test_identity_environment.py", "scripts/test_notification_sender.py"]
+  },
+  {
+    "id": "documentation",
+    "title": "Update guidance and automatic reminders",
+    "guide": "development/agent-guidance.md",
+    "terms": ["documentation", "AGENTS.md", "routing rules", "doc index", "agent guidance", "context hook", "documentation routes"],
+    "paths": ["AGENTS.md", ".codex/hooks.json", "scripts/doc_context.py", "scripts/generate_docs.py", "docs/routes.json", "docs/README.md", "docs/development/project-inventory.md", "*/AGENTS.md"],
+    "tests": ["scripts/test_documentation.py"]
+  }
+]

@@ -12,7 +12,8 @@ mapping into authentication business code.
 Models own identity encoding, normalized lookup values, serialized formats and
 file-path conventions. Keep implementation helpers private behind meaningful
 factory/lookup/comparison operations. Domains own authentication policy, allowed
-transitions and persistence; flows coordinate them. A private encoding helper
+transitions and persistence decisions. Flows coordinate them and adapters
+map and persist the records. A private encoding helper
 must not become a hidden authorization or credential-access decision.
 
 The mapper enumerates public instance properties, including computed values.
@@ -21,7 +22,15 @@ materialization requirements, and verify old rows through the actual adapter.
 
 ## Registration and Profile keys
 
-Keep the existing key builders and wire values when changing the models.
+<a id="rule-models"></a>
+
+<!-- rule:models -->
+Use business property names with EntityKey attributes. Models own encoding and normalization, domains own transitions and framework adapters map storage. Preserve existing Login, User and Profile keys, wire values and public names. Plan compatibility separately for legacy renames.
+<!-- /rule -->
+
+The existing Login properties `PartitionKey` and `RowKey` are legacy names.
+Keep the key builders and wire values. The User model illustrates business
+names with `Prefix` and `ID`.
 A logical application is the scope selected when registering a login.
 Several applications may share one deployed service.
 
@@ -64,4 +73,8 @@ supersedes earlier proposals to store client-to-partition pairs.
 
 Any future rename of legacy public members requires its own compatibility
 rollout preserving lookup ranges, normalization, serialized values and
-the consumed Profile and OpenID APIs. These contracts require no migration.
+the consumed Profile and OpenID APIs. Exercise old and new keys using the
+[email registration](../src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs)
+and [Profile endpoint](../src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs)
+fixtures on [loopback Azurite](development/build-and-test.md#reproduce-verification-locally).
+The current key contract requires no migration.

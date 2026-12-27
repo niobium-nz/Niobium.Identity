@@ -2,35 +2,51 @@
 
 [Documentation index](README.md) | [Architecture](architecture.md)
 
-## Observed authentication API, not a new OAuth endpoint
+<a id="observed-authentication-api-not-a-new-oauth-endpoint"></a>
 
-The [Authenticate Function](../../src/Niobium.Identity.API.Server/Authenticate.cs) accepts GET and POST on the `auth` route declared by `Constants.DefaultIDTokenEndpoint`. The [host configuration](../../src/Niobium.Identity.API.Server/host.json) sets an empty route prefix. [Authenticator](../../src/Niobium.Identity.API.Core/Authenticator.cs) reads the authorization credentials, selects a login handler and returns an authentication result. This is not an OIDC authorization endpoint or the service's RFC 8693 token endpoint.
+## Authenticate at /auth
 
-| Result in the inspected handler | Response |
+<a id="rule-login"></a>
+
+<!-- rule:login -->
+Preserve the /auth Basic envelope, registered password and email handlers and bearer response header. Resolve an active user before issuance. Validate the signature, issuer, lifetime, single exact App ID audience, matching GroupSid and nonempty user Sid. Keep credentials out of URLs and logs.
+<!-- /rule -->
+
+The [Authenticate Function](../../src/Niobium.Identity.API.Server/Authenticate.cs)
+accepts GET and POST on `/auth`. The [host](../../src/Niobium.Identity.API.Server/host.json)
+uses an empty route prefix. Send credentials only over HTTPS in the
+Authorization header. Use POST for new integrations. The
+[credential reader](../../src/Niobium.Identity.API.Core/HttpRequestExtensions.cs)
+decodes Base64 as UTF-8 and splits on the first colon. Preserve the remaining
+credential, including its method prefix and any additional colons.
+
+[Core](../../src/Niobium.Identity.API.Core/DependencyModule.cs) registers two
+Basic handlers. [Password](../../src/Niobium.Identity.API.Core/PasswordLoginRequestHandler.cs)
+uses `<app-guid>|<username>:PIN:<password>` for an existing username Login.
+[Verified email](../email-registration.md#consumer-contract) starts with a
+separate POST to `/applications/{app-guid}/email-challenges` and redeems
+`EMAIL:` credentials through `/auth`. A successful email challenge request
+returns 202. The [abstract OAuth handler](../../src/Niobium.Identity.API.Core/OAuthLoginRequestHandler.cs)
+has tests but no registered provider here.
+
+| [Authenticator](../../src/Niobium.Identity.API.Core/Authenticator.cs) branch | HTTP response |
 | --- | --- |
-| Credentials cannot be parsed | HTTP 400 |
-| No matching login handler | HTTP 501 |
-| A challenge is returned | HTTP 403 with `WWW-Authenticate` carrying the challenge kind and subject |
-| A user and application are authenticated | HTTP 200 with a bearer assertion in the `Authorization` response header |
-| No successful authentication result | HTTP 401 |
+| Authorization header parser returns false | 400 |
+| No registered handler matches | 501 |
+| Handler returns a challenge | 403 with `WWW-Authenticate` carrying the kind and subject |
+| Authenticated user and application, successful issuance and audit | 200 with a bearer assertion in the `Authorization` response header |
+| Handler returns neither success nor a challenge | 401 |
 
-Exceptions raised by dependencies also pass through the host's error handling; the table is not a promise of every deployed error shape. The existing framework Channel `RequestIDTokenAsync` reads these headers. Moving the **service token exchange** to JSON does not silently change Identity's authentication/challenge API.
+The 403 and 401 rows describe handler results. Both
+registered handlers can throw on rejected credentials. Invalid Base64 can
+also throw during decoding. Check host error handling for exceptions before
+assuming an HTTP status. The Channel client reads the response headers.
 
-The [Core composition](../../src/Niobium.Identity.API.Core/DependencyModule.cs)
-registers the existing password handler and [verified email](../email-registration.md).
-Request a code from `POST /applications/{app-guid}/email-challenges`. Complete
-the same browser transaction through `POST /auth`. Production uses Notification.
-In TEST use the [Login inspection procedure](../email-registration.md#test-inspection) for the exact address and app. OAuth provider
-source alone does not enable provider sign-in.
-
-The existing [challenge Function](../../src/Niobium.Identity.API.Server/EmailChallenges.cs)
-sets `Cache-Control: no-store`. The [legacy assertion response helper](https://github.com/niobium-nz/Niobium/blob/15f1f77b19f4880993d32459e706adbaa0ca22cc/Niobium.Platform.Identity/HttpRequestExtensions.cs#L9-L13)
-sets `Authorization` and exposes it to the browser; it does not itself set a
-response cache directive. Do not claim the issuer's `/auth` response carries
-the shared `/token` cache contract. The new shared credential client requests
-no-store and disables redirects. Explicit issuer assertion-response caching
-behavior is separate follow-up work, not a prerequisite or a runtime change
-in this consumer migration.
+The [challenge Function](../../src/Niobium.Identity.API.Server/EmailChallenges.cs)
+sets `Cache-Control: no-store`. The [assertion response helper](https://github.com/niobium-nz/Niobium/blob/59ca77572d04ce58fc0ed1384420fce05dbbc494/Niobium.Platform.Identity/HttpRequestExtensions.cs#L9-L13)
+sets and exposes `Authorization` without setting a cache directive.
+Verify the issuer response separately from the consumer's `/token` cache
+policy. Use clients configured to request no-store and reject redirects.
 
 ## Service-owned challenge flow - required target
 
@@ -41,12 +57,14 @@ sequenceDiagram
     participant ID as Headless Identity
     participant AS as Service authorization server
     User->>UI: Start login within service transaction
-    UI->>ID: Authentication request for registered integration
-    alt Challenge required
-        ID-->>UI: Opaque email challenge ID
-        UI-->>User: Request challenge response
-        User->>UI: Challenge response
-        UI->>ID: Complete authentication for same integration
+    alt Verified email
+        UI->>ID: POST email-challenges for selected app
+        ID-->>UI: 202 with challenge ID
+        UI-->>User: Request eight-digit code
+        User->>UI: Code for this transaction
+        UI->>ID: POST /auth with app, mailbox, challenge and code
+    else Existing password account
+        UI->>ID: POST /auth with app and password credentials
     end
     ID-->>UI: Signed integration-bound assertion
     UI->>AS: Assertion bound to protected login transaction
@@ -54,30 +72,38 @@ sequenceDiagram
     AS-->>UI: Complete authorized service transaction
 ```
 
-Check the actual registration and delivery configuration for each application before activation. Keep credentials and assertions out of query strings, logs and analytics. The service must bind the result to the correct login transaction and browser context; an arbitrary successful assertion submission is not sufficient to complete someone else's authorization request.
+Keep the result bound to the original browser transaction. Never put
+credentials or assertions in a query string, log or analytics event.
+Verify [production delivery](../production-email-setup.md) separately.
+In TEST use [private Login inspection](../email-registration.md#test-inspection).
 
 ## Assertion contract
 
-The existing object informally called an ID token is treated by this design as a **proprietary signed JWT authentication assertion**, not as a certified OIDC ID Token. The RFC 8693 subject token type is `urn:ietf:params:oauth:token-type:jwt`.
+Identity returns a proprietary signed JWT authentication assertion. Its
+RFC 8693 subject token type is `urn:ietf:params:oauth:token-type:jwt`.
+Treat OIDC discovery, public key distribution and rotation as separate
+deployment questions.
 
-| Contract element | Source observation and required validation |
+The [Core reference](../../src/Niobium.Identity.API.Core/Niobium.Identity.API.Core.csproj)
+selects the package. The checks below use its [5.0.142 assertion parser](https://github.com/niobium-nz/Niobium/blob/59ca77572d04ce58fc0ed1384420fce05dbbc494/Niobium.Platform.Identity/PrincipalParser.cs)
+and the local [issuer](../../src/Niobium.Identity.API.Core/AuthenticationDomain.cs).
+Recheck the actual package in each consumer.
+
+| Contract element | Required check |
 | --- | --- |
-| Authenticated subject | `AuthenticationDomain` passes the Identity user's ID to the builder. The 5.0.0 validator requires one valid nonempty `ClaimTypes.Sid`. |
-| Integration | The domain passes the application GUID as audience and tenant argument. The 5.0.0 validator requires the exact registered integration audience and one matching `ClaimTypes.GroupSid`. |
-| Issuer | A service validates the configured Identity issuer. The inspected shared builder reads `AccessTokenIssuer` even on its RSA signing path; configuration names are not proof that issuer values agree. |
-| Signature and key | The 5.0.0 validator accepts RSA-SHA256 for Identity assertions. The inspected shared builder uses HMAC when `AccessTokenSecret` is set and RSA otherwise. Verify the signing mode in Identity's resolved package and configuration. |
-| Validity | The 5.0.0 strict exchange parser requires expiry, validates the applicable validity bounds and uses a one-minute clock skew. Verify the parser used at each service call site. |
-| Audience shape | The strict parser requires a single exact, lowercase D-format application GUID. It rejects blank or multiple audiences. |
-| Replay | The exchange permits assertion reuse within the validated lifetime for the access-token refresh flow. Document and test changes to that contract if a service introduces one-time assertions. |
-
-Identity pins [Niobium.Platform.Identity 5.0.0](../../src/Niobium.Identity.API.Core/Niobium.Identity.API.Core.csproj). Validate the packaged implementation before claiming a deployed wire shape. There is no evidence here of a deployed OIDC discovery endpoint or JWKS rotation service. Public-key publication, active/retiring key selection and rotation are release work, not features supplied by this documentation.
+| Subject | Require exactly one nonempty user GUID in `ClaimTypes.Sid`. Identity checks the User is present and active before issuance. |
+| Application | Require one exact lowercase D-format App GUID in `aud` and one matching `ClaimTypes.GroupSid`. Reject blank or multiple audiences. |
+| Issuer | Match the builder's `AccessTokenIssuer` to the validator's `IDTokenIssuer`. |
+| Signature | Require RS256 with the tier's RSA public key. The shared builder selects HMAC when `AccessTokenSecret` is set. Verify RSA configuration at the issuer. |
+| Validity | The parser requires expiry and validates time bounds with one minute of clock skew. |
+| Reuse | The application exchange permits assertion reuse during its verified lifetime. Email codes are single-use. Test consumer renewal before changing either contract. |
 
 ### Handing off assertion verification
 
 1. The Identity operator confirms signing mode and the effective issuer for
-   this tier. In [5.0.0](https://github.com/niobium-nz/Niobium/blob/15f1f77b19f4880993d32459e706adbaa0ca22cc/Niobium.Platform.Identity/BearerTokenBuilder.cs#L76),
+   this tier. In the [5.0.142 builder](https://github.com/niobium-nz/Niobium/blob/59ca77572d04ce58fc0ed1384420fce05dbbc494/Niobium.Platform.Identity/BearerTokenBuilder.cs),
    `IdentityServiceOptions.AccessTokenIssuer` supplies the issuer for the RSA
-   assertion. Both issuer settings [default to `niobium.platform`](https://github.com/niobium-nz/Niobium/blob/15f1f77b19f4880993d32459e706adbaa0ca22cc/Niobium.Identity/Constants.cs).
+   assertion. Both issuer settings [default to `niobium.platform`](https://github.com/niobium-nz/Niobium/blob/59ca77572d04ce58fc0ed1384420fce05dbbc494/Niobium.Identity/Constants.cs).
    Confirm overrides before handing off the exact value.
 2. Give the consumer the matching **public** RSA key for that tier in PEM
    format. Keep private signing material in Identity. An issuer string
@@ -111,7 +137,8 @@ sequenceDiagram
     API->>API: Validate service issuer, resource and authorization
 ```
 
-The following is a target wire example. Its values are placeholders; the endpoint is on the integrating service, not Identity. The form must be correctly URL-encoded by a client library.
+Send the form to the integrating service. This example uses placeholders.
+Use a client library to encode the form.
 
 ```http
 POST /token HTTP/1.1
@@ -129,14 +156,41 @@ grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&client_id=R
 }
 ```
 
-The response uses an illustrative lifetime. Use the service's approved lifetime in production. Successful token responses and errors must not be cached. Read the token from the JSON response. Framework 5.0.0 uses the configured endpoint, which defaults to `/token`. Invoicing uses `/token` for the application exchange. Its separate `/oauth/token` endpoint redeems an MCP authorization code with PKCE. Each management group is a [registered application](../profile-applications.md) with its own expected assertion audience.
+The lifetime is illustrative. Use the approved service lifetime. Read the
+access token from the JSON response and prevent caching of success and error
+responses. Invoicing uses `/token` for this exchange. Its `/oauth/token`
+endpoint handles MCP authorization separately.
 
-The shared exchange accepts registered **public** clients, a single explicit HTTPS resource, a JWT subject token and an access-token result. The initial 5.0.0 handler supported one app audience and used the requested resource as the issued audience. The later shared migration allows a registered logical-app selection and configured internal JWT audience distinct from the public resource. Strict signed app verification is unchanged. Resource permission claims still come from existing role data and `IEntitlementDescriptor`; returning no grants is not a token issuance veto. It rejects `scope`, `audience`, actor tokens and supplied confidential-client credentials. Confidential integrations require service-owned client authentication. Keep their secrets on the server.
+The [shared middleware](https://github.com/niobium-nz/Niobium/blob/59ca77572d04ce58fc0ed1384420fce05dbbc494/Niobium.Platform.Identity/AccessTokenMiddleware.cs)
+accepts registered public clients, one explicit HTTPS resource and a JWT
+subject token. Keep the following checks in the consuming service.
 
-For scope-aware service grants, compute the allowed intersection of the request, client registration, resource policy and authenticated user's service entitlements. Identity does not decide service scopes. Invoicing enforces MCP scope policy separately. Keep MCP scope requests out of the generic exchange.
+- Select a registered application. A multi-app deployment needs the configured
+  selector header. Validate the signed audience and application claim against
+  that selection. The internal service JWT audience may differ from the public
+  exchange resource.
+- Reject `scope`, `audience`, actor tokens and confidential-client credentials.
+  Keep client authentication and scope-aware policy on the consumer's authorization
+  server. For MCP, intersect requested permissions with client, resource and
+  user policy.
+- Apply any registration eligibility check separately. Existing roles and
+  `IEntitlementDescriptor` determine resource permissions. A token can carry
+  no grants. Check permissions again at the resource.
+- Review error handling in both consumer and client before changing
+  `UseRfc8693SubjectTokenErrors`. A dependency upgrade alone cannot establish
+  which behavior is active on another host.
 
 ## Client and transport integration
 
-`Niobium.Channel.Identity` implements the authentication/exchange client; `Niobium.Channel.Identity.Blazor` supplies UI integration. Services own their branding and challenge presentation. The verified-email client calls the configured application's challenge endpoint and redeems the eight-digit code through this issuer's existing `/auth` contract. The upstream assertion still comes in its `Authorization` response header; only the application exchange uses form POST and OAuth JSON. Do not add GET compatibility to the consuming service or reinvent either client flow. Server-side multi-user login transactions must not reuse process-wide saved credentials from the existing default Channel authenticator.
+Use `Niobium.Channel.Identity` for authentication and exchange and
+`Niobium.Channel.Identity.Blazor` for UI integration. Keep branding and
+challenge presentation in the consumer. Preserve the distinction between
+the issuer's bearer response header and the exchange's form POST and JSON.
+Use a separate transaction per user on a multi-user server. Never reuse a
+process-wide saved credential between users.
 
-Framework 5.0.0 exchanges form POST requests for JSON responses. The native client uses the shared redirect policy and the Blazor integration sets the per-request browser redirect option to `error`. Configure equivalent safeguards for clients constructed directly. The framework suite verified repeated validation with the same RSA public key and native redirect-policy composition. Verify redirects and retries with the service's actual HTTP configuration during adoption. [Framework CI](https://github.com/niobium-nz/Niobium/actions/runs/48728492589)
+Verify redirect blocking, retries and response handling with the actual
+HTTP configuration. Set browser redirects to `error` and disable automatic
+native redirects. The [historical framework CI run](https://github.com/niobium-nz/Niobium/actions/runs/48728492589)
+covered repeated validation with one RSA public key and native redirect
+policy composition. Test both again on adoption.

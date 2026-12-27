@@ -16,6 +16,12 @@ Both keys must be nonempty GUIDs.
 
 ## Enforced boundaries
 
+<a id="rule-grants"></a>
+
+<!-- rule:grants -->
+A direct assertion must match the route app and subject. A trusted Entra app-only caller needs an authenticated client ID, operation grant and any required role across every app in that tier. Reject invalid or duplicate policy. Keep consumer-specific permissions in the consumer.
+<!-- /rule -->
+
 **A listed backend is trusted across all Profile partitions in its environment.**
 For example, backend clients B1 and B2 can both read the same profile in A1 or A2
 when they have read access. The same row key in A1 and A2 still addresses
@@ -43,7 +49,9 @@ business action, app and row before calling Identity.
 **Direct users** still need a signed Identity assertion whose application
 matches the route and whose subject matches the Profile ID. A consumer
 access token cannot use this path. Trusted workload permissions never flow
-to users. The application and subject checks use the Niobium 5.0.0 parser.
+to users. The [strict assertion parser](authentication-contract.md#assertion-contract)
+verifies the signed application claim and audience. The authorizer then
+checks the subject. This path supports both GET and PUT on that same pair.
 
 **Email sign-up** accepts any nonempty logical App GUID independently of
 workload permissions. Adding or removing a Profile client does not change
@@ -87,9 +95,12 @@ hosted workflow applies the same permissions and optional role to all clients.
 | `CanWrite` | Permit PUT across apps |
 | `RequiredRole` | Optional exact Entra application role in addition to client membership |
 
-The [runtime](../../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
-rejects missing, empty and duplicate clients, invalid grants or missing
-tenant/resource configuration for workload calls. The new setting namespace
+The [runtime policy](../../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
+denies all workload calls if a client entry is missing or repeated, lacks a
+nonempty client GUID or operation, or supplies a blank required role. A
+missing tenant or resource also denies workload calls. Runtime entries
+can have different permissions. The deployment helper applies the same
+flags and optional role to every listed client. The new setting namespace
 prevents old partition-specific entries from silently granting wider access.
 Configure [the optional `idtyp` claim](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference)
 on the Profile resource so Identity can distinguish app-only tokens.
@@ -100,6 +111,6 @@ on the Profile resource so Identity can distinguish app-only tokens.
 cover signed v1/v2 callers, different environments, roles, invalid tokens
 and direct user boundaries. [Endpoint tests](../../src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs)
 exercise multiple clients across apps, removal of a client, unchanged row keys,
-concurrent inserts and ETags. Run the Core tests with `IDENTITY_AZURITE=true`
-and Azurite Table on loopback port 10002. Local checks use synthetic tokens
+concurrent inserts and ETags. Follow [the Core test commands](../development/build-and-test.md#reproduce-verification-locally)
+with `IDENTITY_AZURITE=true` and Azurite Table on loopback port 10002. Local checks use synthetic tokens
 and disposable storage. Production checks never mutate profiles.

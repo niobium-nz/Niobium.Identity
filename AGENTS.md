@@ -1,57 +1,29 @@
 # Working in Niobium.Identity
 
-Read [model names and contract ownership](docs/model-contracts.md) before adding or
-changing a Table model, key, fingerprint, serialized shape or file reference.
-Use business property names with EntityKey attributes. Models privately own their
-representation; domains own business rules and transitions, flows coordinate,
-and framework adapters map/persist. Keep existing key/wire values compatible and
-follow the documented separate rollout for legacy public contract renames.
+## Start, resume and hand off
+
+1. Confirm the repository, branch, target base, HEAD and `git status --short`. Preserve unrelated work. Read any instructions in the directories you plan to change.
+2. **Before design or edits**, run `python3 scripts/doc_context.py --task 'short task description'` from the repository root. Use public terms only. Include planned repository-relative paths and tests, for example `python3 scripts/doc_context.py src/Niobium.Identity.API.Server/Profile.cs`. Repeat on resume, scope changes and before handoff. Follow the [agent guidance](docs/development/agent-guidance.md) even when a hook supplied a reminder.
+3. Read each matched section and inspect its callers, current implementation and regression checks. For missing matches consult the [task index](docs/README.md) and improve the route. State the rule, behavior to preserve and regression check in the plan and handoff. Distinguish owner decisions, implementation and dated evidence. Report discrepancies before changing behavior. Keep documentation work separate from runtime fixes.
+
+## Design and verification
+
+- Keep [Identity headless](docs/authentication/architecture.md). Consumers own their supported applications, business authorization, login UI and exchange endpoints. Identity signs assertions for one logical App ID. Keep consumer names, roles and app lists out of Identity policy and settings.
+- [Verified email](docs/email-registration.md) works for any nonempty App GUID independently of Profile grants. Use synthetic TEST fixtures and inspect only their exact Login rows privately. Never store readable codes in production Login or send production smoke emails.
+- Check the [application contract](docs/profile-applications.md) and [workload policy](docs/authentication/profile-authorization-implementation.md). List only clients trusted across all apps in that tier. Check the authenticated client, operation and optional role. Keep route App IDs for storage and direct user assertions. Update [settings](docs/identity-profile-environments.md#profile-grants) and deployment tests with `PROFILE_APP_CLIENT_IDS` changes.
+- Read [model contracts](docs/model-contracts.md) before changing a Table model, key, fingerprint, serialized shape or file reference. Use business names with EntityKey attributes. Models own representation, domains own transitions, flows coordinate and adapters persist. Preserve stored and public values. Follow the separate compatibility rollout for legacy public names.
+
+<a id="azure-resource-naming"></a>
+<a id="github-environment-settings"></a>
+<a id="niobium-wide-integration-environment-boundary"></a>
+
+## Environment safety
+
+- Follow the [environment boundary and Azure naming](docs/identity-profile-environments.md) across Niobium integrations. Keep workload, endpoint, grants, data and fixtures in one tier. Fail closed on mismatches. Never borrow PROD data or grants for TEST. Document the per-tier mapping, checks and remaining gaps for dependency changes. Use consistent GitHub variable and secret names across tiers, with `TEST_` reserved for test inputs including read-only production checks.
+- Keep credentials, tokens, codes, mailbox and profile data out of commands, prompts, examples, logs and evidence. Inspect scripts before running them. Use [local verification](docs/development/build-and-test.md), update the owning guides and tests, review the complete diff and run `git diff --check`. Report actual results, skips and limits.
 
 ## PR review and delivery
 
-Use the `feature/` prefix for new branches. Follow the [PR approval handoff](docs/pr-approval-handoff.md) for PRs
-and reviewed merges into `main`. When `niobium-nz` authored the PR, request
-`5he11` as reviewer. If the current head lacks a valid formal approval,
-explicitly start a separate `pr_approver` agent or session to make an independent
-GitHub review decision. Requesting a reviewer in GitHub only assigns the account.
+Use `feature/` branches and the [PR approval handoff](docs/pr-approval-handoff.md) for changes targeting `main`. Documentation PRs can deploy to shared TEST. Main pushes can deploy TEST and PROD. Never push directly to main, bypass protection, fabricate status, self-approve or change production data for verification.
 
-Keep implementation and approval in separate sessions. The delivery session
-owns verification, review fixes, the merge after approval, and monitoring the
-resulting deployment. Preserve the restrictions on direct pushes to `main`,
-fabricated status, self-approval, and production data changes.
-
-## Azure resource naming
-
-Use `rg-niobium-<service-slug>-<env>` for resource groups and
-`<prefix>-<abbr>-<env>` for named service resources such as Functions and
-vaults. Functions deployment packages use `<prefix>sts<env>` and application
-data uses `<prefix>std<env>`. The `AzureWebJobsStorage` Blob and Table endpoints
-in `infra/main.bicep` use the `std` account.
-Identity uses the service slug `identity` and compact prefix `niobiumidentity`.
-[Azure naming guide](https://github.com/niobium-nz/Niobium.DevOps/blob/f437f5a77dbec45296c0586b5bbe828d36eeb38b/docs/azure-resource-naming.md) · [Current DevOps documentation](https://github.com/niobium-nz/Niobium.DevOps/tree/main/docs)
-
-## GitHub environment settings
-
-Use the same variable or secret name for the same purpose in every GitHub
-environment. Each environment owns its values. Use `TEST_` for inputs consumed only by tests, including read-only production checks.
-Follow [the application contract](docs/profile-applications.md) and update the
-[Profile settings guide](docs/identity-profile-environments.md#profile-grants)
-and deployment tests when changing `PROFILE_APP_CLIENT_IDS`. Only list
-workloads trusted across every logical app in that environment. Check the
-authenticated client, operation and optional role. The consumer selects
-its permitted apps. Keep the route App ID for storage and user assertions.
-Email registration must work without a Profile grant or an app list.
-Keep consumer-specific examples in the integration guides. Avoid consumer
-names, business roles and App ID lists in Identity settings and authorization
-logic. [TEST verification](docs/email-registration.md#test-inspection) reads
-the synthetic Login code privately. Never store readable codes in production
-Login or send them from automated production smoke checks.
-
-## Niobium-wide integration environment boundary
-
-For every Niobium service integration, keep the consumer's environment, workload identity,
-provider endpoint, authorization grants, backing data and fixtures aligned. Fail closed on
-missing or inconsistent routing; never fall back to production for TEST or copy production
-grants/data to repair TEST. Maintainers changing a dependency must document the per-tier
-mapping, how it is verified and what is not verified. This repository implements the
-[Identity Profile environment contract](docs/identity-profile-environments.md).
+When `niobium-nz` authored the PR, request `5he11`. Otherwise request `niobium-nz`. Verify assignment. If the current head lacks valid formal approval, explicitly start a separate `pr_approver` agent or session for an independent GitHub decision. The delivery session owns verification, native review follow-up, fixes, the reviewed merge and deployment monitoring.
