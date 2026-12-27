@@ -24,6 +24,8 @@
 
 ## PR review and delivery
 
-Use `feature/` branches and the [PR approval handoff](docs/pr-approval-handoff.md) for changes targeting `main`. Documentation PRs can deploy to shared TEST. Main pushes can deploy TEST and PROD. Never push directly to main, bypass protection, fabricate status, self-approve or change production data for verification.
+Use `feature/` branches and the [PR approval handoff](docs/pr-approval-handoff.md) for changes targeting `main`. Check deployment triggers and authorization **before pushing**. Even documentation PRs can deploy to shared TEST. Main pushes can deploy TEST and PROD. Stay within the authorized tier, scope and reviewed release. Never push directly to main, bypass protection, fabricate status, self-approve or change production data for verification.
 
-When `niobium-nz` authored the PR, request `5he11`. Otherwise request `niobium-nz`. Verify assignment. If the current head lacks valid formal approval, explicitly start a separate `pr_approver` agent or session for an independent GitHub decision. The delivery session owns verification, native review follow-up, fixes, the reviewed merge and deployment monitoring.
+For every pushed head and changed integration comparison, require exhaustive independent code review and a distinct security review covering the changes and affected context. Record the base, merge base, head and each reviewer's actual model and reasoning effort. Native automated reviews are supplementary. Address all outstanding findings.
+
+When `niobium-nz` authored the PR, request `5he11`. Otherwise request `niobium-nz`. Verify assignment. If the current head lacks valid formal approval, explicitly start a separate `pr_approver` agent or session for an independent GitHub decision. The delivery session owns verification, review follow-up, fixes, the reviewed merge and deployment monitoring.

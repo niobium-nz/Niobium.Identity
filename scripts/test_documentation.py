@@ -112,6 +112,9 @@ class DocumentationTests(unittest.TestCase):
             "Profile grant": [
                 "grants"
             ],
+            "Handle duplicate logical names": ["profile"],
+            "Conditional updates with stale ETag": ["profile"],
+            "Preserve field spelling": ["profile"],
             "If-None-Match": [
                 "profile"
             ],

@@ -120,7 +120,7 @@ before accessing a row.
 <a id="rule-profile"></a>
 
 <!-- rule:profile -->
-Authorize the operation before storage. Only a GET 404 marked Niobium-Profile: missing establishes absence. Use If-None-Match: * for creation. After 412 or an uncertain write, reread the same keys and verify the winner. Use the JSON ETag for conditional merges.
+Authorize before storage. Only GET 404 with Niobium-Profile: missing establishes absence. Create with If-None-Match: *. Reject duplicate logical names ignoring case before dropping nulls or metadata. Preserve stored spelling. Every merge must use the exact ETag observed internally, even without a caller ETag. Reject wildcards. Refuse ambiguous rows with 409. After 412 or an uncertain write, verify the same row through an authorized read before retrying.
 <!-- /rule -->
 
 Use HTTPS and a bearer credential. A missing, unparseable or wrong-scheme
@@ -129,9 +129,9 @@ fails authorization returns 403. Stop on either.
 
 | Request | Result |
 | --- | --- |
-| GET | 200 returns the row and ETag. Only an authorized lookup that finds no row returns 404 with `Niobium-Profile: missing`. |
+| GET | 200 returns the row and ETag. A successful empty lookup returns 404 with `Niobium-Profile: missing`. An ambiguous stored row returns 409 with `Niobium-Profile: ambiguous`. |
 | PUT with `If-None-Match: *` | 201 creates the row. An existing row, concurrent winner or retry returns 412 and leaves the row intact. |
-| PUT without a creation condition | 200 merges supplied properties into an existing row. Include the current `ETag` in the JSON object for optimistic concurrency. A stale ETag returns 412. Omitting it allows an unconditional merge. The server rejects the `If-Match` header. An absent row returns 404. |
+| PUT without a creation condition | 200 merges into an existing row. An absent row returns an unmarked 404. Ambiguous stored fields return 409. A stale ETag or a concurrent update can return 412. |
 
 For example, an authorized workload can create a customer with no login.
 
@@ -144,19 +144,35 @@ If-None-Match: *
 {"Name":"Example customer","Active":true}
 ```
 
-Use a JSON object containing Table-compatible scalar properties. The server
-takes both keys from the authorized route and ignores body keys, timestamps
-and null fields. Empty data, nested objects, duplicate scalar names ignoring
-case, conflicting preconditions and a non-null ETag on create return 400. Check HTTP status explicitly.
-After 412 or an uncertain response, read the same authorized pair and validate
-the existing data against the consumer's schema before proceeding. Never
-retry registration as an unconditional merge. On GET, a missing
-table returns 503 without the missing marker. A merge that returns 404
-also lacks that marker. Treat an unmarked 404, denied
-access, malformed response or outage as a failed lookup. The SDK's shared
-merge helper does not enforce create-only semantics. See
-[consumer adapter checks](authentication/profile-workload-trust.md#consumer-adapter-checks)
-and the [endpoint regressions](../src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs).
+Use a JSON object with at least one Table-compatible business scalar.
+Identity takes both keys from the authorized route. It checks names
+case-insensitively **before** ignoring null fields, body keys and timestamps.
+For example, `{"Name":"Example","name":null}` returns 400. Duplicate
+metadata, reserved annotations, blank names, nested values, conflicting
+preconditions and a non-null ETag on create also return 400.
+
+#### Conditional updates and field casing
+
+To protect a value read earlier, send the exact `ETag` from GET in the
+JSON body. The server rejects the `If-Match` header and wildcard JSON ETags.
+If the JSON ETag is missing, null or blank, the server still conditions
+the merge on the version it reads during PUT. That protects the interval
+between the server's lookup and write. Only a caller-supplied version
+can detect changes since the caller's earlier GET.
+
+A request with `legalName` updates an existing `LegalName` under its
+original spelling. If both spellings already exist, stop on 409. Never
+choose a winner or migrate the row automatically. See the
+[provider rules for stored fields](authentication/profile-authorization-implementation.md#durable-field-identity).
+
+After 412 or an uncertain response, have a caller with GET permission read
+the same authorized pair. Validate the current contents against the consumer's
+schema before proceeding. Never switch a registration retry to a merge.
+A failed storage lookup returns 503, as does a merge without a usable stored
+ETag. Treat unmarked 404, 409, 503, denial and malformed responses as failures.
+Check HTTP status explicitly. The [shared client](authentication/profile-workload-trust.md#consumer-adapter-checks)
+does not enforce create-only semantics. See the
+[endpoint regressions](../src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs).
 
 ### Workload grants
 

@@ -61,25 +61,25 @@ template. Each consumer decides which application audiences it accepts.
 
 ## Durable field identity
 
-Profile business fields occupy one case-insensitive logical namespace; the
-stored property spelling is preserved. A conditional first create retains the
-submitted authority-defined field names. The Profile endpoint rejects an input
-object with duplicate logical names (including metadata or null occurrences).
-Existing unambiguous Profile rows may contain Pascal or camel names. When an
-already-authorized write merges a logical field, the authority reads the exact
-row internally and retains that field's existing spelling; new distinct fields
-keep their submitted names. The internal lookup does not confer external GET
-permission on a write-only caller.
+The [Profile endpoint](../../src/Niobium.Identity.API.Server/Profile.cs)
+uses ordinal case-insensitive comparison for logical field names. See the
+[request and retry contract](../profile-applications.md#conditional-updates-and-field-casing).
 
-The merge uses the observed exact durable row ETag, even when the caller omits a
-precondition. A supplied nonempty ETag must match it; wildcard is rejected.
-Concurrent row changes can now return 412 instead of creating alternate case
-columns. This is not an invitation to retry blindly after an uncertain write.
-If a pre-existing row has multiple spellings or a conflicting reserved name,
-GET returns non-cacheable 409 with `Niobium-Profile: ambiguous`; PUT refuses
-without modifying that row. Never infer historical field ownership or silently
-repair/migrate real rows. A storage lookup failure is unavailable, not a missing
-profile; no change to workload/route ownership rules or configuration.
+1. Check for duplicate logical names before skipping any null or metadata
+   property. Reject invalid input with 400 before reaching storage. A
+   create-only insert keeps the submitted spelling of each business field.
+2. For an authorized merge, read only the exact target internally. A
+   write-only caller still cannot use GET. Match each existing field to
+   its stored spelling. A new field keeps its submitted spelling.
+3. Require an exact stored ETag and use it on the conditional write even
+   when the caller supplies no precondition. A nonblank caller ETag must
+   match exactly. Reject the wildcard. An unusable stored ETag or a failed
+   lookup returns 503. Concurrent writes against the same observed version
+   can produce one success and one 412.
+4. Refuse ambiguous historical rows, including fields that conflict with
+   reserved metadata. GET returns a non-cacheable 409 with
+   `Niobium-Profile: ambiguous`. Merge returns 409 and preserves the row.
+   Never infer ownership of conflicting fields or silently migrate records.
 
 ## Operator configuration
 
@@ -111,6 +111,8 @@ on the Profile resource so Identity can distinguish app-only tokens.
 cover signed v1/v2 callers, different environments, roles, invalid tokens
 and direct user boundaries. [Endpoint tests](../../src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs)
 exercise multiple clients across apps, removal of a client, unchanged row keys,
-concurrent inserts and ETags. Follow [the Core test commands](../development/build-and-test.md#reproduce-verification-locally)
+concurrent inserts, historical field spelling, duplicate names including
+nulls, a write-only workload denied GET, ambiguous rows left unchanged and
+two merges racing without caller ETags. Follow [the Core test commands](../development/build-and-test.md#reproduce-verification-locally)
 with `IDENTITY_AZURITE=true` and Azurite Table on loopback port 10002. Local checks use synthetic tokens
 and disposable storage. Production checks never mutate profiles.

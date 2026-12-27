@@ -43,8 +43,8 @@
     "id": "profile",
     "title": "Read, create and merge Profile rows",
     "guide": "profile-applications.md",
-    "terms": ["Profile", "Profile API", "Profile endpoint", "Profile create", "create a Profile", "GetProfile", "SetProfile", "If-None-Match", "If-Match", "Profile ETag", "Profile merge", "missing profile", "Niobium-Profile", "ProfileRepository", "Profile row", "concurrent insert", "create-only"],
-    "paths": ["*Server/Profile.cs", "*BearerForbidResult.cs", "*ProfileRepository.cs", "*ProfileEndpointTests.cs"],
+    "terms": ["Profile", "Profile API", "Profile endpoint", "Profile create", "create a Profile", "GetProfile", "SetProfile", "If-None-Match", "If-Match", "Profile ETag", "ETag", "Profile merge", "Profile field casing", "field casing", "field spelling", "stored spelling", "historical spelling", "duplicate logical name", "duplicate logical names", "duplicate field names", "case-insensitive fields", "conditional update", "conditional updates", "conditional merge", "conditional writes", "stale ETag", "ambiguous row", "ambiguous rows", "TryGetStoredBusinessNames", "ReadProfileAsync", "missing profile", "Niobium-Profile", "ProfileRepository", "Profile row", "concurrent insert", "create-only"],
+    "paths": ["*Server/Profile.cs", "*BearerForbidResult.cs", "*ProfileRepository.cs", "*ProfileEndpointTests.cs", "docs/authentication/profile-authorization-implementation.md"],
     "tests": ["src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs"]
   },
   {
@@ -99,7 +99,7 @@
     "id": "review",
     "title": "Hand off independent PR approval and delivery",
     "guide": "pr-approval-handoff.md",
-    "terms": ["feature branch", "feature branches", "pull request", "PR", "PR approval", "reviewer", "pr_approver", "approval", "formal review", "review handoff", "native review", "merge", "delivery", "GitHub review", "main branch", "branch protection"],
+    "terms": ["feature branch", "feature branches", "pull request", "PR", "PR approval", "reviewer", "pr_approver", "approval", "formal review", "review handoff", "native review", "native reviews", "independent review", "security review", "code review", "review receipts", "merge base", "merge", "delivery", "GitHub review", "main branch", "branch protection"],
     "paths": ["AGENTS.md", ".github/workflows/*.yml", "azure-pipelines.yml"],
     "tests": ["scripts/test_identity_environment.py", "scripts/test_notification_sender.py"]
   },

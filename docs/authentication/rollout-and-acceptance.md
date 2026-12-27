@@ -47,7 +47,8 @@ Record the exact revision, resolved packages, tier and scope of each check. Veri
 1. Record the source revisions and resolved direct and transitive versions.
    Publish affected dependent packages in a breaking release. Test consumers
    against those packages. Preserve vulnerability auditing.
-2. Verify CI and independent code and security review at the current head.
+2. Verify CI, exhaustive independent code review and separate security
+   review on every pushed head and changed integration comparison.
    Include repeated assertion validation with one key, host and client
    redirect settings and malformed exchange requests.
 3. Request and redeem a TEST challenge with a dedicated synthetic Login.
@@ -76,8 +77,10 @@ Record the exact revision, resolved packages, tier and scope of each check. Veri
    expiry from elapsed server-token expiry. Keep this verification local
    without provisioning a new site or activating a production Portal client.
 
-Record PR links, test results including skips, native review receipts,
-independent approval, deployed revisions and tier-specific gaps.
+Record PR links, test results including skips, independent code and
+security review receipts, formal current-head approval, deployed revisions
+and tier-specific gaps. Native reviews are supplementary. Resolve any
+findings under the [review policy](../pr-approval-handoff.md#current-head-review).
 
 ## Security test matrix
 
