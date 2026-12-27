@@ -36,7 +36,7 @@ namespace Niobium.Identity.API.Server
             {
                 profile = await repo.FindAsync(tenant, user, cancellationToken);
             }
-            catch (RequestFailedException)
+            catch (Exception error) when (error is RequestFailedException or HttpRequestException)
             {
                 return new StatusCodeResult(StatusCodes.Status503ServiceUnavailable);
             }
@@ -45,6 +45,14 @@ namespace Niobium.Identity.API.Server
                 // Consumers must distinguish an authorized miss from an unknown route.
                 req.HttpContext.Response.Headers["Niobium-Profile"] = "missing";
                 return new NotFoundResult();
+            }
+
+            if (!TryGetStoredBusinessNames(profile, out _))
+            {
+                // Do not serialize conflicting durable fields or allow a typed consumer to
+                // silently choose one. Never alter the historical record in a read.
+                req.HttpContext.Response.Headers["Niobium-Profile"] = "ambiguous";
+                return new ConflictResult();
             }
 
             if (profile.TryGetValue(Database.StorageTable.Constants.AzureTableETagKey, out object? etag))
@@ -104,8 +112,43 @@ namespace Niobium.Identity.API.Server
                     return new StatusCodeResult(StatusCodes.Status201Created);
                 }
 
-                await repo.UpdateAsync(profile, preconditionCheck: profile.ContainsKey(nameof(EntityKeyKind.ETag)),
-                    mergeIfExists: true, cancellationToken: cancellationToken);
+                Dictionary<string, object>? existing;
+                try
+                {
+                    // The authority may inspect the exact target after authorizing this WRITE.
+                    // It does not confer external read access on a write-only workload.
+                    existing = await repo.FindAsync(tenant, user, cancellationToken);
+                }
+                catch (Exception error) when (error is RequestFailedException or HttpRequestException)
+                {
+                    return new StatusCodeResult(StatusCodes.Status503ServiceUnavailable);
+                }
+                if (existing == null)
+                    return new NotFoundResult();
+                if (!TryGetStoredBusinessNames(existing, out Dictionary<string, string> storedNames))
+                    return new ConflictResult();
+                if (!existing.TryGetValue(Database.StorageTable.Constants.AzureTableETagKey, out object? storedTag)
+                    || storedTag is not string observedTag || String.IsNullOrWhiteSpace(observedTag) || observedTag == "*")
+                    return new StatusCodeResult(StatusCodes.Status503ServiceUnavailable);
+                if (profile.TryGetValue(nameof(EntityKeyKind.ETag), out object? requestedTag)
+                    && !String.Equals(requestedTag as string, observedTag, StringComparison.Ordinal))
+                    return new StatusCodeResult(StatusCodes.Status412PreconditionFailed);
+
+                Dictionary<string, object> merge = new(StringComparer.Ordinal);
+                foreach (KeyValuePair<string, object> field in profile)
+                {
+                    if (field.Key is nameof(EntityKeyKind.PartitionKey) or nameof(EntityKeyKind.RowKey) or nameof(EntityKeyKind.ETag))
+                        continue;
+                    // Existing logical fields retain their exact persisted spelling. New fields
+                    // keep the authority-defined submitted name; this is not a row migration.
+                    merge.Add(storedNames.TryGetValue(field.Key, out string? storedName) ? storedName : field.Key, field.Value);
+                }
+                merge[nameof(EntityKeyKind.PartitionKey)] = tenant.ToString("D");
+                merge[nameof(EntityKeyKind.RowKey)] = user.ToString("D");
+                // A concurrent first write of another spelling must never win together with
+                // this merge against the same observed row. No wildcard/unchecked update.
+                merge[nameof(EntityKeyKind.ETag)] = observedTag;
+                await repo.UpdateAsync(merge, preconditionCheck: true, mergeIfExists: true, cancellationToken: cancellationToken);
                 return new OkResult();
             }
             catch (RequestFailedException e) when (!create && e.Status == StatusCodes.Status404NotFound)
@@ -117,11 +160,40 @@ namespace Niobium.Identity.API.Server
             {
                 return new StatusCodeResult(StatusCodes.Status412PreconditionFailed);
             }
+            catch (HttpRequestException e) when (!create && e.StatusCode == HttpStatusCode.NotFound)
+            {
+                return new NotFoundResult();
+            }
             catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.PreconditionFailed
                 || (create && e.StatusCode == HttpStatusCode.Conflict))
             {
                 return new StatusCodeResult(StatusCodes.Status412PreconditionFailed);
             }
+        }
+
+        private static bool TryGetStoredBusinessNames(Dictionary<string, object> profile,
+            out Dictionary<string, string> businessNames)
+        {
+            businessNames = new(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> logicalNames = new(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in profile.Keys)
+            {
+                if (String.IsNullOrWhiteSpace(name) || !logicalNames.Add(name))
+                    return false;
+                if (name is nameof(EntityKeyKind.PartitionKey) or nameof(EntityKeyKind.RowKey) or nameof(EntityKeyKind.Timestamp)
+                    || name == Database.StorageTable.Constants.AzureTableETagKey)
+                    continue;
+                // The storage-native ETag is projected to the public ETag key. A historical
+                // business property masquerading as any reserved metadata is ambiguous.
+                if (name.Equals(nameof(EntityKeyKind.ETag), StringComparison.OrdinalIgnoreCase)
+                    || name.Equals(nameof(EntityKeyKind.PartitionKey), StringComparison.OrdinalIgnoreCase)
+                    || name.Equals(nameof(EntityKeyKind.RowKey), StringComparison.OrdinalIgnoreCase)
+                    || name.Equals(nameof(EntityKeyKind.Timestamp), StringComparison.OrdinalIgnoreCase)
+                    || name.Contains('@') || name.StartsWith("odata.", StringComparison.OrdinalIgnoreCase))
+                    return false;
+                businessNames.Add(name, name);
+            }
+            return true;
         }
 
         private static async Task<Dictionary<string, object>?> ReadProfileAsync(HttpRequest request, bool create,
@@ -136,23 +208,33 @@ namespace Niobium.Identity.API.Server
 
             // The generic Table dictionary requires CLR scalar values, not boxed JsonElements.
             Dictionary<string, object> result = new(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> logicalNames = new(StringComparer.OrdinalIgnoreCase);
             foreach (JsonProperty field in body.EnumerateObject())
             {
                 string name = field.Name;
+                // Uniqueness must precede dropping nulls and server-owned metadata,
+                // otherwise the same logical key can occur twice in the submitted object.
+                if (String.IsNullOrWhiteSpace(name) || !logicalNames.Add(name))
+                    return null;
                 if (name.Equals(nameof(EntityKeyKind.PartitionKey), StringComparison.OrdinalIgnoreCase)
                     || name.Equals(nameof(EntityKeyKind.RowKey), StringComparison.OrdinalIgnoreCase)
-                    || name.Equals(nameof(EntityKeyKind.Timestamp), StringComparison.OrdinalIgnoreCase)
-                    || field.Value.ValueKind == JsonValueKind.Null)
+                    || name.Equals(nameof(EntityKeyKind.Timestamp), StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 if (name.Equals(nameof(EntityKeyKind.ETag), StringComparison.OrdinalIgnoreCase))
                 {
-                    if (create || field.Value.ValueKind != JsonValueKind.String)
+                    if (field.Value.ValueKind == JsonValueKind.Null)
+                        continue;
+                    if (create || field.Value.ValueKind != JsonValueKind.String || field.Value.GetString() == "*")
                         return null;
                     if (String.IsNullOrWhiteSpace(field.Value.GetString()))
                         continue;
                     name = nameof(EntityKeyKind.ETag);
                 }
+                if (name.Contains('@') || name.StartsWith("odata.", StringComparison.OrdinalIgnoreCase))
+                    return null;
+                if (field.Value.ValueKind == JsonValueKind.Null)
+                    continue;
 
                 object? scalar = field.Value.ValueKind switch
                 {
@@ -162,8 +244,7 @@ namespace Niobium.Identity.API.Server
                     JsonValueKind.Number when field.Value.TryGetDouble(out double number) && Double.IsFinite(number) => number,
                     _ => null,
                 };
-                if (scalar == null || String.IsNullOrWhiteSpace(name) || name.Contains('@')
-                    || name.StartsWith("odata.", StringComparison.OrdinalIgnoreCase) || !result.TryAdd(name, scalar))
+                if (scalar == null || !result.TryAdd(name, scalar))
                     return null;
             }
             return result.Count > (result.ContainsKey(nameof(EntityKeyKind.ETag)) ? 1 : 0) ? result : null;

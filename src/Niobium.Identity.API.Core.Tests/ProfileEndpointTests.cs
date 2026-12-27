@@ -83,7 +83,12 @@ namespace Niobium.Identity.API.Core.Tests
             }
             foreach (var input in new[] { Request(user, "{"), Request(user, "{}"), Request(user, """{"Name":{}}"""),
                 Request(user, """{"Name":"A","ETag":"*"}"""), Request(user, """{"Name":"A","odata.etag":"*"}"""),
-                Request(user, data, "tag"), Request(user, """{"Name":"A","name":"B"}""") })
+                Request(user, data, "tag"), Request(user, """{"Name":"A","name":"B"}"""),
+                Request(user, """{"Name":"A","name":null}"""), Request(user, """{"Name":"A","Name":"A"}"""),
+                Request(user, """{"Name":"A","PartitionKey":"ignored","partitionKey":null}"""),
+                Request(user, """{"Name":"A","ETag":null,"etag":null}"""),
+                Request(user, """{"Name":"A","odata.etag":null}"""),
+                Request(user, """{"Name":"A","ETag":"*"}""", null) })
                 Assert.IsInstanceOfType<BadRequestResult>(await endpoint.SetProfile(input, app, row, CancellationToken.None));
 
             HttpRequest conflicting = Request(user, data);
@@ -112,6 +117,130 @@ namespace Niobium.Identity.API.Core.Tests
             IActionResult result = await endpoint.GetProfile(request, fixture.ProfileTenant, fixture.User, CancellationToken.None);
             Assert.AreEqual(503, ((StatusCodeResult)result).StatusCode);
             Assert.IsFalse(request.HttpContext.Response.Headers.ContainsKey("Niobium-Profile"));
+        }
+
+        [TestMethod]
+        public async Task Historical_spelling_is_preserved_and_ambiguous_rows_refuse_both_operations()
+        {
+            if (Environment.GetEnvironmentVariable("IDENTITY_AZURITE") != "true")
+                Assert.Inconclusive("Run with IDENTITY_AZURITE=true and Azurite on loopback.");
+
+            TableServiceClient storage = new("UseDevelopmentStorage=true");
+            string table = $"ProfileSpelling{Guid.NewGuid():N}";
+            await storage.CreateTableAsync(table);
+            try
+            {
+                using Fixture fixture = new();
+                fixture.Options.TrustedProfileClients[0].CanWrite = true;
+                Guid writerClient = Guid.NewGuid();
+                fixture.Options.TrustedProfileClients = [fixture.Options.TrustedProfileClients[0], new() { ClientId = writerClient, CanWrite = true }];
+                using var auth = fixture.CreateAuthorizor();
+                Guid app = fixture.ProfileTenant;
+                string reader = fixture.WorkloadToken("2.0"), writer = fixture.WorkloadToken("2.0", caller: writerClient);
+                Mock<IAzureTableClientFactory> factory = new();
+                factory.Setup(f => f.CreateClientAsync(It.IsAny<IEnumerable<DatabasePermissions>>(), table,
+                    It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(storage);
+                ProfileEndpoint endpoint = new(new ProfileRepository(factory.Object, NullLogger<CloudTableRepository<ProfileRow>>.Instance)
+                    { TableName = table }, auth);
+                TableClient raw = storage.GetTableClient(table);
+                async Task<int> Write(Guid row, string json, string? condition = null, string? token = null)
+                    => ((StatusCodeResult)await endpoint.SetProfile(Request(token ?? reader, json, condition), app, row, CancellationToken.None)).StatusCode;
+                async Task<TableEntity> ReadRaw(Guid row) => (await raw.GetEntityAsync<TableEntity>(app.ToString("D"), row.ToString("D"))).Value;
+
+                Guid pascal = Guid.NewGuid(), camel = Guid.NewGuid(), ambiguous = Guid.NewGuid();
+                Assert.AreEqual(201, await Write(pascal, """{"LegalName":"old","Active":true}""", "*"));
+                Assert.AreEqual(201, await Write(camel, """{"legalName":"old","active":true}""", "*"));
+                TableEntity before = await ReadRaw(pascal);
+                string oldTag = before.ETag.ToString();
+                Assert.AreEqual(200, await Write(pascal, """{"legalName":"new"}""", token: writer));
+                TableEntity afterPascal = await ReadRaw(pascal);
+                Assert.AreEqual("new", afterPascal["LegalName"]);
+                Assert.IsFalse(afterPascal.ContainsKey("legalName"));
+                Assert.AreEqual(true, afterPascal["Active"]);
+                Assert.AreEqual(412, await Write(pascal, System.Text.Json.JsonSerializer.Serialize(new { ETag = oldTag, legalName = "stale" })));
+                Assert.AreEqual("new", (await ReadRaw(pascal))["LegalName"]);
+
+                Assert.AreEqual(200, await Write(camel, """{"LegalName":"new"}"""));
+                TableEntity afterCamel = await ReadRaw(camel);
+                Assert.AreEqual("new", afterCamel["legalName"]);
+                Assert.IsFalse(afterCamel.ContainsKey("LegalName"));
+                Assert.AreEqual(true, afterCamel["active"]);
+
+                // A write-only caller's internal authority lookup did not grant it GET.
+                IActionResult denied = await endpoint.GetProfile(Request(writer), app, pascal, CancellationToken.None);
+                DefaultHttpContext deniedContext = new();
+                await denied.ExecuteResultAsync(new ActionContext { HttpContext = deniedContext });
+                Assert.AreEqual(403, deniedContext.Response.StatusCode);
+                var normal = (OkObjectResult)await endpoint.GetProfile(Request(reader), app, pascal, CancellationToken.None);
+                Assert.AreEqual("new", ((ProfileRow)normal.Value!)["LegalName"]);
+
+                // Only artificial local rows are created directly to model earlier duplicate storage.
+                await raw.AddEntityAsync(new TableEntity(app.ToString("D"), ambiguous.ToString("D"))
+                {
+                    ["LegalName"] = "old-first", ["legalName"] = "old-second", ["Active"] = true,
+                });
+                TableEntity oldAmbiguous = await ReadRaw(ambiguous);
+                HttpRequest invalid = Request(reader);
+                Assert.IsInstanceOfType<ConflictResult>(await endpoint.GetProfile(invalid, app, ambiguous, CancellationToken.None));
+                Assert.AreEqual("ambiguous", invalid.HttpContext.Response.Headers["Niobium-Profile"].ToString());
+                Assert.AreEqual("no-store", invalid.HttpContext.Response.Headers.CacheControl.ToString());
+                Assert.AreEqual(409, await Write(ambiguous, """{"LegalName":"new"}"""));
+                TableEntity unchanged = await ReadRaw(ambiguous);
+                Assert.AreEqual(oldAmbiguous.ETag, unchanged.ETag);
+                Assert.AreEqual("old-first", unchanged["LegalName"]);
+                Assert.AreEqual("old-second", unchanged["legalName"]);
+                Assert.AreEqual(true, unchanged["Active"]);
+            }
+            finally { await storage.DeleteTableAsync(table); }
+        }
+
+        [TestMethod]
+        public async Task Concurrent_unconditional_logical_field_merges_use_the_same_observed_ETag_and_one_wins()
+        {
+            if (Environment.GetEnvironmentVariable("IDENTITY_AZURITE") != "true")
+                Assert.Inconclusive("Run with IDENTITY_AZURITE=true and Azurite on loopback.");
+
+            TableServiceClient storage = new("UseDevelopmentStorage=true");
+            string table = $"ProfileConcurrent{Guid.NewGuid():N}";
+            await storage.CreateTableAsync(table);
+            try
+            {
+                using Fixture fixture = new();
+                fixture.Options.TrustedProfileClients[0].CanWrite = true;
+                using var auth = fixture.CreateAuthorizor();
+                Guid app = fixture.ProfileTenant, row = fixture.User;
+                string token = fixture.WorkloadToken("2.0");
+                Mock<IAzureTableClientFactory> factory = new();
+                factory.Setup(f => f.CreateClientAsync(It.IsAny<IEnumerable<DatabasePermissions>>(), table,
+                    It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(storage);
+                ProfileEndpoint endpoint = new(new ProfileRepository(factory.Object, NullLogger<CloudTableRepository<ProfileRow>>.Instance)
+                    { TableName = table }, auth);
+                async Task<int> Write(string json, string? condition = null)
+                    => ((StatusCodeResult)await endpoint.SetProfile(Request(token, json, condition), app, row, CancellationToken.None)).StatusCode;
+                Assert.AreEqual(201, await Write("""{"Name":"same"}""", "*"));
+
+                // Hold only the synthetic provider's two update-client requests. Both writes
+                // have already read the old exact row before either conditional mutation begins.
+                TaskCompletionSource barrier = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                int arrivals = 0;
+                factory.Setup(f => f.CreateClientAsync(It.Is<IEnumerable<DatabasePermissions>>(permissions => permissions.Contains(DatabasePermissions.Update)),
+                    table, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                    .Returns(async (IEnumerable<DatabasePermissions> _, string __, string? ___, CancellationToken ct) =>
+                    {
+                        if (Interlocked.Increment(ref arrivals) == 2)
+                            barrier.TrySetResult();
+                        await barrier.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+                        return storage;
+                    });
+                int[] statuses = await Task.WhenAll(Write("""{"NewField":"first"}"""), Write("""{"newField":"second"}"""));
+                Assert.AreEqual(2, arrivals);
+                CollectionAssert.AreEquivalent(new[] { 200, 412 }, statuses);
+                TableEntity stored = (await storage.GetTableClient(table).GetEntityAsync<TableEntity>(app.ToString("D"), row.ToString("D"))).Value;
+                Assert.AreEqual("same", stored["Name"]);
+                Assert.AreEqual(1, stored.Keys.Count(name => name.Equals("NewField", StringComparison.OrdinalIgnoreCase)));
+                Assert.AreEqual(statuses[0] == 200 ? "first" : "second", stored[statuses[0] == 200 ? "NewField" : "newField"]);
+            }
+            finally { await storage.DeleteTableAsync(table); }
         }
 
         [TestMethod]
