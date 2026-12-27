@@ -4,8 +4,8 @@
     "title": "Request and redeem an email challenge",
     "guide": "email-registration.md",
     "terms": ["email", "email challenge", "email code", "verified email", "email registration", "EmailRegistration", "email login", "sign up", "signup", "TestEmailCode", "synthetic login", "email-challenges", "resend limit", "verification code", "EMAIL-VERIFICATION-KEY", "SelfRegistrationLimitPerMinute", "Login.Email", "operator-assisted", "check-mailbox", "EmailDeliveryDescriptor", "email delivery descriptor"],
-    "paths": ["*EmailLoginRequestHandler*", "*EmailRegistration*", "*EmailChallenges.cs", "*Login.Email.cs", "*IdentityAPIOptions.cs", "scripts/*email_registration.py", "*EmailDeliveryDescriptor.cs", "*EmailDeliveryCompositionTests.cs", "scripts/project_email_delivery.py", "scripts/test_project_email_delivery.py", "config/email-delivery/*.json"],
-    "tests": ["src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs", "src/Niobium.Identity.API.Core.Tests/EmailLoginRequestHandlerTests.cs", "scripts/test_email_registration.py", "src/Niobium.Identity.API.Core.Tests/EmailDeliveryCompositionTests.cs", "scripts/test_project_email_delivery.py"]
+    "paths": ["*EmailLoginRequestHandler*", "*EmailRegistration*", "*EmailChallenges.cs", "*Login.Email.cs", "*IdentityAPIOptions.cs", "scripts/*email_registration.py", "*EmailDeliveryDescriptor.cs", "*EmailDeliveryCompositionTests.cs", "scripts/project_email_delivery.py", "scripts/test_project_email_delivery.py", "config/email-delivery/*.json", "scripts/*identity_startup_diagnostics.py"],
+    "tests": ["src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs", "src/Niobium.Identity.API.Core.Tests/EmailLoginRequestHandlerTests.cs", "scripts/test_email_registration.py", "src/Niobium.Identity.API.Core.Tests/EmailDeliveryCompositionTests.cs", "scripts/test_project_email_delivery.py", "scripts/test_identity_startup_diagnostics.py"]
   },
   {
     "id": "notification",
@@ -68,8 +68,8 @@
     "title": "Keep Identity deployment and data in one environment",
     "guide": "identity-profile-environments.md",
     "terms": ["environment", "tier", "PROD", "TEST deployment", "Azure Deployment", "deployment", "environment isolation", "Azure naming", "resource group", "Table endpoint", "StorageTableOptions", "AzureWebJobsStorage", "Bicep", "force_provision", "azd", "Profile settings", "GitHub environment", "ProfileEnvironmentBoundary", "identity-profile-environments", "custom domain", "vault reference", "Key Vault", "deployment routing"],
-    "paths": ["config/identity-profile-environments.json", "*ProfileEnvironment*.cs", "src/Niobium.Identity.API.Core/Niobium.Identity.API.Core.csproj", "*Server/Properties/*", "infra/*", "scripts/*identity_environment.py", "scripts/*profile_grants.py", "scripts/*email_registration.py", "azure.yaml", ".github/workflows/azure-deploy.yml", "*IdentityHostAuthority.cs", "scripts/email_delivery_resource_binding.py", "scripts/project_email_delivery.py", "scripts/test_project_email_delivery.py"],
-    "tests": ["src/Niobium.Identity.API.Core.Tests/ProfileEnvironmentTests.cs", "scripts/test_identity_environment.py", "scripts/test_profile_grants.py", "src/Niobium.Identity.API.Core.Tests/EmailDeliveryCompositionTests.cs", "scripts/test_project_email_delivery.py"]
+    "paths": ["config/identity-profile-environments.json", "*ProfileEnvironment*.cs", "src/Niobium.Identity.API.Core/Niobium.Identity.API.Core.csproj", "*Server/Properties/*", "infra/*", "scripts/*identity_environment.py", "scripts/*profile_grants.py", "scripts/*email_registration.py", "azure.yaml", ".github/workflows/azure-deploy.yml", "*IdentityHostAuthority.cs", "scripts/email_delivery_resource_binding.py", "scripts/project_email_delivery.py", "scripts/test_project_email_delivery.py", "*IdentityStartup.cs", "scripts/*identity_startup_diagnostics.py"],
+    "tests": ["src/Niobium.Identity.API.Core.Tests/ProfileEnvironmentTests.cs", "scripts/test_identity_environment.py", "scripts/test_profile_grants.py", "src/Niobium.Identity.API.Core.Tests/EmailDeliveryCompositionTests.cs", "scripts/test_project_email_delivery.py", "scripts/test_identity_startup_diagnostics.py"]
   },
   {
     "id": "models",
@@ -84,16 +84,16 @@
     "title": "Build, test and update dependencies",
     "guide": "development/build-and-test.md",
     "terms": ["build", "test suite", "testing", "regression tests", "Azurite", "MSTest", "dotnet", ".NET 10", "Microsoft.Testing.Platform", "package upgrade", "package reference", "framework upgrade", "framework package", "NuGet", "dependency", "dependencies", "restore", "CI", "verify workflow", "service registration", "dependency injection", "host startup"],
-    "paths": ["src/*/*.csproj", "Niobium.Identity.API.slnx", "global.json", "*DependencyModule.cs", "*Server/Program.cs", "*Server/host.json", "*Server/Properties/*", ".github/workflows/verify.yml", ".editorconfig", ".vscode/*", "docs/framework-package-upgrade-2026-12.md", "docs/development/project-inventory.md"],
-    "tests": ["src/Niobium.Identity.API.Core.Tests/Niobium.Identity.API.Core.Tests.csproj", "scripts/test_identity_environment.py"]
+    "paths": ["src/*/*.csproj", "Niobium.Identity.API.slnx", "global.json", "*DependencyModule.cs", "*Server/Program.cs", "*Server/host.json", "*Server/Properties/*", ".github/workflows/verify.yml", ".editorconfig", ".vscode/*", "docs/framework-package-upgrade-2026-12.md", "docs/development/project-inventory.md", "*IdentityStartup.cs"],
+    "tests": ["src/Niobium.Identity.API.Core.Tests/Niobium.Identity.API.Core.Tests.csproj", "scripts/test_identity_environment.py", "src/Niobium.Identity.API.Core.Tests/EmailDeliveryCompositionTests.cs"]
   },
   {
     "id": "rollout",
     "title": "Verify release readiness across services",
     "guide": "authentication/rollout-and-acceptance.md",
     "terms": ["rollout", "release evidence", "acceptance", "activation", "cutover", "Portal", "release readiness", "consumer adoption", "production verification", "registration evidence", "migration checklist", "key rotation", "live verification"],
-    "paths": ["docs/authentication/README.md", "docs/framework-package-upgrade-2026-12.md", ".github/workflows/azure-deploy.yml", "azure.yaml"],
-    "tests": ["scripts/test_identity_environment.py", "scripts/test_email_registration.py", "scripts/test_notification_sender.py"]
+    "paths": ["docs/authentication/README.md", "docs/framework-package-upgrade-2026-12.md", ".github/workflows/azure-deploy.yml", "azure.yaml", "scripts/*identity_startup_diagnostics.py"],
+    "tests": ["scripts/test_identity_environment.py", "scripts/test_email_registration.py", "scripts/test_notification_sender.py", "scripts/test_identity_startup_diagnostics.py"]
   },
   {
     "id": "review",

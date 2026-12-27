@@ -257,7 +257,10 @@ for TEST usage and remaining checks.
 
 The normal hosted application captures its existing process deployment
 identity before building the host. Composed settings must select the same
-approved Table origin and workload selector. Hosted development aliases
+approved Table origin and workload selector. Raw process keys use the same
+case-insensitive and double-underscore normalization as the .NET environment
+provider, retain only the known non-secret selectors, and refuse conflicting
+spellings. Hosted development aliases
 (Development, Dev, Local) cannot select an interactive credential path.
 Core receives that exact authority,
 including the existing Table endpoint and client identity, and the signed

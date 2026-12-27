@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,6 +42,104 @@ public sealed class EmailDeliveryCompositionTests
         await using var sender = (NotificationEmailCodeSender)mailbox.CreateSender(prod);
         // Never send using a hosted adapter in a local test. The existing tests exercise its exact message.
         Assert.AreEqual("niobiumnotify-sb-prod.servicebus.windows.net", mailbox.Namespace);
+    }
+
+    [TestMethod]
+    public async Task Actual_functions_bootstrap_in_a_credential_free_process()
+    {
+        const string fixtureKey = "IDENTITY_FUNCTIONS_BOOTSTRAP_FIXTURE";
+        string? fixture = Environment.GetEnvironmentVariable(fixtureKey);
+        if (fixture is "test" or "prod")
+        {
+            string descriptor = fixture == "test" ? TestDescriptor : ProdDescriptor;
+            IHost host = IdentityStartup.BuildHost([], authority =>
+                EmailDeliveryDescriptor.Parse(authority, Encoding.UTF8.GetBytes(descriptor)));
+            try
+            {
+                Assert.AreEqual(fixture, host.Services.GetRequiredService<IdentityHostAuthority>().Stage);
+                Assert.AreEqual(fixture == "test", host.Services.GetRequiredService<EmailChallengeStoragePolicy>().Inspect);
+                var sender = host.Services.GetRequiredService<IEmailCodeSender>();
+                Assert.IsTrue(fixture == "test" ? sender is OperatorAssistedEmailCodeSender : sender is NotificationEmailCodeSender);
+                // Deliberately never start the host or invoke an actual sender or Table operation.
+            }
+            finally
+            {
+                if (host is IAsyncDisposable asyncHost) await asyncHost.DisposeAsync();
+                else host.Dispose();
+            }
+            await using FileStream receipt = new(Path.Combine(Directory.GetCurrentDirectory(), "identity-bootstrap-fixture.receipt"),
+                FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            await receipt.WriteAsync(Encoding.UTF8.GetBytes("fixture-compiled:" + fixture));
+            return;
+        }
+
+        // Invoke the same built test assembly with the installed runtime, not
+        // an arbitrary testhost process or shell command.
+        string runtime = new DirectoryInfo(Path.GetDirectoryName(typeof(object).Assembly.Location)!)
+            .Parent!.Parent!.Parent!.FullName;
+        string executable = Path.Combine(runtime, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
+        Assert.IsTrue(File.Exists(executable), "Missing installed .NET fixture runtime.");
+        string filter = "FullyQualifiedName=" + typeof(EmailDeliveryCompositionTests).FullName
+            + "." + nameof(Actual_functions_bootstrap_in_a_credential_free_process);
+        foreach (string tier in new[] { "test", "prod" })
+        {
+            string scratch = Path.Combine(Path.GetTempPath(), "identity-bootstrap-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(scratch);
+            try
+            {
+                ProcessStartInfo start = new(executable)
+                {
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    WorkingDirectory = scratch
+                };
+                start.ArgumentList.Add(typeof(EmailDeliveryCompositionTests).Assembly.Location);
+                start.ArgumentList.Add("--filter");
+                start.ArgumentList.Add(filter);
+                start.Environment.Clear();
+                start.Environment["DOTNET_ROOT"] = runtime;
+                start.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
+                start.Environment["TESTINGPLATFORM_TELEMETRY_OPTOUT"] = "1";
+                start.Environment["OTEL_TRACES_EXPORTER"] = "none";
+                start.Environment["OTEL_LOGS_EXPORTER"] = "none";
+                start.Environment["OTEL_METRICS_EXPORTER"] = "none";
+                start.Environment["HOME"] = scratch;
+                start.Environment["USERPROFILE"] = scratch;
+                start.Environment["TMPDIR"] = scratch;
+                start.Environment[fixtureKey] = tier;
+                start.Environment["WEBSITE_SITE_NAME"] = "niobiumidentity-func-" + tier;
+                start.Environment["AZURE_FUNCTIONS_ENVIRONMENT"] = tier;
+                // The .NET configuration provider accepts these equivalent
+                // casing spellings on Linux; raw capture must agree.
+                start.Environment["AZUREWEBJOBSSTORAGE__TABLESERVICEURI"] =
+                    "https://niobiumidentitystd" + tier + ".table.core.windows.net/";
+                start.Environment["AZUREWEBJOBSSTORAGE__CLIENTID"] =
+                    (tier == "test" ? TestWorkload : ProdWorkload).ToString("D");
+                start.Environment["Functions__Worker__HostEndpoint"] = "http://127.0.0.1:1";
+                using Process child = Process.Start(start) ?? throw new InvalidOperationException("Missing fixture process.");
+                Task<string> output = child.StandardOutput.ReadToEndAsync();
+                Task<string> errors = child.StandardError.ReadToEndAsync();
+                using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(60));
+                try { await child.WaitForExitAsync(deadline.Token); }
+                catch (OperationCanceledException)
+                {
+                    if (!child.HasExited) child.Kill(entireProcessTree: true);
+                    await child.WaitForExitAsync();
+                    Assert.Fail("Isolated Functions bootstrap fixture exceeded its deadline.");
+                }
+                string combined = await output + await errors;
+                string[] phases = ["raw-authority", "builder", "web", "composed-authority", "descriptor",
+                    "registration", "middleware", "host-build", "host-run"];
+                string phase = phases.FirstOrDefault(p => combined.Contains("IdentityBootstrapV1:" + p, StringComparison.Ordinal))
+                    ?? "unavailable";
+                Assert.AreEqual(0, child.ExitCode, "Isolated Functions bootstrap failed at fixed phase " + phase);
+                string receipt = Path.Combine(scratch, "identity-bootstrap-fixture.receipt");
+                Assert.IsTrue(File.Exists(receipt), "Isolated bootstrap fixture did not execute.");
+                Assert.AreEqual("fixture-compiled:" + tier, await File.ReadAllTextAsync(receipt));
+            }
+            finally { Directory.Delete(scratch, recursive: true); }
+        }
     }
 
     [TestMethod]

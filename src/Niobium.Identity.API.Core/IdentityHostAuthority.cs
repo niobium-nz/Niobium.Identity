@@ -58,8 +58,17 @@ public sealed record IdentityHostAuthority
             TableConstants.DefaultTableServiceUriSetting, TableConstants.ManagedIdentitySetting,
             "StorageTableOptions:FullyQualifiedDomainName", "StorageTableOptions:EnableInteractiveIdentity"
         ];
-        Dictionary<string, string?> values = keys.ToDictionary(key => key,
-            key => Environment.GetEnvironmentVariable(key.Replace(":", "__", StringComparison.Ordinal)));
+        // Match the actual .NET environment provider's key normalization,
+        // including case on Linux. Retain only these known non-secret
+        // selector values; refuse multiple spellings for one selector.
+        HashSet<string> selectors = new(keys, StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string?> values = new(StringComparer.OrdinalIgnoreCase);
+        foreach (string name in Environment.GetEnvironmentVariables().Keys)
+        {
+            string key = name.Replace("__", ":", StringComparison.Ordinal);
+            if (selectors.Contains(key) && !values.TryAdd(key, Environment.GetEnvironmentVariable(name)))
+                throw InvalidAuthority();
+        }
         return Capture(new ConfigurationBuilder().AddInMemoryCollection(values).Build());
     }
 

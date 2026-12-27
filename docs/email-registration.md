@@ -87,7 +87,15 @@ sends only JSON `null` or `{}` to the TEST host. It checks rejection of bad
 input, an empty App ID and the `no-store` response. A fresh random
 application GUID must reach address validation, which also requires a working
 verification key. These requests cannot issue a code or create an account.
-Production does not run this check.
+Production does not run this check. If the native TEST route still returns a
+server failure after its bounded attempts, it may report recent 15-minute
+counts of only the fixed startup failure categories from both tables of the
+existing TEST Application Insights component through the resource-scoped
+Azure Monitor Logs query API, using the existing CI login and permissions.
+These are component observations, not exact-run causal evidence. It does not return raw traces,
+exceptions, settings, identifiers or event bodies, request new access, or
+treat an empty/unavailable aggregate as readiness. The original route
+failure still fails the deployment.
 
 The approved TEST host uses the same verification and identity rules.
 It never invokes Notification or Resend for sign-up. The operator retrieves

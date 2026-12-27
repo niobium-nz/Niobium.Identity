@@ -1,0 +1,136 @@
+"""Bounded isolated TEST startup aggregate; never return raw telemetry."""
+import json
+import os
+import selectors
+import subprocess
+import time
+
+from check_identity_environment import BoundaryError, POLICY, check_plan, require
+from email_delivery_resource_binding import guid
+
+PHASES = (
+    "raw-authority", "builder", "web", "composed-authority", "descriptor",
+    "registration", "middleware", "host-build", "host-run",
+)
+FIXED_MARKERS = {
+    **{"IdentityBootstrapV1:" + phase: phase for phase in PHASES},
+    "Identity host and Table authority do not match the retained deployment.": "existing-host-authority",
+    "Identity deployment environment and Function App do not match.": "existing-host-site",
+    "Identity Table configuration does not match the hosted environment.": "existing-table-route",
+    "Identity email delivery configuration does not match the deployed authority.": "existing-descriptor",
+    "Identity delivery authority changed during composition.": "existing-composition",
+}
+CATEGORIES = frozenset(FIXED_MARKERS.values())
+
+
+def read_json(command, *, launch=subprocess.Popen, timeout=25, maximum=16384):
+    # Native runner is Linux. Bound stdout *while reading*, discard stderr,
+    # and reap only this owned child even on timeout or excess response.
+    deadline = time.monotonic() + timeout
+    process = launch(["az", *command, "--output", "json", "--only-show-errors"],
+                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    data = bytearray()
+    def remaining():
+        seconds = deadline - time.monotonic()
+        require(seconds > 0, "Startup aggregate unavailable.")
+        return seconds
+    try:
+        with selectors.DefaultSelector() as selector:
+            selector.register(process.stdout, selectors.EVENT_READ)
+            while True:
+                require(bool(selector.select(remaining())), "Startup aggregate unavailable.")
+                chunk = os.read(process.stdout.fileno(), min(4096, maximum + 1 - len(data)))
+                if not chunk:
+                    break
+                data.extend(chunk)
+                require(len(data) <= maximum, "Startup aggregate unavailable.")
+        require(process.wait(timeout=remaining()) == 0, "Startup aggregate unavailable.")
+        remaining()
+        return json.loads(data)
+    finally:
+        try:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=1)
+        finally:
+            process.stdout.close()
+
+
+def aggregate_query(resource):
+    conditions = ", ".join(
+        "Text contains " + json.dumps(marker) + ", " + json.dumps(category)
+        for marker, category in FIXED_MARKERS.items()
+    )
+    return ("union AppTraces, AppExceptions\n"
+            "| where TimeGenerated >= ago(15m)\n"
+            "| where tolower(_ResourceId) == " + json.dumps(resource.lower()) + "\n"
+            "| extend Text = strcat(tostring(column_ifexists('Message','')), ' ', "
+            "tostring(column_ifexists('OuterMessage','')), ' ', tostring(column_ifexists('InnermostMessage','')))\n"
+            "| extend Category = case(" + conditions + ", '')\n"
+            "| where Category != ''\n"
+            "| summarize Events=count() by Category\n"
+            "| project Category, Events")
+
+
+def parse_aggregate(response):
+    require(isinstance(response, dict) and "error" not in response, "Startup aggregate unavailable.")
+    tables = response.get("tables")
+    require(isinstance(tables, list) and len(tables) == 1, "Startup aggregate unavailable.")
+    table = tables[0]
+    require(isinstance(table, dict) and table.get("columns") == [
+        {"name": "Category", "type": "string"}, {"name": "Events", "type": "long"}],
+        "Startup aggregate unavailable.")
+    rows = table.get("rows")
+    require(isinstance(rows, list) and len(rows) <= len(CATEGORIES), "Startup aggregate unavailable.")
+    counts = {}
+    for row in rows:
+        require(isinstance(row, list) and len(row) == 2
+                and isinstance(row[0], str) and row[0] in CATEGORIES
+                and type(row[1]) is int and row[1] > 0 and row[0] not in counts,
+                "Startup aggregate unavailable.")
+        counts[row[0]] = row[1]
+    return counts
+
+
+def startup_aggregate(env, read=read_json):
+    # This optional diagnostic is only used from the existing native TEST
+    # deployment after the existing no-address route test still fails.
+    # Do not use a local CLI login, add permissions, or query other tiers.
+    run_id = env.get("GITHUB_RUN_ID", "")
+    if (env.get("GITHUB_ACTIONS") != "true" or env.get("GITHUB_EVENT_NAME") not in
+            ("push", "pull_request", "workflow_dispatch")
+            or not (0 < len(run_id) <= 20 and run_id.isascii() and run_id.isdigit() and int(run_id) > 0)):
+        return None
+    policy = json.loads(POLICY.read_text())
+    row = check_plan("test", env, policy)
+    subscription = guid(env.get("AZURE_SUBSCRIPTION_ID"))
+    tenant = guid(env.get("AZURE_TENANT_ID"))
+    account = read(["account", "show", "--query", "{id:id,tenantId:tenantId,environmentName:environmentName,state:state}"])
+    require(isinstance(account, dict) and account.get("environmentName") == "AzureCloud"
+            and account.get("state") == "Enabled" and guid(account.get("id")) == subscription
+            and guid(account.get("tenantId")) == tenant, "Startup aggregate unavailable.")
+    # Resource-scoped Logs API: no workspace-wide query, no App Insights
+    # instrumentation key, connection string or resource data retrieval.
+    # The unchanged function-app.bicep deploys this exact workspace-based component.
+    resource = (f"/subscriptions/{subscription}/resourceGroups/{row['resourceGroup']}"
+                "/providers/Microsoft.Insights/components/niobiumidentity-appi-test")
+    response = read(["rest", "--method", "post",
+        "--url", "https://api.loganalytics.azure.com/v1" + resource + "/query",
+        "--resource", "https://api.loganalytics.io",
+        "--body", json.dumps({"query": aggregate_query(resource), "timespan": "PT15M"})])
+    return parse_aggregate(response)
+
+
+def report_startup_aggregate(env, read=read_json):
+    try:
+        counts = startup_aggregate(env, read)
+        if counts is None:
+            return
+        if not counts:
+            print("Identity TEST recent 15-minute startup aggregate: no matching fixed categories (not readiness proof).", flush=True)
+        else:
+            print("Identity TEST recent 15-minute startup aggregate (not exact-run causality): " + ", ".join(
+                f"{category}={counts[category]}" for category in sorted(counts)), flush=True)
+    except Exception:
+        # Optional diagnostic must never disclose unexpected exception text.
+        print("Identity TEST startup aggregate unavailable; no permission or data changes attempted.", flush=True)

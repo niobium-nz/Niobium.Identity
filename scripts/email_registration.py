@@ -11,6 +11,7 @@ import time
 import uuid
 
 from check_identity_environment import BoundaryError, POLICY, check_plan, require
+from identity_startup_diagnostics import report_startup_aggregate
 
 KEY_NAME = "EMAIL-VERIFICATION-KEY"
 NAMES = ("IDENTITYAPIOPTIONS__SELFREGISTRATION", "IDENTITYAPIOPTIONS__EMAILCODEKEY")
@@ -127,6 +128,12 @@ def challenge_response(host, app, payload):
         conn.close()
 
 
+class TestRouteFailure(BoundaryError):
+    def __init__(self, status, expected, private):
+        self.status = status
+        super().__init__(f"TEST email route expected HTTP {expected} with no-store, got HTTP {status}, no-store={private}.")
+
+
 def check_test_route(env, send=challenge_response, pause=time.sleep):
     policy = json.loads(POLICY.read_text())
     host = check_plan("test", env, policy)["publicHost"]
@@ -144,8 +151,25 @@ def check_test_route(env, send=challenge_response, pause=time.sleep):
             if status == expected and private:
                 break
             if status not in (0, 404, 429, 500, 502, 503, 504) or attempt == 7:
-                raise BoundaryError(f"TEST email route expected HTTP {expected} with no-store, got HTTP {status}, no-store={private}.")
+                raise TestRouteFailure(status, expected, private)
             pause(5)
+
+
+def check_test_route_with_startup(env, check=check_test_route, report=report_startup_aggregate):
+    try:
+        check(env)
+    except TestRouteFailure as error:
+        if error.status in (500, 502, 503, 504):
+            try:
+                report(env)
+            except Exception:
+                # Even an unexpected diagnostic failure must not replace the
+                # actual route refusal or disclose its provider exception.
+                try:
+                    print("Identity TEST startup aggregate unavailable.", flush=True)
+                except Exception:
+                    pass
+        raise
 
 
 if __name__ == "__main__":
@@ -157,7 +181,7 @@ if __name__ == "__main__":
         elif sys.argv[1:] == ["--ensure-key"]:
             ensure_key(os.environ)
         elif sys.argv[1:] == ["--check-test-route"]:
-            check_test_route(os.environ)
+            check_test_route_with_startup(os.environ)
             print("Verified TEST email challenge routing for a new App ID without issuing a code.")
         elif not sys.argv[1:]:
             print(project(os.environ))

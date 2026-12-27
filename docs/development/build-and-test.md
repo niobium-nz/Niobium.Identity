@@ -10,7 +10,11 @@ calls [AddIdentityAPI and UseIdentityAPI](../../src/Niobium.Identity.API.Server/
 It wires the platform, Core and the selected email delivery adapter. Core and
 server service registration retain the same host authority per builder;
 repeated registration must match. The existing Functions middleware use flag
-remains process-wide. Test multiple host registrations separately.
+remains process-wide. Test multiple host registrations separately. The
+[email composition tests](../../src/Niobium.Identity.API.Core.Tests/EmailDeliveryCompositionTests.cs)
+also execute the real Functions startup builder in two fresh credential-free
+fixture processes, with fictional matching selectors and a parsed descriptor;
+they build and dispose the host without running an endpoint or sending data.
 
 | Boundary | Inspect | Preserve |
 | --- | --- | --- |

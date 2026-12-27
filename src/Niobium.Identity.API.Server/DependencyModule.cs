@@ -12,13 +12,6 @@ namespace Niobium.Identity.API.Server
 
         private sealed record DeliveryRegistration(IdentityHostAuthority Authority, EmailDeliveryDescriptor Delivery);
 
-        public static TBuilder AddIdentityAPI<TBuilder>(this TBuilder builder, IdentityHostAuthority rawAuthority)
-             where TBuilder : IHostApplicationBuilder
-        {
-            IdentityHostAuthority authority = IdentityHostAuthority.Select(rawAuthority, builder.Configuration);
-            return builder.AddIdentityAPI(authority, EmailDeliveryDescriptor.Load(authority));
-        }
-
         internal static TBuilder AddIdentityAPI<TBuilder>(this TBuilder builder,
             IdentityHostAuthority authority, EmailDeliveryDescriptor delivery)
              where TBuilder : IHostApplicationBuilder
