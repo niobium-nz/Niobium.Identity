@@ -19,6 +19,12 @@ before configuring an environment.
 
 ## How Identity stores registrations
 
+<a id="rule-applications"></a>
+
+<!-- rule:applications -->
+The consumer chooses the App ID for Login, assertion audience and Profile partition. A Login points to an account. Matching email text across apps never links accounts automatically. A Profile can exist independently and needs a unique row GUID within its app.
+<!-- /rule -->
+
 The examples use A1 and A2 for applications, U1 for a user, C1 for a customer and W1 for a website. Each label represents a GUID.
 Use actual GUIDs in API calls.
 
@@ -31,7 +37,7 @@ Use actual GUIDs in API calls.
 ### A registered user without a profile
 
 1. A user registers under A1 using the synthetic address `person@example.invalid`.
-   [Email has authentication kind 60](https://github.com/niobium-nz/Niobium/blob/15f1f77b19f4880993d32459e706adbaa0ca22cc/Niobium.Identity/AuthenticationKind.cs#L23-L29).
+   [Email has authentication kind 60](https://github.com/niobium-nz/Niobium/blob/59ca77572d04ce58fc0ed1384420fce05dbbc494/Niobium.Identity/AuthenticationKind.cs#L23-L29).
    The Login partition is `60|A1`. Splitting on `|` gives the numeric kind
    first and the app selected at registration second. The login identity
    is the row key. A username or phone number can identify other kinds of
@@ -57,8 +63,8 @@ the sign-up and challenge methods it supports.
 `User` is global within the selected environment, but a `Login` is scoped
 to the chosen logical application. The same email address under two apps
 can have two different completed User references. Successful email
-verification proves control of that mailbox in the selected challenge;
-it does not automatically select or merge a Login in another app.
+verification proves control of that mailbox in the selected challenge.
+It does not automatically select or merge a Login in another app.
 A completed Login can refer to the same active User as another Login.
 The Authenticator resolves the linked User and signs the chosen app as
 the assertion audience/group regardless of the other Login keys.
@@ -68,7 +74,7 @@ accounts, the intended active User exists, and the Login is completed.
 A change to the User reference does not migrate Profile rows or application
 business data and does not replace existing service access/refresh grants.
 Consumers must check their own application-specific Profile and data ownership.
-For Invoicing, a signed-in service user is the biller; the invoice recipient
+For Invoicing, a signed-in service user is the biller. The invoice recipient
 is the billee. See the [Invoicing account-binding guide](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/docs/identity-business-binding.md#existing-account-under-another-logical-application).
 
 ### A profile without an account
@@ -111,14 +117,21 @@ before accessing a row.
 
 ### Reading and creating a Profile
 
-Use HTTPS and a bearer credential. A missing or malformed bearer header
-returns 401. Identity returns 403 for a denied operation. Stop on either.
+<a id="rule-profile"></a>
+
+<!-- rule:profile -->
+Authorize before storage. Only GET 404 with Niobium-Profile: missing establishes absence. Create with If-None-Match: *. Reject duplicate logical names ignoring case before dropping nulls or metadata. Preserve stored spelling. Every merge must use the exact ETag observed internally, even without a caller ETag. Reject wildcards. Refuse ambiguous rows with 409. After 412 or an uncertain write, verify the same row through an authorized read before retrying.
+<!-- /rule -->
+
+Use HTTPS and a bearer credential. A missing, unparseable or wrong-scheme
+header or a blank token returns 401. A presented bearer credential that
+fails authorization returns 403. Stop on either.
 
 | Request | Result |
 | --- | --- |
-| GET | 200 returns the row and ETag. Only an authorized lookup that finds no row returns 404 with `Niobium-Profile: missing`. |
+| GET | 200 returns the row and ETag. A successful empty lookup returns 404 with `Niobium-Profile: missing`. An ambiguous stored row returns 409 with `Niobium-Profile: ambiguous`. |
 | PUT with `If-None-Match: *` | 201 creates the row. An existing row, concurrent winner or retry returns 412 and leaves the row intact. |
-| PUT without a creation condition | 200 merges supplied properties into an existing row. Include the current `ETag` in the JSON object for optimistic concurrency. A stale ETag returns 412. Omitting it allows an unconditional merge. The server rejects the `If-Match` header. An absent row returns 404. |
+| PUT without a creation condition | 200 merges into an existing row. An absent row returns an unmarked 404. Ambiguous stored fields return 409. A stale ETag or a concurrent update can return 412. |
 
 For example, an authorized workload can create a customer with no login.
 
@@ -131,15 +144,35 @@ If-None-Match: *
 {"Name":"Example customer","Active":true}
 ```
 
-Use a JSON object containing Table-compatible scalar properties. The server
-takes both keys from the authorized route and ignores keys and timestamps
-in the body. Null fields are omitted. Empty data, nested objects, conflicting
-preconditions and an ETag on create return 400. Check HTTP status explicitly.
-After 412 or an uncertain response, read the same authorized pair and validate
-the existing data against the consumer's schema before proceeding. Never
-retry registration as an unconditional merge. A missing table returns 503 without the missing marker. Treat an unmarked 404, denied
-access, malformed response or outage as a failed lookup. The SDK's shared
-merge helper does not enforce create-only semantics.
+Use a JSON object with at least one Table-compatible business scalar.
+Identity takes both keys from the authorized route. It checks names
+case-insensitively **before** ignoring null fields, body keys and timestamps.
+For example, `{"Name":"Example","name":null}` returns 400. Duplicate
+metadata, reserved annotations, blank names, nested values, conflicting
+preconditions and a non-null ETag on create also return 400.
+
+#### Conditional updates and field casing
+
+To protect a value read earlier, send the exact `ETag` from GET in the
+JSON body. The server rejects the `If-Match` header and wildcard JSON ETags.
+If the JSON ETag is missing, null or blank, the server still conditions
+the merge on the version it reads during PUT. That protects the interval
+between the server's lookup and write. Only a caller-supplied version
+can detect changes since the caller's earlier GET.
+
+A request with `legalName` updates an existing `LegalName` under its
+original spelling. If both spellings already exist, stop on 409. Never
+choose a winner or migrate the row automatically. See the
+[provider rules for stored fields](authentication/profile-authorization-implementation.md#durable-field-identity).
+
+After 412 or an uncertain response, have a caller with GET permission read
+the same authorized pair. Validate the current contents against the consumer's
+schema before proceeding. Never switch a registration retry to a merge.
+A failed storage lookup returns 503, as does a merge without a usable stored
+ETag. Treat unmarked 404, 409, 503, denial and malformed responses as failures.
+Check HTTP status explicitly. The [shared client](authentication/profile-workload-trust.md#consumer-adapter-checks)
+does not enforce create-only semantics. See the
+[endpoint regressions](../src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs).
 
 ### Workload grants
 
@@ -183,13 +216,13 @@ consumer, even on a host serving only one app.
    over the requested business records separately.
 3. Register the workload client ID only if it can be trusted across all
    apps in that environment. Obtain an app-only token for the Profile API. The SDK's
-   [`ProfileOptions.ProfileAppID`](https://github.com/niobium-nz/Niobium/blob/15f1f77b19f4880993d32459e706adbaa0ca22cc/Niobium.Platform.Profile/ServicePrincipalProfileService.cs#L41-L47)
+   [`ProfileOptions.ProfileAppID`](https://github.com/niobium-nz/Niobium/blob/59ca77572d04ce58fc0ed1384420fce05dbbc494/Niobium.Platform.Profile/ServicePrincipalProfileService.cs#L41-L47)
    selects the Entra resource receiving that token. It serves a different
    purpose from the logical App ID, the directory tenant, a deployment
    principal or an OAuth client.
 4. Send the authorized App ID and Profile ID to the
    [same-environment endpoint](identity-profile-environments.md).
-   The [shared client](https://github.com/niobium-nz/Niobium/blob/15f1f77b19f4880993d32459e706adbaa0ca22cc/Niobium.Profile/GenericProfileService.cs#L20-L32)
+   The [shared client](https://github.com/niobium-nz/Niobium/blob/59ca77572d04ce58fc0ed1384420fce05dbbc494/Niobium.Profile/GenericProfileService.cs#L20-L32)
    places both arguments directly in the route. Invoicing uses
    `(managementGroupId, billerId)` for a biller profile.
 5. In TEST verify authorized reads, rejected operations, direct user
@@ -277,8 +310,9 @@ consumer's workload. Keep application tokens and MCP grants separate.
 
 ### A trusted website issues invoices without a user
 
-An operator manually creates a website's billing profile directly in
-Identity's Profile table at `(A1, W1)`. The website needs no Login or
+This [Invoicing integration](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/docs/identity-business-binding.md#trusted-website-biller)
+assumes an operator-provisioned billing Profile at `(A1, W1)`.
+It gives no authority to create production rows during verification. The website needs no Login or
 User row and bypasses the interactive registration page.
 
 An authorized backend uses its Azure Service Bus send permission to submit

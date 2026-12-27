@@ -5,7 +5,17 @@ template, renders the message and calls Resend. These checks need no sign-up,
 test email or production data change. Use an authorized operator account
 and keep credentials, addresses, codes and production IDs private.
 
+Use existing authorized read access for verification. Treat provisioning,
+role assignments, template edits and DNS changes as separate operator work.
+If access is missing, report the gap without widening permissions.
+
 ## 1. Identify the workload and its queue permission
+
+<a id="rule-notification"></a>
+
+<!-- rule:notification -->
+Only the production Function identity sends verification commands to the production queue. Check the exact queue grant, App ID template, placeholders and sending domain privately. Never send codes in production smoke checks. TEST uses private Login inspection.
+<!-- /rule -->
 
 1. In [Azure](https://portal.azure.com/), select the production subscription.
    Open resource group `rg-niobium-identity-prod`, Function App
@@ -98,7 +108,7 @@ and principal before reconciling it. Do not add a second manual grant.
    inspect the **Records** tab and confirm the sending capability specifically.
    Receiving mail is optional. Record any outstanding sending or fallback
    record separately. Pending or failed sending verification needs follow-up.
-3. If missing, the domain owner can choose **Add Domain**, enter the exact
+3. For separately authorized setup, the domain owner can choose **Add Domain**, enter the exact
    domain and select a region. In **Records**, copy the precise sending DNS
    records shown by Resend to the DNS provider. These can include DKIM,
    SPF and return-path MX or provider-specific CNAME records. Preserve

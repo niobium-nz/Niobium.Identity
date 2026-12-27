@@ -1,19 +1,48 @@
 # Identity Profile: keep the whole request in one environment
 
-**Niobium-wide convention:** every service-to-service integration stays in the originating environment, from the caller and its workload identity through the receiving host, authorization policy, storage and fixtures. Missing or inconsistent configuration must fail closed. Do not fall back to a production/default service or copy a production row, token or grant to get TEST passing. Apply this rule when adding or changing any Niobium project. The checks described here cover this repository, not a fleet-wide audit.
+The Niobium integration policy applies to each service dependency. Document
+the mapping for every tier, how it was verified and what remains unknown.
+This guide covers the Identity provider. Check the consumer separately.
 
 ## What selects the data?
 
-The consumer selects the Identity URL and obtains an Entra app-only access token. The **host** routes the call to a particular Function App. That app's independent effective configuration selects **one Azure Table account**. It is not selected from the caller's JWT, route GUIDs, HTTP Host header or claimed environment. Within that account the provider reads the table named `Profile`:
+<a id="rule-environment"></a>
 
-| Origin | Canonical Identity hostname | Function App and resource group | Profile data account | Package account (not Profile) |
+<!-- rule:environment -->
+Keep the workload, endpoint, grants, data and fixtures in one tier. Check the hosted site and both Table routes against the reviewed map. Use the std account for application data and sts for packages. Fail closed on mismatches. Never borrow production data or credentials to repair TEST.
+<!-- /rule -->
+
+The consumer selects the Identity URL. Its workload obtains an Entra
+app-only token for the Profile API. The Function App's effective configuration
+selects one Table account before lookup. A JWT, HTTP Host header or route GUID
+cannot select the data account.
+
+| Origin | Canonical Identity hostname | Function App and resource group | Profile data account | Deployment package account |
 |---|---|---|---|---|
 | TEST | `test.api.identity.niobium.co.nz` | `niobiumidentity-func-test` in `rg-niobium-identity-test` | `niobiumidentitystdtest` | `niobiumidentityststest` |
 | PROD | `api.identity.niobium.co.nz` | `niobiumidentity-func-prod` in `rg-niobium-identity-prod` | `niobiumidentitystdprod` | `niobiumidentitystsprod` |
 
-The [reviewed environment map](../config/identity-profile-environments.json) is consumed by the deployment preflight and the provider binary. The provider's [Profile function](../src/Niobium.Identity.API.Server/Profile.cs) uses **PartitionKey = logical App ID, RowKey = consumer-selected Profile ID**. The Entra directory tenant, API resource and client ID serve separate purposes. See [the application contract](profile-applications.md). There is no test/prod segment in either key, and the same keys in two accounts can refer to two unrelated rows. Isolation happens *before* the lookup; adding a key prefix would change the persisted contract and is not the fix.
+Deployment preflight and the compiled provider use the same
+[environment map](../config/identity-profile-environments.json).
+The [Profile Function](../src/Niobium.Identity.API.Server/Profile.cs)
+uses the logical App ID as partition and the consumer's Profile ID as row key.
+The same keys in different accounts can address unrelated rows. Preserve
+the [key contract](profile-applications.md) without a tier prefix.
 
-[Deployed Bicep](../infra/main.bicep) supplies `AzureWebJobsStorage__tableServiceUri` from the application data account. The [5.0.0 Table client factory](https://github.com/niobium-nz/Niobium/blob/15f1f77b19f4880993d32459e706adbaa0ca22cc/Niobium.Database.StorageTable/AzureTableClientFactory.cs) prefers `StorageTableOptions:FullyQualifiedDomainName` if present, otherwise uses `AzureWebJobsStorage:tableServiceUri`. Package storage is separate. Seeing the right hostname in DNS, or merely seeing the correct storage account in ARM, does **not** prove the running process selected the correct Table endpoint.
+### Azure resource naming
+
+Use `rg-niobium-<service-slug>-<env>` for resource groups and
+`<prefix>-<abbr>-<env>` for named resources such as Functions and vaults.
+Identity uses service slug `identity` and prefix `niobiumidentity`. Use
+`<prefix>sts<env>` for Functions deployment packages and `<prefix>std<env>`
+for application data. See the [Azure naming guide](https://github.com/niobium-nz/Niobium.DevOps/blob/f437f5a77dbec45296c0586b5bbe828d36eeb38b/docs/azure-resource-naming.md)
+and [current DevOps documentation](https://github.com/niobium-nz/Niobium.DevOps/tree/main/docs).
+
+[Bicep](../infra/main.bicep) supplies the `AzureWebJobsStorage` Blob and
+Table endpoints from the data account. The [5.0.142 Table client factory](https://github.com/niobium-nz/Niobium/blob/59ca77572d04ce58fc0ed1384420fce05dbbc494/Niobium.Database.StorageTable/AzureTableClientFactory.cs)
+prefers a nonblank `StorageTableOptions:FullyQualifiedDomainName` over
+`AzureWebJobsStorage:tableServiceUri`. Verify both routes at startup.
+DNS and ARM metadata alone cannot establish the effective SDK endpoint.
 
 ## Successful request
 
@@ -31,7 +60,7 @@ sequenceDiagram
     H->>H: Match caller client ID, Read and any required role
     H->>T: Read App ID and Profile ID from TEST account fixed at startup
     T-->>H: Fixture row, or missing
-    H-->>C: 200 if present or 404 with the missing marker if absent
+    H-->>C: 200 for a valid row, marked 404 for absence or marked 409 for ambiguity
 ```
 
 PROD follows the same sequence with its own host, provider configuration, calling identity, grants, data account and production records. Both deployments currently declare the **same** Entra directory/resource application in source. A valid token for that resource is **not** proof of environment, a right to fetch any Profile, or an invoice entitlement. Do not substitute the DNS name for the configured Entra audience or assume separate audiences exist.
@@ -121,8 +150,10 @@ and updates.
 
 1. Check client IDs against the intended environment. [Validation](../scripts/profile_grants.py)
    trims whitespace and normalizes GUID casing. It rejects missing, blank,
-   zero, malformed or duplicate entries before packaging. The [settings hook](../infra/scripts/SetAppSettings.ps1)
-   generates indexed `IdentityAPIOptions.TrustedProfileClients` entries.
+   zero, malformed or duplicate entries before packaging. The same script projects
+   indexed `IdentityAPIOptions.TrustedProfileClients` entries. The
+   [settings hook](../infra/scripts/SetAppSettings.ps1) generates the
+   Bicep parameter references from the projected environment variables.
    The [site module](../infra/function-app.bicep) merges app settings by default.
    After provisioning the workflow checks that every intended value is present,
    removes only obsolete indexed Profile settings and reads the policy back
@@ -131,8 +162,8 @@ and updates.
    Unknown keys or aliases stop deployment for operator review.
 2. For configuration-only changes run **Azure Deployment** with
    `force_provision=true` on the reviewed feature branch for TEST. A main
-   dispatch targets both TEST and PROD. Workflow and infrastructure changes
-   also trigger provisioning. Readback checks every value and rejects extra
+   dispatch targets both TEST and PROD. Changes to `infra/` or `.github/workflows/azure-deploy.yml` also
+   trigger provisioning. A change to another workflow alone does not. Readback checks every value and rejects extra
    indexes, aliases and obsolete partition grants without logging values.
 3. Verify in TEST that two approved clients can access distinct apps, an
    unlisted client is denied, and a direct user's assertion cannot cross
@@ -159,21 +190,65 @@ flowchart TD
     I -- Yes --> V{Operation}
     V -- GET --> R{Row exists in this account?}
     R -- No --> N[404 with missing marker]
-    R -- Yes --> S[Return authorized response]
+    R -- Yes --> K{Unambiguous fields?}
+    K -- Yes --> S[Return authorized response]
+    K -- No --> A409[409 with ambiguous marker]
+    R -- Lookup failure --> L503[503 unavailable]
     V -- Create --> Created["If-None-Match: * returns 201 on creation or 412 on conflict"]
-    V -- Merge --> M[Check existing row and the JSON ETag if supplied]
+    V -- Merge --> M[Read the authorized row and preserve field spelling]
+    M -- Ambiguous --> C409[409 without mutation]
+    M -- Lookup failure or unusable ETag --> L503
+    M -- Missing --> U404[404 without marker]
+    M -- Valid --> W[Compare any caller tag and merge against the observed ETag]
+    W -- Version conflict --> V412[412 precondition failed]
 ```
 
-The [deployment gate](../scripts/check_identity_environment.py) checks the job's declared stage, resource-group name, prefix, custom hostname and explicitly projected Table routes at the start of provisioning (before the existing app-settings projection) and again in the project-level `predeploy` hook, even if provisioning is skipped. This separate routing check uses only ARM hostname-binding and storage-resource metadata immediately before code publication; missing/wrong bindings, a sibling tier's hostname bound here, or wrong storage metadata stop publication. The custom binding may be supplied by reviewed environment configuration; this check never guesses it.
-
-At provider startup the [runtime guard](../src/Niobium.Identity.API.Core/ProfileEnvironmentBoundary.cs) pins the platform site to the map, cross-checks the existing Functions environment when it explicitly declares TEST or PROD, and verifies **both** the Functions Table route and any higher-priority SDK override. Only the same account's HTTPS root is accepted (the SDK's optional override also accepts its bare account hostname). No opposite-tier, package-account, query, credentials or arbitrary endpoint fallback. Known hosted sites are always pinned by platform site name, including when no explicit tier label is set; an unknown hosted site cannot pass without an explicit map update. Unhosted local development can use an emulator or separate development account, not either known hosted data account. The guard does not read a row or log the supplied endpoint. A token for PROD sent to TEST does not change routing: TEST applies its own ACL and reads only its own account if authorized.
+1. The [deployment gate](../scripts/check_identity_environment.py) checks
+   stage, resource group, prefix, custom hostname and projected Table routes
+   before provisioning and again in `predeploy`, even on code-only runs.
+   Before publication it checks ARM hostname bindings and storage metadata.
+   A missing expected binding, an opposite-tier binding or a wrong data
+   endpoint stops publication.
+2. The [startup guard](../src/Niobium.Identity.API.Core/ProfileEnvironmentBoundary.cs)
+   pins the site name to the map even without an explicit tier label.
+   Unknown hosted sites fail. An explicit TEST or PROD Functions environment
+   must agree. Both Table routes must point to the expected HTTPS root.
+   Only the optional SDK override also accepts the bare account hostname.
+   Unhosted local development can use an emulator or a separate development
+   account. Either hosted data account is forbidden locally.
+3. The provider checks the token against the selected environment's policy.
+   A denied request cannot redirect the lookup to another tier. Distinguish
+   401 and 403 from the [marked GET 404](profile-applications.md#reading-and-creating-a-profile).
+   A consumer may report the downstream failure as 500.
 
 ## Verification, activation and rollback
 
-1. Review the host/app/resource group/account map, Bicep outputs, consumer map and independent TEST/PROD workload grants together. Check approved caller *and* operations against the owning environment's identity metadata. Do not export app-setting inventories, bearer tokens, profile contents or mailbox details as proof. Where an ACL is managed outside IaC, establish how the approved **same-environment** settings will be retained through reprovisioning before allowing that release. Never insert a blanket grant or patch production authorization as a side effect of TEST repair.
-2. Run `python3 -m unittest discover -s scripts -p 'test_*.py'` and the repository's Core tests. Cases cover both matching directions, wrong hosts/accounts, incomplete configuration, SDK override precedence, synthetic same-audience callers under distinct exact ACLs, unauthorized writes and missing grants. CI's verify workflow builds/tests feature branches without touching real Profiles. Deployment and running code are separate evidence.
-3. Verify the built commit on the intended TEST host first. In a separately approved acceptance window use only its dedicated synthetic caller, logical App ID, Profile ID and fixtures. Confirm the expected read and denial evidence with sanitized diagnostics. If that fixture is absent or denied, report 404 vs 403 accurately; a consumer may wrap the downstream error as a 500. Never probe a real PROD customer, create an invoice to test routing, seed PROD data, or fake a successful status. ARM metadata checks cannot prove live effective permissions or a successful Profile data read.
-4. Publication is not an inert documentation check: the Azure workflow's PR-to-main event deploys to shared TEST; a main push selects TEST and PROD jobs. The [project hooks](../azure.yaml) validate the routing assumptions. A code-only release may skip provisioning. Review the actual deployment steps before drawing conclusions about changed settings. Coordinate the shared windows first. Ordinary pushes to slash-bearing feature branches match the separate verify workflow's `feature/**`; do not rely on the deployment workflow's `"*"` (single-segment) branch glob to certify such a push. Verify actual event/runs, not assumptions. Only reviewed deployment of the new revision activates runtime enforcement.
-5. On failure, stop the release and preserve tier, commit and safe error category. Repair *that environment's* reviewed binding, Table endpoint or exact ACL/fixture, then rerun the normal gate. If rollback is necessary, restore a previously verified same-tier revision/configuration through the normal reviews and re-check the same bindings. Do not remove guardrails, direct-push main, borrow the other environment's credentials, or widen grants as a shortcut.
+1. Compare the map, Bicep outputs, consumer configuration and caller grants.
+   Check both the managed identity and its operations in each environment.
+   Establish how external grants survive reprovisioning. Keep app settings,
+   bearer tokens, identities, profile contents and mailboxes out of evidence.
+2. Run the [Python and Core checks](development/build-and-test.md#reproduce-verification-locally).
+   Test mismatched hosts and Table overrides, missing grants, cross-tier
+   callers with a common audience and unauthorized writes.
+3. Coordinate shared TEST use. Inspect the [delivery triggers](pr-approval-handoff.md#deployment-triggers)
+   and [project hooks](../azure.yaml). Provisioning can change settings,
+   references and role assignments. A code-only release still checks live
+   policy and can initialize a missing email key or refresh its reference.
+4. Verify the deployed TEST revision first. In an approved acceptance window
+   use only dedicated synthetic callers, logical apps, Profile IDs and fixtures.
+   Record sanitized read and denial results. Never probe a production customer,
+   seed production data or issue invoices to diagnose routing.
+5. On failure stop the release. Preserve tier, commit and safe error category.
+   Repair the same tier's binding, Table route, exact grant or fixture and
+   rerun the normal gate. Roll back code and configuration together through
+   [review](pr-approval-handoff.md). Preserve protections and avoid widening
+   access.
 
-On 12 December 2026 NZDT, read-only ARM metadata confirmed both listed custom bindings and both listed data-account HTTPS Table endpoints. The two Invoicing user-assigned managed-identity registrations have different client IDs; that does not attest which identity a running client used or which grants were active. This observation was not a read of either account's Profile rows, a complete ACL inventory, a deployed binary attestation or verification of active app-setting values. See [later release evidence](authentication/rollout-and-acceptance.md#registration-release-evidence) for TEST usage and remaining checks.
+### Historical metadata check
+
+On 12 December 2026 NZDT, read-only ARM metadata confirmed both listed custom
+bindings and data-account HTTPS Table endpoints. The two Invoicing managed
+identities had distinct client IDs. This check left running identity,
+active grants, deployed binaries, app settings and Profile data unverified.
+See [later release evidence](authentication/rollout-and-acceptance.md#registration-release-evidence)
+for TEST usage and remaining checks.

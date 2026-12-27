@@ -8,10 +8,36 @@ read-only and preserve GitHub protections.
 The delivery session stays responsible through verification, independent approval,
 merge, and deployment. Independent agents perform exhaustive code and distinct
 security review on every pushed head, including touched code and affected context.
-Record exact base/merge base/head and reviewer model/reasoning; any changed head
-or integration comparison requires renewed review. Native automated reviews are
-supplementary; all actual outstanding findings must still be reconciled.
+Record the base, merge base and head SHAs and each reviewer's actual model
+and reasoning effort. Renew both reviews for a new head or changed integration
+comparison. Native automated reviews are supplementary. Reconcile all
+outstanding findings.
 The independent approver records the formal decision in GitHub.
+
+## Deployment triggers
+
+Inspect the actual event and proposed merge commit before delivery. The
+[verification workflow](../.github/workflows/verify.yml) and [Azure Deployment](../.github/workflows/azure-deploy.yml)
+apply to documentation changes too.
+
+| Event | Expected runs |
+| --- | --- |
+| Push to `feature/**` | Verification. The deployment push glob `*` matches a single segment and omits slash-bearing branch names. |
+| PR targeting `main` | Verification and deployment to shared TEST. |
+| Push to `main` after merge | TEST and PROD jobs can start independently. Both results matter. |
+| Manual Azure Deployment | TEST, plus PROD on `main`. Review the [provisioning effects](identity-profile-environments.md#scope-and-verification) first. |
+
+The older [Azure Pipelines definition](../azure-pipelines.yml) targets
+`master` and an earlier project name. Use the GitHub checks below for
+the current solution.
+
+## Current-head review
+
+<a id="rule-review"></a>
+
+<!-- rule:review -->
+Use feature/ branches. Check deployment authorization before pushing. Require exhaustive independent code review and distinct security review for every pushed head and changed comparison. Native reviews are supplementary. Resolve all findings. Verify the build, authorized TEST deployment and formal current-head approval. Start a separate pr_approver session when approval is missing. Recheck the merge tree and monitor the reviewed main deployment through production.
+<!-- /rule -->
 
 1. Open or update a ready PR from a feature branch. Confirm the authenticated
    author and request a different reviewer. Use `5he11` for PRs authored by
@@ -30,10 +56,11 @@ The independent approver records the formal decision in GitHub.
    verification on every pushed head. A stale review or unavailable review quota
    cannot substitute for a fresh authorized independent decision.
 3. If the current head lacks a valid formal approval, explicitly invoke a
-   separate `pr_approver` agent or session. Give it the PR URL, base and head SHAs,
+   separate `pr_approver` agent or session. Give it the PR URL, base, merge base
+   and head SHAs,
    complete diff, check and deployment links, the independent exact-head code and
    security review receipts (including actual configured model/reasoning), and any
-   outstanding findings. Ask for an independent decision. A GitHub reviewer
+   outstanding findings. Include the applicable [design rules and checks](development/agent-guidance.md). Ask for an independent decision. A GitHub reviewer
    request assigns the account. The delivery session starts the review agent.
 4. The approver verifies the authorized GitHub identity and its repository
    permissions. It independently inspects the diff and evidence and submits an
@@ -47,16 +74,15 @@ The independent approver records the formal decision in GitHub.
    The `5he11` connection may merge once these conditions are satisfied. Run
    verification and obtain a fresh decision if the proposed merge tree changes.
 6. Follow the main push's **Azure Deployment** run for the merge commit through
-   the `prod` job's terminal result. Report the commit and result. Investigate
+   the terminal results of both `test` and `prod`. Report the commit and results. Investigate
    any failure through the same feature branch process.
 
 If the handoff fails, record the concrete reason and keep the PR open until a
 valid current-head approval is available.
 
-The independent review executor is required; optionally use native automatic
-review on every push as additional evidence. Keep genuine separate `5he11`
+Keep genuine separate `5he11`
 review authorization, current required checks, and branch protection intact.
-The delivery session checks workflow deployment triggers **before pushing**;
-no branch push/PR deployment or main promotion outside the authorized tier,
+The delivery session checks workflow deployment triggers **before pushing**.
+Keep branch pushes, PR deployments and main promotions within the authorized tier,
 scope and reviewed release. Local synthetic evidence does not establish a live
 TEST or PROD acceptance.

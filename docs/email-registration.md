@@ -9,12 +9,21 @@ Profile. See [examples](profile-applications.md) and
 
 ## Consumer contract
 
+<a id="rule-email"></a>
+
+<!-- rule:email -->
+Accept any nonempty App GUID independently of Profile grants. Bind each proof to the same Login row, app and challenge. Consume with the exact ETag before resolving the user. Check legacy address spelling first and reject replay. Only TEST Login may store a readable code.
+<!-- /rule -->
+
 1. Select an app your service supports in this environment. Bind it to the
    original browser session and its request proof. Send
    `POST /applications/{app-guid}/email-challenges` over HTTPS with
    `Content-Type: application/json` and one field,
    `{"email":"person@example.invalid"}`. The example is synthetic. Never
    send client credentials, a profile ID, a user ID or a delivery override.
+   The [challenge endpoint](../src/Niobium.Identity.API.Server/EmailChallenges.cs)
+   rejects an Authorization header, query string, body over 1024 bytes and
+   duplicate or unknown fields. It sets `Cache-Control: no-store`.
    Use a bare ASCII mailbox. The current Notification destination limit is
    50 characters. Keep the address spelling unchanged through redemption.
    When an existing Login matches that spelling, Identity uses its original
@@ -23,8 +32,9 @@ Profile. See [examples](profile-applications.md) and
 2. HTTP 202 contains only `{"challengeId":"<guid>"}`. This confirms the request
    was accepted. It says nothing about account existence or mailbox delivery.
    Keep the ID, application and address bound to the same transaction.
-   An invalid request returns 400, an empty App ID or unavailable key returns 404, throttling
-   returns 429 and a failed dependency can return 503. Do not issue access
+   The handler returns 400 for invalid input, 404 when the App ID is
+   empty or registration policy is disabled, 429 for throttling and 503
+   when a dependency is unavailable. Do not issue access
    after any of these failures. Restart an expired flow with a new request.
 3. Prompt for exactly eight digits, retaining leading zeros. For a successful
    TEST request use the operator procedure below. In production the person
@@ -40,16 +50,19 @@ Profile. See [examples](profile-applications.md) and
    selected audience/application. Deny an unknown or switched app. A consumer
    must not automatically link an email to a similarly named password login.
    Reuse the signed user GUID when different login methods already point to it.
-5. A first sign-in creates the Identity user. The consumer can now ask for
-   its own registration details. Invoicing checks the billing profile using
+5. A first successful verification for a new Login creates the Identity user.
+   The consumer can now ask for its own registration details. Invoicing checks the billing profile using
    `(App ID, verified User ID)` and can create it using its authorized
    workload. A website biller or billee without an account never needs
    to enter this sign-in flow.
 
 ## Operator setup
 
-Every nonempty App GUID can start a challenge and redeem it for that
-same app. Both steps work without an entry in the Profile client list.
+The [registration policy](../src/Niobium.Identity.API.Core/EmailRegistration.cs)
+requires an enabled worker limit of 1 to 1000 requests per minute and a
+valid verification key. With those configured, every nonempty App GUID
+can start a challenge and redeem it for that same app. Both steps work
+without an entry in the Profile client list.
 The consumer must enforce its supported App IDs and expected audience.
 A successful challenge alone grants no authority to act for another user.
 
@@ -165,7 +178,11 @@ alone do not bound traffic to one mailbox. Account for this and for scale-out
 when setting upstream rate limits. Monitor failed Notification deliveries for
 apps without a configured template.
 
-Each attempt updates the exact ETag before Identity can resolve a user.
+The sender runs after the Login write. A failed enqueue can leave a pending
+row and consume a send attempt. Respect the resend limits before retrying.
+
+Each active challenge attempt updates the exact ETag before Identity can
+resolve a user.
 Success or exhaustion clears the verification proof and the TEST code.
 An untouched expired value cannot authenticate and is replaced at the next
 request. Production Login stores no readable verification code. A partial
@@ -176,8 +193,8 @@ and [email handler tests](../src/Niobium.Identity.API.Core.Tests/EmailLoginReque
 
 ## Local verification
 
-With Azurite Tables available on loopback, run the Identity test project
-from the repository root using the .NET 10 SDK.
+Follow the [loopback Azurite setup and full test commands](development/build-and-test.md#reproduce-verification-locally).
+For the registration subset, run from the root using .NET 10.
 
 ```sh
 IDENTITY_AZURITE=true dotnet run --project src/Niobium.Identity.API.Core.Tests -c Release -- --filter "FullyQualifiedName~EmailRegistrationTests"
