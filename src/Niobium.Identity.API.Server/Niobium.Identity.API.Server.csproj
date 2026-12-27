@@ -30,6 +30,25 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Update="identity-email-delivery.generated.json">
+      <TargetPath>identity-email-delivery.json</TargetPath>
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+      <CopyToPublishDirectory>Always</CopyToPublishDirectory>
+    </None>
+  </ItemGroup>
+
+  <Target Name="VerifyEmailDeliveryPackage" AfterTargets="Publish" Condition="Exists('$(MSBuildProjectDirectory)/identity-email-delivery.generated.json')">
+    <Error Condition="!Exists('$(PublishDir)identity-email-delivery.json')" Text="Identity email delivery descriptor is missing from the publish output." />
+    <GetFileHash Files="$(MSBuildProjectDirectory)/identity-email-delivery.generated.json" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="ProjectedEmailDeliveryHash" />
+    </GetFileHash>
+    <GetFileHash Files="$(PublishDir)identity-email-delivery.json" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="PublishedEmailDeliveryHash" />
+    </GetFileHash>
+    <Error Condition="'$(ProjectedEmailDeliveryHash)' == '' Or '$(ProjectedEmailDeliveryHash)' != '$(PublishedEmailDeliveryHash)'" Text="Published Identity email delivery descriptor does not match the current projection." />
+  </Target>
+
+  <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.Azure.Functions.Worker" Version="2.52.0" />
     <PackageReference Include="Microsoft.Azure.Functions.Worker.Extensions.ServiceBus" Version="5.24.0" />

@@ -7,9 +7,10 @@ and [project inventory](project-inventory.md) for the current package graph.
 
 The [Functions worker](../../src/Niobium.Identity.API.Server/Program.cs)
 calls [AddIdentityAPI and UseIdentityAPI](../../src/Niobium.Identity.API.Server/DependencyModule.cs).
-It wires the platform, Core and Notification sender. Both local dependency
-modules have process-wide registration flags. When testing multiple hosts,
-verify the registrations for each host or use isolated processes.
+It wires the platform, Core and the selected email delivery adapter. Core and
+server service registration retain the same host authority per builder;
+repeated registration must match. The existing Functions middleware use flag
+remains process-wide. Test multiple host registrations separately.
 
 | Boundary | Inspect | Preserve |
 | --- | --- | --- |
@@ -49,7 +50,8 @@ and [Profile](../../src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs)
 storage cases use local development storage and disposable tables. Without
 `IDENTITY_AZURITE=true` these cases can be inconclusive. Inspect the results
 for skips. Report build, tests and any gaps separately. The [azd prepackage hook](../../azure.yaml)
-runs a solution test command without setting this flag. The [PR checks](../pr-approval-handoff.md)
+projects the explicit delivery descriptor for the selected existing hosted tier
+before running a solution test command without setting this flag. The [PR checks](../pr-approval-handoff.md)
 include the full verify job.
 
 ## Upgrade framework dependencies

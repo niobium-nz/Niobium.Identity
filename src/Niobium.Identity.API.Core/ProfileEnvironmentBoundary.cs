@@ -15,7 +15,9 @@ public static class ProfileEnvironmentBoundary
             ?? throw new InvalidOperationException("Identity deployment map is invalid.");
     });
 
-    public static void RequireSameEnvironment(IConfiguration configuration)
+    public static void RequireSameEnvironment(IConfiguration configuration) => _ = GetStage(configuration);
+
+    internal static string? GetStage(IConfiguration configuration)
     {
         string? site = configuration["WEBSITE_SITE_NAME"];
         // Bicep already declares test/prod here. Standard SDK values (e.g. Development)
@@ -29,7 +31,7 @@ public static class ProfileEnvironmentBoundary
             if (IsHostedAccount(configuration[Niobium.Database.StorageTable.Constants.DefaultTableServiceUriSetting])
                 || IsHostedAccount(configuration["StorageTableOptions:FullyQualifiedDomainName"]))
                 throw new InvalidOperationException("Local Identity configuration cannot use a TEST or production data account.");
-            return;
+            return null;
         }
         // Never infer a hosted target from a request, a token, or the environment label alone.
         Target? target = Targets.Value.Values.SingleOrDefault(t => String.Equals(t.FunctionApp, site, StringComparison.OrdinalIgnoreCase));
@@ -41,6 +43,7 @@ public static class ProfileEnvironmentBoundary
         string? configured = configuration["StorageTableOptions:FullyQualifiedDomainName"];
         if (!IsAccountEndpoint(fallback, host, false) || (configured != null && !IsAccountEndpoint(configured, host, true)))
             throw new InvalidOperationException("Identity Table configuration does not match the hosted environment.");
+        return Targets.Value.Single(pair => pair.Value == target).Key;
     }
 
     private static bool IsHostedAccount(string? value)

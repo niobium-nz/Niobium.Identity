@@ -8,7 +8,7 @@ namespace Niobium.Identity.API;
 /// <summary>A pending email login holds no authenticated user until the first valid code is consumed.</summary>
 internal partial class Login
 {
-    /// <summary>Populated only on the fixed TEST host for inspection, never used for verification.</summary>
+    /// <summary>Populated only by the isolated TEST storage authority for inspection, never used for verification.</summary>
     public string TestEmailCode { get; set; } = String.Empty;
     public Guid Challenge { get; set; }
     public string Proof { get; set; } = String.Empty;

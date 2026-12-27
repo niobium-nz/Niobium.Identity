@@ -4,6 +4,7 @@ import re
 import tempfile
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import unittest
 
@@ -108,20 +109,43 @@ class IdentityEnvironmentTests(unittest.TestCase):
         pre = re.search(r"  preprovision:\n    - shell: sh\n      run: ([^\n]+)\n    - shell: pwsh\n      run: ./infra/scripts/SetAppSettings.ps1", cfg)
         deploy = re.search(r"  predeploy:\n    shell: sh\n    run: ([^\n]+)", cfg)
         self.assertIsNotNone(pre); self.assertIsNotNone(deploy)
+        self.assertLess(deploy.group(1).index("project_email_delivery.py --verify"),
+                        deploy.group(1).index("check_identity_environment.py"))
         # Execute the registered shell commands against synthetic ARM metadata only.
         with tempfile.TemporaryDirectory() as temp:
             temp = Path(temp)
-            (temp / "az").write_text("#!/bin/sh\ncase \"$1\" in\nfunctionapp) echo \"$MOCK_BINDINGS\";;\nstorage) echo \"$MOCK_TABLE\";;\n*) exit 1;;\nesac\n")
+            (temp / "az").write_text("#!/bin/sh\ncase \"$1 $2 $3\" in\n'functionapp config hostname') echo \"$MOCK_BINDINGS\";;\n'functionapp identity show') echo \"$MOCK_ATTACHMENT\";;\n'storage account show') echo \"$MOCK_TABLE\";;\n'account show --query') echo \"$MOCK_ACCOUNT\";;\n'identity show --resource-group') echo \"$MOCK_IDENTITY\";;\n'servicebus queue show') echo \"$MOCK_QUEUE\";;\n*) exit 1;;\nesac\n")
             (temp / "az").chmod(0o700)
+            # The package projection is generated only in a disposable source fixture,
+            # never in the actual checkout during verify-only CI.
+            fixture = temp / "project"
+            fixture.mkdir()
+            shutil.copytree(self.root / "scripts", fixture / "scripts")
+            shutil.copytree(self.root / "config", fixture / "config")
+            (fixture / "src" / "Niobium.Identity.API.Server").mkdir(parents=True)
             for stage, other in [("test", "prod"), ("prod", "test")]:
                 row = self.policy[stage]
+                subscription = "10000000-1111-4444-8888-000000000001"
+                tenant = "20000000-1111-4444-8888-000000000001"
+                client = "30000000-1111-4444-8888-000000000001"
+                principal = "40000000-1111-4444-8888-000000000001"
+                identity = f"/subscriptions/{subscription}/resourceGroups/{row['resourceGroup']}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/niobiumidentity-id-{stage}"
+                queue = f"/subscriptions/{subscription}/resourceGroups/rg-niobium-notify-prod/providers/Microsoft.ServiceBus/namespaces/niobiumnotify-sb-prod/queues/notifycommand"
                 env = self.env(stage) | {"PATH": str(temp) + os.pathsep + os.environ["PATH"],
+                    "AZURE_SUBSCRIPTION_ID": subscription, "AZURE_TENANT_ID": tenant,
                     "MOCK_BINDINGS": json.dumps([row["publicHost"]]),
-                    "MOCK_TABLE": json.dumps("https://" + row["dataAccount"] + ".table.core.windows.net/")}
+                    "MOCK_TABLE": json.dumps("https://" + row["dataAccount"] + ".table.core.windows.net/"),
+                    "MOCK_ACCOUNT": json.dumps({"id": subscription, "tenantId": tenant, "environmentName": "AzureCloud", "state": "Enabled"}),
+                    "MOCK_ATTACHMENT": json.dumps({"type": "UserAssigned", "userAssignedIdentities": {identity: {"clientId": client, "principalId": principal}}}),
+                    "MOCK_IDENTITY": json.dumps({"id": identity, "clientId": client, "principalId": principal}),
+                    "MOCK_QUEUE": json.dumps(queue)}
                 def run(hook, inputs):
-                    return subprocess.run(["sh", "-c", hook.group(1)], cwd=self.root, env=inputs,
+                    return subprocess.run(["sh", "-c", hook.group(1)], cwd=fixture, env=inputs,
                                           capture_output=True, text=True).returncode
                 self.assertEqual(0, run(pre, env))
+                self.assertNotEqual(0, run(deploy, env))
+                projected = subprocess.run(["python3", "scripts/project_email_delivery.py"], cwd=fixture, env=env, capture_output=True)
+                self.assertEqual(0, projected.returncode)
                 self.assertEqual(0, run(deploy, env))
                 self.assertNotEqual(0, run(pre, env | {"CUSTOM_DOMAIN_NAME": self.policy[other]["publicHost"]}))
                 self.assertNotEqual(0, run(deploy, env | {"MOCK_BINDINGS": json.dumps([self.policy[other]["publicHost"]])}))

@@ -14,7 +14,7 @@ actions. The same host can serve several applications.
 | Goal | Start here |
 | --- | --- |
 | Add an application or integrate a service | [Choose IDs](docs/profile-applications.md#what-changes-when-an-application-is-added) and [integrate a consumer](docs/profile-applications.md#integrating-a-consumer). Verified email accepts every nonempty App GUID. |
-| Sign in | [Request an email challenge](docs/email-registration.md) and [validate the assertion](docs/authentication/authentication-contract.md). The consumer hosts its own token exchange. |
+| Sign in | [Request an email challenge](docs/email-registration.md) and [validate the assertion](docs/authentication/authentication-contract.md). Use the [explicit delivery configuration](docs/email-registration.md#configured-delivery-and-consumer-presentation). The consumer hosts its own token exchange. |
 | Read or create a Profile | Check [Profile authorization](docs/authentication/profile-authorization-implementation.md), [storage keys](docs/model-contracts.md#registration-and-profile-keys) and [conditional writes](docs/profile-applications.md#reading-and-creating-a-profile). |
 | Configure a backend | A [trusted workload](docs/authentication/profile-workload-trust.md) can use its granted operations across **all apps** in one tier. Verify [environment isolation](docs/identity-profile-environments.md) and [retired settings](docs/identity-profile-environments.md#retired-settings). |
 | Check readiness | Review [production mail prerequisites](docs/production-email-setup.md), [release checks](docs/authentication/rollout-and-acceptance.md) and [dated registration evidence](docs/authentication/rollout-and-acceptance.md#registration-release-evidence) separately. |

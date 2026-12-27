@@ -12,7 +12,7 @@ Profile. See [examples](profile-applications.md) and
 <a id="rule-email"></a>
 
 <!-- rule:email -->
-Accept any nonempty App GUID independently of Profile grants. Bind each proof to the same Login row, app and challenge. Consume with the exact ETag before resolving the user. Check legacy address spelling first and reject replay. Only TEST Login may store a readable code.
+Accept any nonempty App GUID independently of Profile grants. Bind each proof to the same Login row, app and challenge. Consume with the exact ETag before resolving the user. Check legacy address spelling first and reject replay. Only TEST Login may store a readable code. Select the reviewed packaged email delivery descriptor independently of Login storage policy; retain the same host authority through composition.
 <!-- /rule -->
 
 1. Select an app your service supports in this environment. Bind it to the
@@ -36,9 +36,10 @@ Accept any nonempty App GUID independently of Profile grants. Bind each proof to
    empty or registration policy is disabled, 429 for throttling and 503
    when a dependency is unavailable. Do not issue access
    after any of these failures. Restart an expired flow with a new request.
-3. Prompt for exactly eight digits, retaining leading zeros. For a successful
-   TEST request use the operator procedure below. In production the person
-   receives the code through Niobium.Notification. Submit `POST /auth` with
+3. Prompt for exactly eight digits, retaining leading zeros. The reviewed
+   deployment presents either operator-assisted verification or a mailbox
+   instruction. The existing isolated TEST deployment uses the operator
+   procedure below; production sends through Niobium.Notification. Submit `POST /auth` with
    the existing Basic envelope. Base64-encode the UTF-8 representation of
    `<app-guid>|<email>:EMAIL:<challenge-as-32-hex-digits>:<eight-digit-code>`.
    Use TLS, send no query parameters, reject redirects and never log headers,
@@ -95,9 +96,11 @@ only the requested row in `niobiumidentitystdtest`, table `Login`, partition
 If that row does not exist, use the address with the domain in lowercase.
 For reserved generated addresses use only `synthetic|<email>`.
 Read `TestEmailCode` privately and enter it in the original UI. The code
-cannot be obtained through a public HTTP response. The runtime determines this mode from the approved
-host identity. A request or a setting called `TEST_ENVIRONMENT` cannot switch
-production into inspection mode.
+cannot be obtained through a public HTTP response. The runtime selects delivery from the explicit packaged descriptor described
+below. Existing readable fixture storage and the reserved synthetic key
+range are independent of that delivery option, and require the independently
+admitted isolated TEST data authority. A request, a mutable App setting or a
+setting called `TEST_ENVIRONMENT` cannot select inspection or redirect storage.
 
 The [Invoicing TEST workflow](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/.github/workflows/azure-deploy.yml)
 uses the existing Actions OIDC identity on separate candidate and trusted
@@ -122,6 +125,53 @@ suite uses `ivt-`. Ordinary email logins cannot contain the separator.
 Production uses ordinary email keys. The browser submits only the address.
 Review retention of synthetic accounts and profiles with both service
 owners. Ordinary invoice notification tests use their existing recipient.
+
+### Configured delivery and consumer presentation
+
+The same runtime creates and verifies challenges in both tiers and invokes
+the configured delivery adapter only after a successful existing conditional
+persist. The adapter does not decide Login keys, the verification policy,
+user identity, credential lifetime or authorization. The operator-assisted
+adapter completes without sending a message; the mailbox adapter retains
+the existing Notification command and managed identity. Pending challenges,
+stored keys, readable TEST fixture fields and production non-readable proof
+formats are unchanged. There is no Login migration or new permission.
+
+The source [per-tier non-secret descriptors](../config/email-delivery) are
+reviewed deployment configuration. Existing native deployment inputs select
+one descriptor in the [prepackage hook](../azure.yaml), binding it to the
+existing Function's independently verified non-secret workload client ID. The
+read-only metadata check requires the enabled AzureCloud account to match the
+configured tenant/subscription before reading resources, confirms the sole
+attached identity and named identity, and (for PROD only) the existing
+Notification queue. The existing direct production queue-grant check remains
+post-deployment; package admission itself is not an attestation of effective
+sender permission or delivery.
+The .NET publish target copies and checks its exact bytes as `identity-email-delivery.json`.
+The predeploy hook repeats this metadata binding without rewriting the descriptor.
+This hosted packaging path expects existing matched resources (as in the current
+TEST and PROD); a first new environment is provisioned separately by its normal
+reviewed infrastructure process. There is no new appsettings write, infrastructure
+provision or secret projection required for this change. The same application code validates
+the selected config once against the independent actual host/Table/workload
+binding and then retains the exact authority through host registration and
+adapter construction. A missing, wrong-tier, inconsistent or
+ambiguous descriptor refuses hosted startup. Local tooling without a hosted
+descriptor has no configured delivery adapter and cannot gain an isolated
+inspection capability from mutable configuration. After packaging, remove
+the generated untracked descriptor before running a non-hosted local app.
+
+The supported presentation hints for consuming services are **operator-assisted**
+and **check-mailbox**, selected from their reviewed, matching deployment
+configuration. These are display instructions only: they confer no
+authorization, cannot select the Identity runtime adapter, and carry no
+verification material. Do not guess delivery from an issuer hostname or
+provide a new public endpoint solely for this hint.
+
+The [standing TEST direction](pr-approval-handoff.md#standing-test-direction)
+applies to legitimate testing without individual owner approval. The existing operator-assisted mode is
+chosen for this deployment; it is not a prohibition on other authorized
+TEST-only testing in a future reviewed configuration.
 
 ### Production delivery
 

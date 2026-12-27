@@ -1,32 +1,23 @@
 using System.Text.Json;
 using Azure.Identity;
 using Azure.Messaging.ServiceBus;
-using Microsoft.Extensions.Configuration;
 using Niobium.Notification;
 
 namespace Niobium.Identity.API.Server;
 
-/// <summary>Send only to this tier's Notification queue. Local tests replace the sender.</summary>
-public sealed class NotificationEmailCodeSender(IConfiguration configuration) : IEmailCodeSender, IAsyncDisposable
+/// <summary>The existing Notification transport, using an immutable reviewed destination and workload selector.</summary>
+public sealed class NotificationEmailCodeSender : IEmailCodeSender, IAsyncDisposable
 {
-    public bool InspectInTest { get; } = String.Equals(configuration["WEBSITE_SITE_NAME"],
-        "niobiumidentity-func-test", StringComparison.OrdinalIgnoreCase);
+    private readonly Lazy<(ServiceBusClient Client, ServiceBusSender Queue)> connection;
 
-    private readonly Lazy<(ServiceBusClient Client, ServiceBusSender Queue)> connection = new(() =>
+    internal NotificationEmailCodeSender(string host, Guid workload)
     {
-        string? host = NamespaceFor(configuration["WEBSITE_SITE_NAME"]);
-        if (host == null || !Guid.TryParse(configuration["AzureWebJobsStorage:clientId"], out Guid workload)
-            || workload == Guid.Empty)
-            throw new IOException("Email delivery is unavailable in this environment.");
-        ServiceBusClient client = new(host, new ManagedIdentityCredential(ManagedIdentityId.FromUserAssignedClientId(workload.ToString("D"))));
-        return (client, client.CreateSender("notifycommand"));
-    });
-
-    internal static string? NamespaceFor(string? site) => site?.ToLowerInvariant() switch
-    {
-        "niobiumidentity-func-prod" => "niobiumnotify-sb-prod.servicebus.windows.net",
-        _ => null,
-    };
+        connection = new(() =>
+        {
+            ServiceBusClient client = new(host, new ManagedIdentityCredential(ManagedIdentityId.FromUserAssignedClientId(workload.ToString("D"))));
+            return (client, client.CreateSender("notifycommand"));
+        });
+    }
 
     internal static ServiceBusMessage Build(Guid app, string mailbox, Guid challenge, string code)
     {
