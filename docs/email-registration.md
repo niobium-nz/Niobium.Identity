@@ -149,6 +149,9 @@ post-deployment; package admission itself is not an attestation of effective
 sender permission or delivery.
 The .NET publish target copies and checks its exact bytes as `identity-email-delivery.json`.
 The predeploy hook repeats this metadata binding without rewriting the descriptor.
+A refused projection reports only its fixed check category (deployment input,
+metadata read/match or descriptor selection/output); it never prints response
+values, resource identifiers or provider error text.
 This hosted packaging path expects existing matched resources (as in the current
 TEST and PROD); a first new environment is provisioned separately by its normal
 reviewed infrastructure process. There is no new appsettings write, infrastructure

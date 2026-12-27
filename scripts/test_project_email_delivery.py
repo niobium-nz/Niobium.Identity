@@ -5,8 +5,8 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 from check_identity_environment import BoundaryError
-from project_email_delivery import DESCRIPTORS, POLICY, ROOT, OUTPUT, project
-from email_delivery_resource_binding import workload_binding
+from project_email_delivery import DESCRIPTORS, POLICY, ROOT, OUTPUT, deployment_plan, project
+from email_delivery_resource_binding import ProjectionFailure, workload_binding
 
 TEST_CLIENT = "f0000000-1111-4444-8888-000000000001"
 PROD_CLIENT = "f0000000-1111-4444-8888-000000000002"
@@ -124,9 +124,38 @@ class EmailDeliveryProjectionTests(unittest.TestCase):
                     def invalid_read(command):
                         refused.append(command)
                         return next(responses)
-                    with self.assertRaises(BoundaryError):
+                    with self.assertRaises(ProjectionFailure) as error:
                         workload_binding(stage, env, row, invalid_read)
+                    self.assertEqual(("account-match", "attachment-match", "identity-match", "queue-match")[index],
+                                     error.exception.category)
                     self.assertEqual(index + 1, len(refused))
+
+    def test_projection_diagnostics_identify_fixed_stage_without_rendering_inputs(self):
+        env = self.environment("test")
+        for replacement, expected in (
+            ({"AZURE_ENV_NAME": "invented-other"}, "deployment-stage"),
+            ({"AZURE_RESOURCE_GROUP": "invented-other"}, "deployment-group"),
+            ({"APP_SHORT_NAME": "invented-other"}, "deployment-prefix"),
+            ({"CUSTOM_DOMAIN_NAME": "invented-other"}, "deployment-domain"),
+        ):
+            with self.subTest(expected=expected), self.assertRaises(ProjectionFailure) as error:
+                deployment_plan("test", env | replacement, self.policy)
+            self.assertEqual(expected, error.exception.category)
+            self.assertNotIn("invented-other", str(error.exception))
+        row = self.policy["test"]
+        for key, expected in (("AZURE_SUBSCRIPTION_ID", "subscription-input"),
+                              ("AZURE_TENANT_ID", "tenant-input")):
+            calls = []
+            with self.subTest(expected=expected), self.assertRaises(ProjectionFailure) as error:
+                workload_binding("test", env | {key: "invented-other"}, row, lambda cmd: calls.append(cmd))
+            self.assertEqual(expected, error.exception.category)
+            self.assertFalse(calls)
+        def failure(_):
+            raise BoundaryError("invented-untrusted-provider-output")
+        with self.assertRaises(ProjectionFailure) as error:
+            workload_binding("test", env, row, failure)
+        self.assertEqual("account-read", str(error.exception))
+        self.assertNotIn("invented-untrusted-provider-output", str(error.exception))
 
     def test_predeploy_rejects_a_changed_workload_without_touching_projection(self):
         with tempfile.TemporaryDirectory() as path:

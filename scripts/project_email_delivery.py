@@ -7,7 +7,7 @@ import tempfile
 import subprocess
 
 from check_identity_environment import BoundaryError, check_plan
-from email_delivery_resource_binding import guid, workload_binding
+from email_delivery_resource_binding import ProjectionFailure, guid, projection_step, workload_binding
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICY = ROOT / "config" / "identity-profile-environments.json"
@@ -24,10 +24,29 @@ def unique(pairs):
     return result
 
 
-def selected(stage, env, policy, descriptor_dir, workload_client_id):
+def deployment_plan(stage, env, policy):
     if stage not in ("test", "prod"):
-        raise BoundaryError("Identity email deployment needs an explicit hosted stage.")
-    check_plan(stage, env, policy)
+        raise ProjectionFailure("deployment-stage")
+    # The existing plan checker uses fixed messages; translate only these
+    # exact known categories, never print an arbitrary exception value.
+    categories = {
+        "Unexpected Identity deployment environment.": "deployment-stage",
+        "Unexpected Identity resource group.": "deployment-group",
+        "Unexpected Identity resource prefix.": "deployment-prefix",
+        "Incorrect Identity custom domain for this environment.": "deployment-domain",
+        "Table endpoints must not depend on unresolved Key Vault references.": "deployment-table",
+        "Ambiguous projected Table configuration.": "deployment-table",
+        "Incorrect projected Table endpoint for this environment.": "deployment-table",
+    }
+    with projection_step("deployment-inputs"):
+        try:
+            return check_plan(stage, env, policy)
+        except BoundaryError as exc:
+            raise ProjectionFailure(categories.get(str(exc), "deployment-inputs")) from None
+
+
+def selected(stage, env, policy, descriptor_dir, workload_client_id):
+    deployment_plan(stage, env, policy)
     raw = (descriptor_dir / (stage + ".json")).read_bytes()
     if not 0 < len(raw) <= 1024:
         raise BoundaryError("Invalid email delivery descriptor.")
@@ -43,7 +62,8 @@ def selected(stage, env, policy, descriptor_dir, workload_client_id):
 
 
 def project(stage, env, policy, descriptor_dir, output, workload_client_id, verify=False):
-    raw = selected(stage, env, policy, descriptor_dir, workload_client_id)
+    with projection_step("descriptor-selection"):
+        raw = selected(stage, env, policy, descriptor_dir, workload_client_id)
     if verify:
         if output.is_symlink() or not output.is_file() or output.stat().st_size != len(raw) or output.read_bytes() != raw:
             raise BoundaryError("Projected email delivery descriptor does not match the current deployment.")
@@ -68,14 +88,16 @@ def main():
     args = parser.parse_args()
     try:
         stage = os.environ.get("AZURE_ENV_NAME")
-        policy = json.loads(POLICY.read_text())
-        row = check_plan(stage, os.environ, policy) if stage in ("test", "prod") else None
-        if row is None:
-            raise BoundaryError("Explicit hosted stage required.")
+        with projection_step("deployment-map"):
+            policy = json.loads(POLICY.read_text())
+        row = deployment_plan(stage, os.environ, policy)
         client_id = workload_binding(stage, os.environ, row)
-        project(stage, os.environ, policy, DESCRIPTORS, OUTPUT, client_id, args.verify)
-    except (BoundaryError, ValueError, OSError, subprocess.TimeoutExpired):
-        parser.exit(1, "Identity email delivery projection failed.\n")
+        with projection_step("descriptor-readback" if args.verify else "descriptor-output"):
+            project(stage, os.environ, policy, DESCRIPTORS, OUTPUT, client_id, args.verify)
+    except ProjectionFailure as exc:
+        parser.exit(1, f"Identity email delivery projection failed ({exc.category}).\n")
+    except (BoundaryError, ValueError, OSError, subprocess.TimeoutExpired, KeyError, TypeError):
+        parser.exit(1, "Identity email delivery projection failed (projection-unavailable).\n")
     print(f"Identity {stage} non-secret email delivery descriptor {'verified' if args.verify else 'projected'}.")
 
 

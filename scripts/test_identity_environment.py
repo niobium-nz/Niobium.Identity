@@ -147,6 +147,14 @@ class IdentityEnvironmentTests(unittest.TestCase):
                 projected = subprocess.run(["python3", "scripts/project_email_delivery.py"], cwd=fixture, env=env, capture_output=True)
                 self.assertEqual(0, projected.returncode)
                 self.assertEqual(0, run(deploy, env))
+                refused = subprocess.run([sys.executable, "scripts/project_email_delivery.py", "--verify"],
+                    cwd=fixture, env=env | {"MOCK_ACCOUNT": json.dumps({
+                        "id": subscription, "tenantId": tenant,
+                        "environmentName": "invented-private-metadata", "state": "Enabled"})},
+                    capture_output=True, text=True)
+                self.assertNotEqual(0, refused.returncode)
+                self.assertEqual("Identity email delivery projection failed (account-match).", refused.stderr.strip())
+                self.assertNotIn("invented-private-metadata", refused.stdout + refused.stderr)
                 self.assertNotEqual(0, run(pre, env | {"CUSTOM_DOMAIN_NAME": self.policy[other]["publicHost"]}))
                 self.assertNotEqual(0, run(deploy, env | {"MOCK_BINDINGS": json.dumps([self.policy[other]["publicHost"]])}))
 
