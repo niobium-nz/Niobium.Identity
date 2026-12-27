@@ -91,7 +91,7 @@ class EmailDeliveryProjectionTests(unittest.TestCase):
                      "/providers/Microsoft.ServiceBus/namespaces/niobiumnotify-sb-prod/queues/notifycommand")
             good = [
                 {"id": SUBSCRIPTION, "tenantId": TENANT, "environmentName": "AzureCloud", "state": "Enabled"},
-                {"type": "UserAssigned", "userAssignedIdentities": {path: {"clientId": client, "principalId": PRINCIPAL}}},
+                {"type": "SystemAssigned, UserAssigned", "userAssignedIdentities": {path: {"clientId": client, "principalId": PRINCIPAL}}},
                 {"id": path, "clientId": client, "principalId": PRINCIPAL},
             ] + ([queue] if stage == "prod" else [])
             calls = []
@@ -106,18 +106,25 @@ class EmailDeliveryProjectionTests(unittest.TestCase):
             self.assertEqual(stage == "prod", any("servicebus" in x for x in calls))
 
             invalid = [
-                (0, {**good[0], "id": TENANT}),
-                (0, {**good[0], "tenantId": SUBSCRIPTION}),
-                (0, {**good[0], "environmentName": "AzureUSGovernment"}),
-                (0, {**good[0], "state": "Disabled"}),
-                (0, {**good[0], "state": True}),
-                (0, {"id": SUBSCRIPTION, "tenantId": TENANT}),
-                (1, {"type": "SystemAssigned, UserAssigned", "userAssignedIdentities": good[1]["userAssignedIdentities"]}),
-                (1, {"type": "UserAssigned", "userAssignedIdentities": {path+"-wrong": {"clientId": client, "principalId": PRINCIPAL}}}),
-                (1, {"type": "UserAssigned", "userAssignedIdentities": {path: {"clientId": "invalid", "principalId": PRINCIPAL}}}),
-                (2, {"id": path, "clientId": PRINCIPAL, "principalId": client}),
-            ] + ([(3, None), (3, queue+"-other")] if stage == "prod" else [])
-            for index, replacement in invalid:
+                (0, {**good[0], "id": TENANT}, "account-match"),
+                (0, {**good[0], "tenantId": SUBSCRIPTION}, "account-match"),
+                (0, {**good[0], "environmentName": "AzureUSGovernment"}, "account-match"),
+                (0, {**good[0], "state": "Disabled"}, "account-match"),
+                (0, {**good[0], "state": True}, "account-match"),
+                (0, {"id": SUBSCRIPTION, "tenantId": TENANT}, "account-match"),
+                (1, {**good[1], "type": "UserAssigned"}, "attachment-type"),
+                (1, {**good[1], "type": "SystemAssigned"}, "attachment-type"),
+                (1, {**good[1], "type": "None"}, "attachment-type"),
+                (1, {**good[1], "type": None}, "attachment-type"),
+                (1, {**good[1], "userAssignedIdentities": {}}, "attachment-count"),
+                (1, {**good[1], "userAssignedIdentities": {**good[1]["userAssignedIdentities"],
+                    path+"-extra": {"clientId": client, "principalId": PRINCIPAL}}}, "attachment-count"),
+                (1, {**good[1], "userAssignedIdentities": {path+"-wrong": {"clientId": client, "principalId": PRINCIPAL}}}, "attachment-coordinate"),
+                (1, {**good[1], "userAssignedIdentities": {path: {"clientId": "invalid", "principalId": PRINCIPAL}}}, "attachment-client"),
+                (1, {**good[1], "userAssignedIdentities": {path: {"clientId": client, "principalId": "invalid"}}}, "attachment-principal"),
+                (2, {"id": path, "clientId": PRINCIPAL, "principalId": client}, "identity-match"),
+            ] + ([(3, None, "queue-match"), (3, queue+"-other", "queue-match")] if stage == "prod" else [])
+            for index, replacement, category in invalid:
                 with self.subTest(stage=stage, index=index, replacement=replacement):
                     responses = iter([replacement if i == index else value for i, value in enumerate(good)])
                     refused = []
@@ -126,8 +133,7 @@ class EmailDeliveryProjectionTests(unittest.TestCase):
                         return next(responses)
                     with self.assertRaises(ProjectionFailure) as error:
                         workload_binding(stage, env, row, invalid_read)
-                    self.assertEqual(("account-match", "attachment-match", "identity-match", "queue-match")[index],
-                                     error.exception.category)
+                    self.assertEqual(category, error.exception.category)
                     self.assertEqual(index + 1, len(refused))
 
     def test_projection_diagnostics_identify_fixed_stage_without_rendering_inputs(self):
@@ -178,6 +184,8 @@ class EmailDeliveryProjectionTests(unittest.TestCase):
         hooks = (ROOT / "azure.yaml").read_text()
         self.assertIn("python3 ../../scripts/project_email_delivery.py", hooks)
         self.assertIn("python3 scripts/project_email_delivery.py --verify", hooks)
+        infrastructure = (ROOT / "infra" / "function-app.bicep").read_text()
+        self.assertIn("managedIdentities: {\n      systemAssigned: true\n      userAssignedResourceIds: [sharedManagedIdentity.outputs.resourceId]\n    }", infrastructure)
         workflow = (ROOT / ".github" / "workflows" / "azure-deploy.yml").read_text()
         self.assertIn("AZURE_ENV_NAME: 'test'", workflow)
         self.assertIn("AZURE_ENV_NAME: 'prod'", workflow)

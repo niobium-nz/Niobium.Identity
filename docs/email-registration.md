@@ -142,9 +142,11 @@ reviewed deployment configuration. Existing native deployment inputs select
 one descriptor in the [prepackage hook](../azure.yaml), binding it to the
 existing Function's independently verified non-secret workload client ID. The
 read-only metadata check requires the enabled AzureCloud account to match the
-configured tenant/subscription before reading resources, confirms the sole
-attached identity and named identity, and (for PROD only) the existing
-Notification queue. The existing direct production queue-grant check remains
+configured tenant/subscription before reading resources. It confirms the
+existing infrastructure declaration of a system-assigned identity plus exactly
+one user-assigned identity, verifies that user-assigned attachment against its
+named resource/client/principal, and (for PROD only) the existing Notification
+queue. The system assignment is not selected by the delivery descriptor. The existing direct production queue-grant check remains
 post-deployment; package admission itself is not an attestation of effective
 sender permission or delivery.
 The .NET publish target copies and checks its exact bytes as `identity-email-delivery.json`.

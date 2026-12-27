@@ -272,7 +272,10 @@ descriptor; see [delivery configuration](email-registration.md#configured-delive
 The descriptor does not select the data authority or Login layout. Current
 site/data checks and existing production sender scope remain independent.
 Before the package and again before deployment, require the enabled AzureCloud
-account matching the configured subscription and tenant. The deployment then
-checks its existing resources; production sender-role readback remains separate.
+account matching the configured subscription and tenant. The existing Function
+resource declaration enables a system identity and exactly one user-assigned
+identity; the descriptor binds only that approved user-assigned identity. The
+deployment checks its existing resources; production sender-role readback
+remains separate.
 The ordinary code package/hook change does not change infra or workflow
 paths, so the normal existing release does not provision infrastructure.

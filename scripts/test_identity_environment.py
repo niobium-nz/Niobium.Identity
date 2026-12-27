@@ -136,7 +136,7 @@ class IdentityEnvironmentTests(unittest.TestCase):
                     "MOCK_BINDINGS": json.dumps([row["publicHost"]]),
                     "MOCK_TABLE": json.dumps("https://" + row["dataAccount"] + ".table.core.windows.net/"),
                     "MOCK_ACCOUNT": json.dumps({"id": subscription, "tenantId": tenant, "environmentName": "AzureCloud", "state": "Enabled"}),
-                    "MOCK_ATTACHMENT": json.dumps({"type": "UserAssigned", "userAssignedIdentities": {identity: {"clientId": client, "principalId": principal}}}),
+                    "MOCK_ATTACHMENT": json.dumps({"type": "SystemAssigned, UserAssigned", "userAssignedIdentities": {identity: {"clientId": client, "principalId": principal}}}),
                     "MOCK_IDENTITY": json.dumps({"id": identity, "clientId": client, "principalId": principal}),
                     "MOCK_QUEUE": json.dumps(queue)}
                 def run(hook, inputs):

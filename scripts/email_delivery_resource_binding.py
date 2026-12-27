@@ -12,7 +12,8 @@ PROJECTION_DIAGNOSTICS = frozenset({
     "deployment-stage", "deployment-map", "deployment-group", "deployment-prefix",
     "deployment-domain", "deployment-table", "deployment-inputs",
     "subscription-input", "tenant-input", "account-read", "account-match",
-    "attachment-read", "attachment-match", "identity-read", "identity-match",
+    "attachment-read", "attachment-type", "attachment-count", "attachment-coordinate",
+    "attachment-client", "attachment-principal", "identity-read", "identity-match",
     "queue-read", "queue-match", "descriptor-selection", "descriptor-output",
     "descriptor-readback", "projection-unavailable",
 })
@@ -69,16 +70,24 @@ def workload_binding(stage, env, row, read=read_metadata):
     attached = checked_metadata(read, ["functionapp", "identity", "show", "--resource-group", resource_group,
                      "--name", row["functionApp"], "--subscription", subscription,
                      "--query", "{type:type,userAssignedIdentities:userAssignedIdentities}"], "attachment-read")
-    with projection_step("attachment-match"):
-        require(isinstance(attached, dict) and attached.get("type") == "UserAssigned",
-                "Identity Function does not have the existing sole user-assigned identity.")
+    # The unchanged function-app.bicep explicitly declares the existing
+    # system-assigned identity AND one user-assigned identity. Microsoft.Web
+    # serializes that identity type as "SystemAssigned, UserAssigned".
+    # The system assignment is not a selectable delivery/workload credential.
+    with projection_step("attachment-type"):
+        require(isinstance(attached, dict) and attached.get("type") == "SystemAssigned, UserAssigned",
+                "Identity Function identity type does not match its reviewed infrastructure.")
+    with projection_step("attachment-count"):
         identities = attached.get("userAssignedIdentities")
         require(isinstance(identities, dict) and len(identities) == 1,
-                "Identity Function does not have the existing sole user-assigned identity.")
+                "Identity Function does not have exactly one approved user-assigned identity.")
+    with projection_step("attachment-coordinate"):
         path, credentials = next(iter(identities.items()))
         require(isinstance(path, str) and path.lower() == expected and isinstance(credentials, dict),
                 "Identity Function attachment does not match its environment.")
+    with projection_step("attachment-client"):
         client = guid(credentials.get("clientId"))
+    with projection_step("attachment-principal"):
         principal = guid(credentials.get("principalId"))
     existing = checked_metadata(read, ["identity", "show", "--resource-group", resource_group,
                      "--name", identity_name, "--subscription", subscription,
