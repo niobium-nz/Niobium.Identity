@@ -59,9 +59,9 @@
     "id": "workload",
     "title": "Call Profile from a backend",
     "guide": "authentication/profile-workload-trust.md",
-    "terms": ["Profile workload", "service principal", "managed identity", "app-only token", "Entra", "workload token", "workload identity", "idtyp", "appid", "azp", "X-IDT", "metadata refresh", "signing key rollover", "service to service", "Profile resource"],
-    "paths": ["*Core/ProfileServiceAuthorizor.cs", "*Core/DependencyModule.cs", "*ProfileAuthorizationTests.cs"],
-    "tests": ["src/Niobium.Identity.API.Core.Tests/ProfileAuthorizationTests.cs"]
+    "terms": ["Profile workload", "service principal", "managed identity", "app-only token", "Entra", "workload token", "workload identity", "idtyp", "appid", "azp", "X-IDT", "metadata refresh", "signing key rollover", "service to service", "Profile resource", "OIDC discovery", "DiscoveryHttpClientRegistrationTests", "DisableForUnsafeHttpMethods", "environment-neutral discovery resilience"],
+    "paths": ["*Core/ProfileServiceAuthorizor.cs", "*Core/DependencyModule.cs", "*Core/DependencyModule.Discovery.cs", "*ProfileAuthorizationTests.cs", "*DiscoveryHttpClientRegistrationTests.cs"],
+    "tests": ["src/Niobium.Identity.API.Core.Tests/ProfileAuthorizationTests.cs", "src/Niobium.Identity.API.Core.Tests/DiscoveryHttpClientRegistrationTests.cs"]
   },
   {
     "id": "environment",
@@ -83,9 +83,9 @@
     "id": "build",
     "title": "Build, test and update dependencies",
     "guide": "development/build-and-test.md",
-    "terms": ["build", "test suite", "testing", "regression tests", "Azurite", "MSTest", "dotnet", ".NET 10", "Microsoft.Testing.Platform", "package upgrade", "package reference", "framework upgrade", "framework package", "NuGet", "dependency", "dependencies", "restore", "CI", "verify workflow", "service registration", "dependency injection", "host startup"],
-    "paths": ["src/*/*.csproj", "Niobium.Identity.API.slnx", "global.json", "*DependencyModule.cs", "*Server/Program.cs", "*Server/host.json", "*Server/Properties/*", ".github/workflows/verify.yml", ".editorconfig", ".vscode/*", "docs/framework-package-upgrade-2026-12.md", "docs/development/project-inventory.md", "*IdentityStartup.cs"],
-    "tests": ["src/Niobium.Identity.API.Core.Tests/Niobium.Identity.API.Core.Tests.csproj", "scripts/test_identity_environment.py", "src/Niobium.Identity.API.Core.Tests/EmailDeliveryCompositionTests.cs"]
+    "terms": ["build", "test suite", "testing", "regression tests", "Azurite", "MSTest", "dotnet", ".NET 10", "Microsoft.Testing.Platform", "package upgrade", "package reference", "framework upgrade", "framework package", "NuGet", "dependency", "dependencies", "restore", "CI", "verify workflow", "service registration", "dependency injection", "host startup", "selected package", "selected ZIP", "verify_functions_metadata", "verify_identity_publish", "package artifact SHA", "Functions metadata", "identity_selected_package", "same artifact qualification", "selected package hook"],
+    "paths": ["src/*/*.csproj", "Niobium.Identity.API.slnx", "global.json", "*DependencyModule.cs", "*Server/Program.cs", "*Server/host.json", "*Server/Properties/*", ".github/workflows/verify.yml", ".editorconfig", ".vscode/*", "docs/framework-package-upgrade-2026-12.md", "docs/development/project-inventory.md", "*IdentityStartup.cs", "scripts/verify_identity_publish.py", "scripts/test_verify_identity_publish.py", "scripts/verify_functions_metadata.py", "scripts/test_functions_metadata.py", "scripts/test_selected_identity_package.py", "scripts/identity_selected_package.py", "scripts/test_identity_selected_package.py"],
+    "tests": ["src/Niobium.Identity.API.Core.Tests/Niobium.Identity.API.Core.Tests.csproj", "scripts/test_identity_environment.py", "src/Niobium.Identity.API.Core.Tests/EmailDeliveryCompositionTests.cs", "scripts/test_functions_metadata.py", "scripts/test_verify_identity_publish.py", "scripts/test_selected_identity_package.py", "scripts/test_identity_selected_package.py"]
   },
   {
     "id": "rollout",
@@ -123,9 +123,9 @@
     "id": "repository-reuse",
     "title": "Reuse repository operations and failure contracts",
     "guide": "development/repository-contracts.md",
-    "terms": ["RepositoryFailureException", "CloudTableRepository", "ErrorHandlingMiddleware", "ReportSemanticFailures", "RetrieveAsync", "ExistsAsync", "FindAsync", "QueryAsync", "repository failure", "repository reuse", "missing table", "missing entity", "missing row", "storage failure", "HttpRequestException", "RequestFailedException", "uncertain mutation", "possibly committed", "conditional write", "repository adapter"],
-    "paths": ["*ProfileRepository.cs", "*Server/Profile.cs", "*ProfileEndpointTests.cs", "*ProfileTypedFailureTests.cs", "*RepositoryFailureAdoptionTests.cs", "*Core/EmailRegistration.cs", "*Core/Authenticator.cs", "*Core/AuthenticationDomain.cs", "*PasswordLoginRequestHandler.cs", "*Core/DependencyModule.cs", "src/Niobium.Identity.API.Core/Niobium.Identity.API.Core.csproj"],
-    "tests": ["src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs", "src/Niobium.Identity.API.Core.Tests/ProfileTypedFailureTests.cs", "src/Niobium.Identity.API.Core.Tests/RepositoryFailureAdoptionTests.cs", "scripts/test_documentation.py"]
+    "terms": ["RepositoryFailureException", "CloudTableRepository", "ErrorHandlingMiddleware", "ReportSemanticFailures", "RetrieveAsync", "ExistsAsync", "FindAsync", "QueryAsync", "repository failure", "repository reuse", "missing table", "missing entity", "missing row", "storage failure", "HttpRequestException", "RequestFailedException", "uncertain mutation", "possibly committed", "conditional write", "repository adapter", "CurrentTrackableRepositoryCompatibilityTests", "typed model Created", "isolated typed model parity"],
+    "paths": ["*ProfileRepository.cs", "*Server/Profile.cs", "*ProfileEndpointTests.cs", "*ProfileTypedFailureTests.cs", "*RepositoryFailureAdoptionTests.cs", "*CurrentTrackableRepositoryCompatibilityTests.cs", "*Core/EmailRegistration.cs", "*Core/Authenticator.cs", "*Core/AuthenticationDomain.cs", "*PasswordLoginRequestHandler.cs", "*Core/DependencyModule.cs", "src/Niobium.Identity.API.Core/Niobium.Identity.API.Core.csproj"],
+    "tests": ["src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs", "src/Niobium.Identity.API.Core.Tests/ProfileTypedFailureTests.cs", "src/Niobium.Identity.API.Core.Tests/RepositoryFailureAdoptionTests.cs", "src/Niobium.Identity.API.Core.Tests/CurrentTrackableRepositoryCompatibilityTests.cs", "scripts/test_documentation.py"]
   },
   {
     "id": "messaging-reuse",

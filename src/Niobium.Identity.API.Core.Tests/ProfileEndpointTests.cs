@@ -145,13 +145,38 @@ namespace Niobium.Identity.API.Core.Tests
             Assert.AreEqual("no-store", request.HttpContext.Response.Headers.CacheControl.ToString());
         }
 
+        // Only the explicitly enabled disposable loopback tests choose the
+        // semantic option; the registered application remains unchanged.
+        private static TableServiceClient CreateProfileTestStorage(bool semantic)
+        {
+            TableClientOptions options = new();
+            if (semantic)
+                options.Retry.MaxRetries = 0;
+            TableServiceClient storage = new("UseDevelopmentStorage=true", options);
+            if (!storage.Uri.IsLoopback || storage.Uri.Port != 10002 || storage.Uri.Scheme != Uri.UriSchemeHttp)
+                throw new InvalidOperationException("Only the documented loopback Table emulator is allowed.");
+            return storage;
+        }
+
+        private static Mock<IAzureTableClientFactory> CreateProfileTestFactory(bool semantic)
+        {
+            Mock<IAzureTableClientFactory> factory = new();
+            factory.SetupGet(f => f.ReportSemanticFailures).Returns(semantic);
+            // Explicit semantic mode uses a zero-retry SDK client above. The
+            // legacy baseline keeps its ordinary SDK retry defaults.
+            factory.SetupGet(f => f.GuaranteesSingleAttemptWrites).Returns(semantic);
+            return factory;
+        }
+
         [TestMethod]
-        public async Task Historical_spelling_is_preserved_and_ambiguous_rows_refuse_both_operations()
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task Historical_spelling_is_preserved_and_ambiguous_rows_refuse_both_operations(bool semantic)
         {
             if (Environment.GetEnvironmentVariable("IDENTITY_AZURITE") != "true")
                 Assert.Inconclusive("Run with IDENTITY_AZURITE=true and Azurite on loopback.");
 
-            TableServiceClient storage = new("UseDevelopmentStorage=true");
+            TableServiceClient storage = CreateProfileTestStorage(semantic);
             string table = $"ProfileSpelling{Guid.NewGuid():N}";
             await storage.CreateTableAsync(table);
             try
@@ -163,7 +188,7 @@ namespace Niobium.Identity.API.Core.Tests
                 using var auth = fixture.CreateAuthorizor();
                 Guid app = fixture.ProfileTenant;
                 string reader = fixture.WorkloadToken("2.0"), writer = fixture.WorkloadToken("2.0", caller: writerClient);
-                Mock<IAzureTableClientFactory> factory = new();
+                Mock<IAzureTableClientFactory> factory = CreateProfileTestFactory(semantic);
                 factory.Setup(f => f.CreateClientAsync(It.IsAny<IEnumerable<DatabasePermissions>>(), table,
                     It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(storage);
                 ProfileEndpoint endpoint = new(new ProfileRepository(factory.Object, NullLogger<CloudTableRepository<ProfileRow>>.Instance)
@@ -224,12 +249,14 @@ namespace Niobium.Identity.API.Core.Tests
         }
 
         [TestMethod]
-        public async Task Concurrent_unconditional_logical_field_merges_use_the_same_observed_ETag_and_one_wins()
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task Concurrent_unconditional_logical_field_merges_use_the_same_observed_ETag_and_one_wins(bool semantic)
         {
             if (Environment.GetEnvironmentVariable("IDENTITY_AZURITE") != "true")
                 Assert.Inconclusive("Run with IDENTITY_AZURITE=true and Azurite on loopback.");
 
-            TableServiceClient storage = new("UseDevelopmentStorage=true");
+            TableServiceClient storage = CreateProfileTestStorage(semantic);
             string table = $"ProfileConcurrent{Guid.NewGuid():N}";
             await storage.CreateTableAsync(table);
             try
@@ -239,7 +266,7 @@ namespace Niobium.Identity.API.Core.Tests
                 using var auth = fixture.CreateAuthorizor();
                 Guid app = fixture.ProfileTenant, row = fixture.User;
                 string token = fixture.WorkloadToken("2.0");
-                Mock<IAzureTableClientFactory> factory = new();
+                Mock<IAzureTableClientFactory> factory = CreateProfileTestFactory(semantic);
                 factory.Setup(f => f.CreateClientAsync(It.IsAny<IEnumerable<DatabasePermissions>>(), table,
                     It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(storage);
                 ProfileEndpoint endpoint = new(new ProfileRepository(factory.Object, NullLogger<CloudTableRepository<ProfileRow>>.Instance)
@@ -273,12 +300,14 @@ namespace Niobium.Identity.API.Core.Tests
         }
 
         [TestMethod]
-        public async Task First_write_is_atomic_per_app_and_existing_merges_keep_their_ETag()
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task First_write_is_atomic_per_app_and_existing_merges_keep_their_ETag(bool semantic)
         {
             if (Environment.GetEnvironmentVariable("IDENTITY_AZURITE") != "true")
                 Assert.Inconclusive("Run with IDENTITY_AZURITE=true and Azurite on loopback.");
 
-            TableServiceClient storage = new("UseDevelopmentStorage=true");
+            TableServiceClient storage = CreateProfileTestStorage(semantic);
             string table = $"ProfileTest{Guid.NewGuid():N}";
             await storage.CreateTableAsync(table);
             try
@@ -291,7 +320,7 @@ namespace Niobium.Identity.API.Core.Tests
                     new() { ClientId = clientB, CanRead = true, CanWrite = true }];
                 using var auth = fixture.CreateAuthorizor();
                 string workload = fixture.WorkloadToken("2.0"), other = fixture.WorkloadToken("1.0", caller: clientB);
-                Mock<IAzureTableClientFactory> factory = new();
+                Mock<IAzureTableClientFactory> factory = CreateProfileTestFactory(semantic);
                 factory.Setup(f => f.CreateClientAsync(It.IsAny<IEnumerable<DatabasePermissions>>(), table,
                     It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(storage);
                 var repo = new ProfileRepository(factory.Object, NullLogger<CloudTableRepository<ProfileRow>>.Instance)

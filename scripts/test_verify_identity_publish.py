@@ -7,16 +7,12 @@ import tempfile
 import unittest
 
 from verify_identity_publish import PublishError, verify
+from test_functions_metadata import current_functions
 
 HOST = {"version": "2.0", "extensions": {"http": {"routePrefix": ""}}}
 WORKER = {"description": {"language": "dotnet-isolated", "defaultWorkerPath": "Niobium.Identity.API.Server.dll", "workerIndexing": "true"}}
-CHALLENGE = {"name": "EmailChallenges", "scriptFile": "Niobium.Identity.API.Server.dll",
-             "entryPoint": "Niobium.Identity.API.Server.EmailChallenges.RunAsync", "language": "dotnet-isolated",
-             "properties": {"IsCodeless": False}, "bindings": [
-                 {"name": "request", "direction": "In", "type": "httpTrigger", "authLevel": "Anonymous",
-                  "methods": ["post"], "route": "applications/{application:guid}/email-challenges", "properties": {}},
-                 {"name": "$return", "type": "http", "direction": "Out"}]}
-FUNCTIONS = [CHALLENGE, *[{"name": name} for name in ("Authenticate", "GetProfile", "SetProfile")]]
+FUNCTIONS = current_functions()
+CHALLENGE = FUNCTIONS[0]
 
 
 class PublishMetadataTests(unittest.TestCase):
@@ -79,3 +75,27 @@ class PublishMetadataTests(unittest.TestCase):
             path.write_bytes(b" " * 65)
             with self.assertRaises(PublishError):
                 read_json(path, maximum=64)
+
+
+    def test_interpreted_host_and_worker_field_aliases_refuse(self):
+        for path in (("version",), ("extensions",), ("extensions", "http"),
+                     ("extensions", "http", "routePrefix")):
+            host = copy.deepcopy(HOST)
+            obj = host
+            for key in path[:-1]:
+                obj = obj[key]
+            obj[path[-1].swapcase()] = obj[path[-1]]
+            with self.subTest(path=path), self.assertRaises(PublishError):
+                self.check(host=host)
+        for path in (("description",), ("description", "language"),
+                     ("description", "defaultWorkerPath"), ("description", "workerIndexing")):
+            worker = copy.deepcopy(WORKER)
+            obj = worker
+            for key in path[:-1]:
+                obj = obj[key]
+            obj[path[-1].swapcase()] = obj[path[-1]]
+            with self.subTest(path=path), self.assertRaises(PublishError):
+                self.check(worker=worker)
+        host = copy.deepcopy(HOST)
+        host["unrelated"] = {"Future": True, "future": False}
+        self.check(host=host)

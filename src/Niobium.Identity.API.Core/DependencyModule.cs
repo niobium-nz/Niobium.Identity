@@ -6,7 +6,7 @@ using Niobium.Platform.Identity;
 
 namespace Niobium.Identity.API
 {
-    public static class DependencyModule
+    public static partial class DependencyModule
     {
         public static TBuilder AddCore<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
             => builder.AddCore(builder.Configuration.GetSection(nameof(IdentityAPIOptions)).Bind);
@@ -46,16 +46,7 @@ namespace Niobium.Identity.API
             builder.Services.AddTransient<ProfileRepository>();
             builder.Services.AddTransient<IRepository<Dictionary<string, object>>>(sp => sp.GetRequiredService<ProfileRepository>());
 
-            IHttpClientBuilder httpClientBuilder = builder.Services.AddHttpClient(Constants.DefaultHttpClientName, httpClient =>
-            {
-                httpClient.BaseAddress = new Uri("https://login.microsoftonline.com/");
-            }).ConfigureAutoRedirect(false);
-
-            bool devMode = builder.Configuration.IsDevelopmentEnvironment();
-            if (!devMode)
-            {
-                httpClientBuilder.AddStandardResilienceHandler();
-            }
+            AddIdentityDiscoveryClient(builder.Services);
 
             return builder;
         }

@@ -114,8 +114,15 @@ credentials or modify deployed configuration as part of these tests.
 The final host-wide activation still depends on separately verified
 configuration normalization under Identity #36/#37 and whole-caller
 qualification under [Niobium #61](https://github.com/niobium-nz/Niobium/issues/61#issuecomment-8143526465).
-The public Profile marker migration remains separately sequenced under
-[#42](../profile-applications.md#reading-and-creating-a-profile).
+The public Profile marker migration under
+[#42](https://github.com/niobium-nz/Niobium.Identity/issues/42#issuecomment-8161609926)
+is separately completed: the signed 5.0.186 Profile client and Invoicing
+#193 old-server candidate/trusted TEST 143/143 preceded Identity #53
+normal TEST/PROD, then the exact post-retirement Invoicing TEST
+[52361591561](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/52361591561)
+passed 143/143. The [public status-based contract](../profile-applications.md#reading-and-creating-a-profile)
+does not imply the internal legacy repository lookup or whole-host
+semantic mode has migrated.
 
 | Active caller | Preparation and required evidence |
 | --- | --- |
@@ -146,8 +153,174 @@ framework 4.4.0 rather than the solution's exact native test SDK; this is
 not the full solution or deployed-host result. The
 [typed Profile endpoint cases](../../src/Niobium.Identity.API.Core.Tests/ProfileTypedFailureTests.cs)
 and [normal host bootstrap fixture](../../src/Niobium.Identity.API.Core.Tests/EmailDeliveryCompositionTests.cs)
-require native full verification, including all existing legacy/loopback
-regressions. The normal host fixture must still observe semantic/retry
-flags false and the shared HTTP boundary registered. Do not claim the
-Profile workaround is removed, that typed mode is active or that #40/#61
-are complete.
+were qualified through prior normal native #52 and current #53 verification.
+This candidate must pass fresh native full verification, including all
+existing legacy/loopback regressions. The normal host fixture must still
+observe semantic/retry flags false and the shared HTTP boundary registered.
+The internal legacy Profile lookup remains until actual mode adoption;
+do not conflate it with the completed public #42 marker removal or
+claim that #40/#61 are complete.
+
+### Isolated positive Profile endpoint comparison
+
+The [successful endpoint fixtures](../../src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs)
+now run the same existing fictional field-spelling and ambiguous-row
+cases, simultaneous logical-field merges and first-write/app-isolation
+scenarios with an explicitly selected local factory in each mode. The
+legacy case retains ordinary SDK retry defaults; the isolated semantic
+case uses a zero-retry SDK client and reports that single-attempt
+guarantee. No registered application factory or setting is changed.
+The existing typed dependency-failure and shared middleware tests remain
+separate, including missing table versus confirmed missing row.
+
+The unchanged current local application build references and exact signed
+adapter/test dependency subset compiled Release with zero warnings/errors
+using .NET 10.0.405, MSTest.TestFramework 4.3.3 and Moq 4.20.72. All six
+selected methods passed against an owned disposable in-memory loopback
+Azurite 3.35.0 instance, using existing invented authorization and
+artificial storage rows. Both modes retained successful field casing
+and values, existing conditional 412 responses, one winning concurrent
+merge, first-write atomicity, independent app rows and ETag behavior.
+The emulator was terminated and the port released. This is not a test of
+the normal deployed host's actual factory binding, a real account or a
+full native solution test run. Before activation, qualify the complete
+configuration and all active callers, run the exact native tests, and
+preserve the public Profile contract for downstream clients.
+
+### Isolated current typed Login/User model comparison
+
+The [current typed model fixture](../../src/Niobium.Identity.API.Core.Tests/CurrentTrackableRepositoryCompatibilityTests.cs)
+covers existing `Login` and `User` model Create/Created, exact keys and
+ETag, conditional duplicate and stale writes in explicit legacy false and
+isolated semantic true modes, using only invented rows. The
+[shared signed Create implementation](https://github.com/niobium-nz/Niobium/blob/398a6c511eaf6dfcf256d30ff4d2c5cb75c51fb5/Niobium.Database.StorageTable/CloudTableRepository.cs#L222-L245)
+sets `ITrackable.Created` only when absent. The fixture compares that
+actual assigned timestamp with the raw model, preserves a distinct explicit
+Created value, and verifies the original row after duplicate rejection
+and the exact winner after a stale conditional update. Legacy SDK retry
+defaults and 409/412 behavior remain distinct from the isolated local
+zero-retry client and typed AlreadyExists/StaleVersion NotCommitted
+results. The extracted current-model-only source compiled Release
+with zero warnings/errors under SDK 10.0.405 and independently passed
+both selected cases on the owned disposable in-memory loopback. Its
+73/78 resolved public dependency graphs and selected 75/81 DLL assets
+matched the prior signed adapter graph; all 81 restored archive signatures
+were verified. The own emulator was terminated and the port released.
+No account, credential, authorization, deployed factory or configuration
+is changed. The broader held delivered representation/raw field migration
+remains separate; this fixture depends only on the current registered
+model types and signed repository API.
+
+## Coordinated host configuration and typed adoption gate
+
+The owner approved [environment-neutral runtime configuration (#36)](https://github.com/niobium-nz/Niobium.Identity/issues/36#issuecomment-8143497733),
+[standard configuration ownership (#37)](https://github.com/niobium-nz/Niobium.Identity/issues/37#issuecomment-8143520752)
+and [ordinary Functions startup and artifact validation (#38)](https://github.com/niobium-nz/Niobium.Identity/issues/38#issuecomment-8143557478).
+The intended configuration is owned by deployment and the normal provider,
+not by requests, token claims or a deployment name. These are linked
+implementation/acceptance gates, not an instruction to remove the current
+authority checks before the configured binding and isolation are qualified.
+The [held named discovery-client correction](../authentication/profile-workload-trust.md#rule-workload)
+removes its independent deployment-name retry branch; no other runtime
+branch, provider, privilege, actual setting, or route is changed here.
+
+### Current binding and exact shared behavior
+
+The current [host startup](../../src/Niobium.Identity.API.Server/IdentityStartup.cs)
+captures the existing non-secret authority selectors before the normal
+Functions composition and compares them with the composed values. The
+[authority wrapper](../../src/Niobium.Identity.API.Core/IdentityHostAuthority.cs)
+retains the selected Table endpoint and workload selector, refuses drift,
+and copies the existing retry/delay/idle and noninteractive option behavior
+into the signed factory. Normal host composition currently has both
+semantic and derived single-attempt-write flags false. The wrapper does
+not propagate an opt-in flag; silently setting a deployment option is not
+adoption or a valid substitute for the coordinated migration.
+
+The exact signed [StorageTable 5.0.182 source](https://github.com/niobium-nz/Niobium/blob/398a6c511eaf6dfcf256d30ff4d2c5cb75c51fb5/Niobium.Database.StorageTable/StorageTableOptions.cs)
+uses default-off `ReportSemanticFailures`. Its derived
+single-attempt mutation behavior is not an independent configuration
+switch; semantic mode forces mutation retry count zero while read clients
+retain their configured retry behavior. The standard registration and
+factory also have development-interactive and delegated-client behavior.
+The existing separately configured Service Bus namespace and workload
+selector are not inherited from Table configuration; its standard
+registration has its own development-mode behavior. Source and actual
+resolved package evidence must distinguish these from the current hosted
+noninteractive binding; a shared factory name or a higher-level package
+version alone proves neither effective settings nor authority.
+
+The separate held standard-binding qualification executed the actual
+signed Table/StorageTable 5.0.182 and Platform/Messaging ServiceBus 5.0.184
+registrations with fictional in-memory settings only (5/5 local cases).
+It observed one Table factory and one broker descriptor, default-off
+semantic metadata, standard retry default and independent option/selector
+binding under arbitrary nondevelopment names. It also positively observed
+recognized development names postconfiguring both interactive options true
+even when explicitly false, with the development broker descriptor selected;
+the Functions environment input precedes the ASP.NET input in the inspected
+shared behavior. Isolated explicit semantic opt-in exposed both public
+Table factory metadata flags without changing the independently configured
+retry setting. Ordinary binding rejected a malformed Boolean, but missing
+required endpoint values were not rejected by generic registration alone.
+These are concrete equivalence gaps requiring the owning configuration
+migration, not proof that removing the current authority wrapper is safe.
+This local fixture resolved options and public factory metadata only; it
+did not create Table, Service Bus or broker clients, inspect actual hosted
+settings, authorize an application, contact a provider, or exercise actual
+SDK endpoint selection or mutations. The signed-source and previous
+repository fixtures remain separate evidence.
+
+### Remaining implementation and verification order
+
+1. Establish the exact canonical existing deployment-owned configuration
+   projection and actual scoped resource/identity evidence, independently
+   reviewed and without exposing values. Preserve current Table endpoint,
+   workload identity, explicit override precedence, noninteractive hosted
+   behavior, retry and idle options, separate Notification selector, and
+   existing Profile and assertion authorization. Missing, malformed,
+   conflicting or unavailable configured dependencies must not silently
+   select another account, identity or delegated route. Declared IaC alone
+   cannot prove actual effective grants. Do not change existing grants,
+   configuration or current authority checks as part of a fictional test.
+2. In a held ordinary-builder candidate, demonstrate the actual standard
+   signed registrations and effective options with only fictional settings,
+   arbitrary deployment names and independently verified valid/invalid and
+   precedence cases. Explicitly characterize the standard development
+   defaults instead of assuming equivalence to the retained host binding.
+   Verify the same intended noninteractive hosted resource selection and
+   no fallback, without creating a real client or accessing a provider.
+   Preserve default-off semantic mode until the complete caller boundary
+   is separately qualified. Do not introduce another environment catalog,
+   option parser or authorization mechanism.
+3. Coordinate the separate delivered-code lifecycle, raw storage evidence,
+   shared client and consumer cutover under #43/#45/#47/#48 in parallel.
+   Keep the existing legacy reader/inspection boundaries until that
+   migration has independent acceptance. The [owner's #61 adoption
+   scope](https://github.com/niobium-nz/Niobium/issues/61#issuecomment-8143526465)
+   permits current Profile and active-caller qualification before the
+   broader login redesign when all existing active boundaries qualify;
+   do not make #45 alone a prerequisite to #40/#61. The selected package
+   and actual route metadata under #38 require their own normal native
+   TEST qualification and release impact review. This source does not
+   change actual route, authority or deployed host binding.
+4. Before #40/#61 can close, establish the actual same standard factory and
+   full resolved package graph, exact application caller behavior and
+   Functions error boundary. Cover present/confirmed missing rows, missing
+   table, dependency denial/unavailability, precise stale/duplicate versus
+   possibly committed writes, conditional concurrency/cancellation and
+   unknown outcomes across Profile reads/writes, active Login/User and
+   final required audit. Retain one ordinary authorization decision and
+   no credential output on uncertain audit/verification. The existing
+   [active-caller preparation](#active-caller-preparation-before-semantic-mode-adoption),
+   [isolated positive Profile comparison](#isolated-positive-profile-endpoint-comparison)
+   and [current typed-model comparison](#isolated-current-typed-loginuser-model-comparison)
+   are concrete local evidence, not whole-host acceptance. The separately
+   held raw storage/credential lifecycle evidence is not included in
+   this current-model source. Prove the actual effective semantic/retry setting in the
+   reviewed host and native tests before removing the legacy Profile lookup;
+   do not enable a global/library option or infer acceptance from local
+   adapter success. Actual configuration, role, provider, runtime activation,
+   deployment and real account operations are outside this held source.
+
+This candidate implements the independent named-client correction and prepares the selected-artifact TEST qualification. The actual standard authority/binding migration under #37, configured host semantic adoption under #40/#61, broader login lifecycle and consumer acceptance remain open. No active semantic-mode or authority change.
