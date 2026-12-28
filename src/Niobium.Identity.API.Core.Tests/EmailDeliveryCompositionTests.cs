@@ -70,6 +70,11 @@ public sealed class EmailDeliveryCompositionTests
                 Assert.AreEqual(fixture == "test", host.Services.GetRequiredService<EmailChallengeStoragePolicy>().Inspect);
                 var sender = host.Services.GetRequiredService<IEmailCodeSender>();
                 Assert.IsTrue(fixture == "test" ? sender is OperatorAssistedEmailCodeSender : sender is NotificationEmailCodeSender);
+                var tableFactory = host.Services.GetRequiredService<IAzureTableClientFactory>();
+                Assert.IsFalse(tableFactory.ReportSemanticFailures,
+                    "Compatibility baseline must not activate semantic repository failures.");
+                Assert.IsFalse(tableFactory.GuaranteesSingleAttemptWrites,
+                    "Compatibility baseline must not activate semantic mutation behavior.");
                 // Deliberately never start the host or invoke an actual sender or Table operation.
             }
             finally

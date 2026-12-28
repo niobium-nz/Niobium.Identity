@@ -421,6 +421,9 @@ public sealed class EmailRegistrationTests
         {
             await storage.CreateTableAsync(userTable);
             Mock<IAzureTableClientFactory> factory = new(MockBehavior.Strict);
+            // The shared package queries this flag even in legacy mode. Keep the
+            // fixture strict and explicitly preserve the existing mode.
+            factory.SetupGet(f => f.ReportSemanticFailures).Returns(false);
             foreach (string table in new[] { loginTable, userTable })
                 factory.Setup(f => f.CreateClientAsync(It.IsAny<IEnumerable<DatabasePermissions>>(), table,
                     It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(storage);
