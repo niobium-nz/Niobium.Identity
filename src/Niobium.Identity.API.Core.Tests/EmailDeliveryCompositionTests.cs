@@ -48,9 +48,19 @@ public sealed class EmailDeliveryCompositionTests
     public async Task Actual_functions_bootstrap_in_a_credential_free_process()
     {
         const string fixtureKey = "IDENTITY_FUNCTIONS_BOOTSTRAP_FIXTURE";
+        const string fixtureDirectoryKey = "IDENTITY_FUNCTIONS_BOOTSTRAP_FIXTURE_DIRECTORY";
         string? fixture = Environment.GetEnvironmentVariable(fixtureKey);
         if (fixture is "test" or "prod")
         {
+            // MTP may set the working directory to the test assembly directory.
+            // Use the parent's explicit private absolute temp directory instead.
+            string? directory = Environment.GetEnvironmentVariable(fixtureDirectoryKey);
+            Assert.IsNotNull(directory, "Missing isolated fixture directory.");
+            Assert.IsTrue(Path.IsPathFullyQualified(directory), "Invalid isolated fixture directory.");
+            string absolute = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+            Assert.AreEqual(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath())), absolute,
+                "Isolated fixture directory differs from child temp root.");
+            Assert.IsTrue(Directory.Exists(absolute), "Isolated fixture directory is absent.");
             string descriptor = fixture == "test" ? TestDescriptor : ProdDescriptor;
             IHost host = IdentityStartup.BuildHost([], authority =>
                 EmailDeliveryDescriptor.Parse(authority, Encoding.UTF8.GetBytes(descriptor)));
@@ -67,11 +77,14 @@ public sealed class EmailDeliveryCompositionTests
                 if (host is IAsyncDisposable asyncHost) await asyncHost.DisposeAsync();
                 else host.Dispose();
             }
-            await using FileStream receipt = new(Path.Combine(Directory.GetCurrentDirectory(), "identity-bootstrap-fixture.receipt"),
+            await using FileStream receipt = new(Path.Combine(absolute, "identity-bootstrap-fixture.receipt"),
                 FileMode.CreateNew, FileAccess.Write, FileShare.None);
             await receipt.WriteAsync(Encoding.UTF8.GetBytes("fixture-compiled:" + fixture));
             return;
         }
+
+        Assert.IsNull(fixture, "Unexpected isolated fixture selector.");
+        Assert.IsNull(Environment.GetEnvironmentVariable(fixtureDirectoryKey), "Unexpected isolated fixture directory.");
 
         // Invoke the same built test assembly with the installed runtime, not
         // an arbitrary testhost process or shell command.
@@ -97,6 +110,10 @@ public sealed class EmailDeliveryCompositionTests
                 start.ArgumentList.Add(typeof(EmailDeliveryCompositionTests).Assembly.Location);
                 start.ArgumentList.Add("--filter");
                 start.ArgumentList.Add(filter);
+                start.ArgumentList.Add("--minimum-expected-tests");
+                start.ArgumentList.Add("1");
+                start.ArgumentList.Add("--results-directory");
+                start.ArgumentList.Add(scratch);
                 start.Environment.Clear();
                 start.Environment["DOTNET_ROOT"] = runtime;
                 start.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
@@ -107,7 +124,10 @@ public sealed class EmailDeliveryCompositionTests
                 start.Environment["HOME"] = scratch;
                 start.Environment["USERPROFILE"] = scratch;
                 start.Environment["TMPDIR"] = scratch;
+                start.Environment["TMP"] = scratch;
+                start.Environment["TEMP"] = scratch;
                 start.Environment[fixtureKey] = tier;
+                start.Environment[fixtureDirectoryKey] = scratch;
                 start.Environment["WEBSITE_SITE_NAME"] = "niobiumidentity-func-" + tier;
                 start.Environment["AZURE_FUNCTIONS_ENVIRONMENT"] = tier;
                 // The .NET configuration provider accepts these equivalent
@@ -135,7 +155,7 @@ public sealed class EmailDeliveryCompositionTests
                     ?? "unavailable";
                 Assert.AreEqual(0, child.ExitCode, "Isolated Functions bootstrap failed at fixed phase " + phase);
                 string receipt = Path.Combine(scratch, "identity-bootstrap-fixture.receipt");
-                Assert.IsTrue(File.Exists(receipt), "Isolated bootstrap fixture did not execute.");
+                Assert.IsTrue(File.Exists(receipt), "Isolated bootstrap fixture did not produce its explicit receipt.");
                 Assert.AreEqual("fixture-compiled:" + tier, await File.ReadAllTextAsync(receipt));
             }
             finally { Directory.Delete(scratch, recursive: true); }
