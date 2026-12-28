@@ -31,8 +31,8 @@ public sealed partial class ProfileAuthorizationTests
         {
             IActionResult result = await endpoint.GetProfile(request, identity.ProfileTenant, identity.User, CancellationToken.None);
             Assert.IsInstanceOfType<NotFoundResult>(result);
-            // Server marker remains during shared client/consumer migration (#42).
-            Assert.AreEqual("missing", request.HttpContext.Response.Headers["Niobium-Profile"].ToString());
+            // The coordinated public GET contract uses the response status only (#42).
+            Assert.IsFalse(request.HttpContext.Response.Headers.ContainsKey("Niobium-Profile"));
         }
         else
         {

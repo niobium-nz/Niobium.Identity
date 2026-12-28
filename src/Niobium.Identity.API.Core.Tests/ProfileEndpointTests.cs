@@ -98,6 +98,31 @@ namespace Niobium.Identity.API.Core.Tests
         }
 
         [TestMethod]
+        public async Task Missing_or_denied_get_never_reaches_storage_or_returns_absence()
+        {
+            using Fixture fixture = new();
+            using var auth = fixture.CreateAuthorizor();
+            Mock<IAzureTableClientFactory> factory = new(MockBehavior.Strict);
+            ProfileEndpoint endpoint = new(new ProfileRepository(factory.Object,
+                NullLogger<CloudTableRepository<ProfileRow>>.Instance), auth);
+            Guid app = fixture.ProfileTenant, row = fixture.User;
+            HttpRequest missingAuthorization = new DefaultHttpContext().Request;
+            Assert.IsInstanceOfType<UnauthorizedResult>(await endpoint.GetProfile(
+                missingAuthorization, app, row, CancellationToken.None));
+            HttpRequest denied = Request(fixture.IdentityToken(app, Guid.NewGuid()));
+            IActionResult result = await endpoint.GetProfile(denied, app, row, CancellationToken.None);
+            await result.ExecuteResultAsync(new ActionContext { HttpContext = denied.HttpContext });
+            Assert.AreEqual(403, denied.HttpContext.Response.StatusCode);
+
+            foreach (HttpRequest request in new[] { missingAuthorization, denied })
+            {
+                Assert.AreEqual("no-store", request.HttpContext.Response.Headers.CacheControl.ToString());
+                Assert.IsFalse(request.HttpContext.Response.Headers.ContainsKey("Niobium-Profile"));
+            }
+            factory.VerifyNoOtherCalls();
+        }
+
+        [TestMethod]
         public async Task Missing_table_is_unavailable_and_never_indicates_a_missing_profile()
         {
             if (Environment.GetEnvironmentVariable("IDENTITY_AZURITE") != "true")
@@ -117,6 +142,7 @@ namespace Niobium.Identity.API.Core.Tests
             IActionResult result = await endpoint.GetProfile(request, fixture.ProfileTenant, fixture.User, CancellationToken.None);
             Assert.AreEqual(503, ((StatusCodeResult)result).StatusCode);
             Assert.IsFalse(request.HttpContext.Response.Headers.ContainsKey("Niobium-Profile"));
+            Assert.AreEqual("no-store", request.HttpContext.Response.Headers.CacheControl.ToString());
         }
 
         [TestMethod]
@@ -171,8 +197,11 @@ namespace Niobium.Identity.API.Core.Tests
                 DefaultHttpContext deniedContext = new();
                 await denied.ExecuteResultAsync(new ActionContext { HttpContext = deniedContext });
                 Assert.AreEqual(403, deniedContext.Response.StatusCode);
-                var normal = (OkObjectResult)await endpoint.GetProfile(Request(reader), app, pascal, CancellationToken.None);
+                HttpRequest valid = Request(reader);
+                var normal = (OkObjectResult)await endpoint.GetProfile(valid, app, pascal, CancellationToken.None);
                 Assert.AreEqual("new", ((ProfileRow)normal.Value!)["LegalName"]);
+                Assert.AreEqual("no-store", valid.HttpContext.Response.Headers.CacheControl.ToString());
+                Assert.IsFalse(valid.HttpContext.Response.Headers.ContainsKey("Niobium-Profile"));
 
                 // Only artificial local rows are created directly to model earlier duplicate storage.
                 await raw.AddEntityAsync(new TableEntity(app.ToString("D"), ambiguous.ToString("D"))
@@ -182,7 +211,7 @@ namespace Niobium.Identity.API.Core.Tests
                 TableEntity oldAmbiguous = await ReadRaw(ambiguous);
                 HttpRequest invalid = Request(reader);
                 Assert.IsInstanceOfType<ConflictResult>(await endpoint.GetProfile(invalid, app, ambiguous, CancellationToken.None));
-                Assert.AreEqual("ambiguous", invalid.HttpContext.Response.Headers["Niobium-Profile"].ToString());
+                Assert.IsFalse(invalid.HttpContext.Response.Headers.ContainsKey("Niobium-Profile"));
                 Assert.AreEqual("no-store", invalid.HttpContext.Response.Headers.CacheControl.ToString());
                 Assert.AreEqual(409, await Write(ambiguous, """{"LegalName":"new"}"""));
                 TableEntity unchanged = await ReadRaw(ambiguous);
@@ -281,7 +310,8 @@ namespace Niobium.Identity.API.Core.Tests
 
                 var missing = Request(workload);
                 Assert.IsInstanceOfType<NotFoundResult>(await endpoint.GetProfile(missing, app, row, CancellationToken.None));
-                Assert.AreEqual("missing", missing.HttpContext.Response.Headers["Niobium-Profile"].ToString());
+                Assert.IsFalse(missing.HttpContext.Response.Headers.ContainsKey("Niobium-Profile"));
+                Assert.AreEqual("no-store", missing.HttpContext.Response.Headers.CacheControl.ToString());
                 factory.Verify(f => f.CreateClientAsync(It.IsAny<IEnumerable<DatabasePermissions>>(), table,
                     app.ToString("D"), It.IsAny<CancellationToken>()), Times.Once);
                 const string original = """{"Name":"original","PartitionKey":"ignored","rowKey":"ignored","Active":true}""";

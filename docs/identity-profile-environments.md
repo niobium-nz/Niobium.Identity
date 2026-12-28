@@ -60,7 +60,7 @@ sequenceDiagram
     H->>H: Match caller client ID, Read and any required role
     H->>T: Read App ID and Profile ID from TEST account fixed at startup
     T-->>H: Fixture row, or missing
-    H-->>C: 200 for a valid row, marked 404 for absence or marked 409 for ambiguity
+    H-->>C: 200 for a valid row, ordinary 404 for absence or ordinary 409 for ambiguity
 ```
 
 PROD follows the same sequence with its own host, provider configuration, calling identity, grants, data account and production records. Both deployments currently declare the **same** Entra directory/resource application in source. A valid token for that resource is **not** proof of environment, a right to fetch any Profile, or an invoice entitlement. Do not substitute the DNS name for the configured Entra audience or assume separate audiences exist.
@@ -193,16 +193,16 @@ flowchart TD
     I -- No --> F[401 for missing bearer or 403 for denied access]
     I -- Yes --> V{Operation}
     V -- GET --> R{Row exists in this account?}
-    R -- No --> N[404 with missing marker]
+    R -- No --> N[Ordinary 404 for absence]
     R -- Yes --> K{Unambiguous fields?}
     K -- Yes --> S[Return authorized response]
-    K -- No --> A409[409 with ambiguous marker]
+    K -- No --> A409[Ordinary 409 for ambiguity]
     R -- Lookup failure --> L503[503 unavailable]
     V -- Create --> Created["If-None-Match: * returns 201 on creation or 412 on conflict"]
     V -- Merge --> M[Read the authorized row and preserve field spelling]
     M -- Ambiguous --> C409[409 without mutation]
     M -- Lookup failure or unusable ETag --> L503
-    M -- Missing --> U404[404 without marker]
+    M -- Missing --> U404[404: requested write failed]
     M -- Valid --> W[Compare any caller tag and merge against the observed ETag]
     W -- Version conflict --> V412[412 precondition failed]
 ```
@@ -222,8 +222,9 @@ flowchart TD
    account. Either hosted data account is forbidden locally.
 3. The provider checks the token against the selected environment's policy.
    A denied request cannot redirect the lookup to another tier. Distinguish
-   401 and 403 from the [marked GET 404](profile-applications.md#reading-and-creating-a-profile).
-   A consumer may report the downstream failure as 500.
+   401 and 403 from the [ordinary GET 404](profile-applications.md#reading-and-creating-a-profile),
+   which means absence. A write 404 is a failed write. A consumer may report
+   a downstream denial or dependency failure as 500; do not treat these as absence.
 
 ## Verification, activation and rollback
 

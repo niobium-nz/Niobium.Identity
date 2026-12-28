@@ -97,7 +97,7 @@ change where Invoicing currently stores its own billee records.
 
 ## How Identity authorizes Profile access
 
-The marker and response rules below document the current deployed contract. The [approved #42 target](https://github.com/niobium-nz/Niobium.Identity/issues/42#issuecomment-8143522130) changes the public GET missing classification after the reviewed client/server migration; see the [distinct repository and HTTP boundaries](development/repository-contracts.md#public-profile-http-contract-is-a-separate-boundary). Nothing here removes the current marker or changes access, conditional writes, or deployed behavior.
+The response rules below describe the status-only GET contract in the corresponding server source, following the [approved #42 decision](https://github.com/niobium-nz/Niobium.Identity/issues/42#issuecomment-8143522130). See the [distinct repository and HTTP boundaries](development/repository-contracts.md#public-profile-http-contract-is-a-separate-boundary). Marker removal changes neither access nor conditional writes; actual deployment and acceptance still require the exact native release evidence.
 
 The [Profile API](../src/Niobium.Identity.API.Server/Profile.cs) uses
 `/profile/{tenant}/{user}` for GET and PUT. Read the historical parameter
@@ -122,18 +122,37 @@ before accessing a row.
 <a id="rule-profile"></a>
 
 <!-- rule:profile -->
-Authorize before storage. In the current deployed marker contract, only GET 404 with Niobium-Profile: missing establishes absence; the approved #42 replacement is pending. Create with If-None-Match: *. Reject duplicate logical names ignoring case before dropping nulls or metadata. Preserve stored spelling. Every merge must use the exact ETag observed internally, even without a caller ETag. Reject wildcards. Refuse ambiguous rows with 409. After 412 or an uncertain write, verify the same row through an authorized read before retrying.
+Authorize before storage. A received Profile GET 404 means absence under #42, without a custom marker. Create only after the normal business and authorization checks, with If-None-Match: *. Reject duplicate logical names ignoring case before dropping nulls or metadata. Preserve stored spelling. Every merge must use the exact ETag observed internally, even without a caller ETag. Reject wildcards. Refuse ambiguous rows with 409. After 412 or an uncertain write, verify the same row through an authorized read before retrying.
 <!-- /rule -->
 
 Use HTTPS and a bearer credential. A missing, unparseable or wrong-scheme
 header or a blank token returns 401. A presented bearer credential that
 fails authorization returns 403. Stop on either.
 
+The [#42 public GET contract](https://github.com/niobium-nz/Niobium.Identity/issues/42#issuecomment-8143522130)
+treats any *received* Profile GET 404 as absence, including a route-generated
+404. There is no response-marker, body, cache-header or retry requirement for
+that decision. Missing storage, denial, conflict and failure without an HTTP
+response remain distinct. A 404 grants no access and never initiates a write.
+Keep route health in deployment verification.
+
+The signed shared Profile 5.0.186 release is available from
+[Niobium PR #64](https://github.com/niobium-nz/Niobium/pull/64).
+The rollout must qualify the consumer against the still-marked service
+**before** deploying the server marker-removal change. Preserve consumer
+authorization, membership, conditional creation and exact read-back. The
+old server stays unchanged until that downstream evidence is accepted.
+
+The client-first gate was satisfied by [Niobium.Invoicing PR #193](https://github.com/niobium-nz/Niobium.Invoicing/pull/193), merged as `d5e3f987ef7a0ab2ab1da6bf6ee4d07f79d1c411`.
+The [candidate and trusted deployed TEST checks](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/52342969680)
+passed 143/143 each against the old marked server, including the updated ordinary Profile response path. The normal [PROD read-only release verification](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/52355679336) passed 5/5.
+[Contracts 2.0.157](https://www.nuget.org/packages/Niobium.Invoicing.Contracts/2.0.157) was published from that same merge with Profile 5.0.186. The [original package run](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/52355679331) retained its indexing-verification failure after a successful push; subsequent independent read-only verification on natural index appearance established the package signature and SHA-256 `2a320404a48b2588c419b871068fe23389f47013dc7f97a69aee26946ba9f04b`. No republish was required. The [consumer release evidence](https://github.com/niobium-nz/Niobium.Invoicing/pull/193#issuecomment-8160110084) records the exact receipts. This downstream evidence qualifies the migration order, not deployment of this server change; the server's own exact native checks and release remain required.
+
 | Request | Result |
 | --- | --- |
-| GET | 200 returns the row and ETag. A successful empty lookup returns 404 with `Niobium-Profile: missing`. An ambiguous stored row returns 409 with `Niobium-Profile: ambiguous`. |
+| GET | 200 returns the row and ETag. A successful empty lookup returns ordinary 404. An ambiguous stored row returns ordinary 409. Responses remain non-cacheable; no custom Profile marker is required. |
 | PUT with `If-None-Match: *` | 201 creates the row. An existing row, concurrent winner or retry returns 412 and leaves the row intact. |
-| PUT without a creation condition | 200 merges into an existing row. An absent row returns an unmarked 404. Ambiguous stored fields return 409. A stale ETag or a concurrent update can return 412. |
+| PUT without a creation condition | 200 merges into an existing row. An absent row returns 404. Ambiguous stored fields return 409. A stale ETag or a concurrent update can return 412. |
 
 For example, an authorized workload can create a customer with no login.
 
@@ -171,8 +190,11 @@ After 412 or an uncertain response, have a caller with GET permission read
 the same authorized pair. Validate the current contents against the consumer's
 schema before proceeding. Never switch a registration retry to a merge.
 A failed storage lookup returns 503, as does a merge without a usable stored
-ETag. Treat unmarked 404, 409, 503, denial and malformed responses as failures.
-Check HTTP status explicitly. The [shared client](authentication/profile-workload-trust.md#consumer-adapter-checks)
+ETag. Treat a received Profile GET 404 as Missing for that observation,
+not as proof that an earlier uncertain write definitely failed or may be repeated.
+A PUT 404 is a failure of that requested write; conflict, unavailable
+dependency, denial and malformed responses remain distinct. Check HTTP status
+explicitly and preserve the existing authorized recovery and conditional-write rules. The [shared client](authentication/profile-workload-trust.md#consumer-adapter-checks)
 does not enforce create-only semantics. See the
 [endpoint regressions](../src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs).
 
@@ -290,8 +312,10 @@ start with verified email. An existing password account can still sign in.
 
 1. Invoicing verifies the user's Identity assertion and uses GetProfile
    with the verified group and user IDs. Returning billers continue the
-   original OAuth flow. Only an authorized 404 with `Niobium-Profile: missing`
-   leads to registration. An unmarked 404, denied request or timeout is an error.
+   original OAuth flow. An actually received Profile GET 404 can lead to
+   the ordinary missing-Profile registration path; a denial, conflict or
+   timeout is not absence. Apply the existing business and authorization
+   rules. The read itself grants no access and initiates no write.
 2. A first-time biller enters business and billing details. The Invoicing
    server validates the form, derives both keys from the authenticated
    context and calls Identity SetProfile with `If-None-Match: *` to create
