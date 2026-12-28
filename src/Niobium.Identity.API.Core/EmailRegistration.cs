@@ -83,9 +83,29 @@ internal sealed class EmailRegistration(
             if (code == null)
                 return new(EmailChallengeStatus.Limited);
             if (stored == null)
-                await logins.Value.CreateAsync(pending, replaceIfExist: false, cancellationToken: cancellationToken);
+            {
+                try
+                {
+                    await logins.Value.CreateAsync(pending, replaceIfExist: false, cancellationToken: cancellationToken);
+                }
+                catch (RepositoryFailureException failure) when (failure is
+                    { Kind: RepositoryFailureKind.AlreadyExists, WriteOutcome: RepositoryWriteOutcome.NotCommitted })
+                {
+                    return new(EmailChallengeStatus.Limited);
+                }
+            }
             else if (HasVersion(pending.ETag))
-                await logins.Value.UpdateAsync(pending, preconditionCheck: true, mergeIfExists: true, cancellationToken: cancellationToken);
+            {
+                try
+                {
+                    await logins.Value.UpdateAsync(pending, preconditionCheck: true, mergeIfExists: true, cancellationToken: cancellationToken);
+                }
+                catch (RepositoryFailureException failure) when (failure is
+                    { Kind: RepositoryFailureKind.StaleVersion, WriteOutcome: RepositoryWriteOutcome.NotCommitted })
+                {
+                    return new(EmailChallengeStatus.Limited);
+                }
+            }
             else
                 return new(EmailChallengeStatus.Unavailable);
             await sender.SendAsync(application, mailbox, pending.Challenge, code, cancellationToken);
@@ -116,7 +136,15 @@ internal sealed class EmailRegistration(
             if (stored == null || !HasVersion(stored.ETag) || !stored.IsActive(challenge, clock.GetUtcNow()))
                 return null;
             bool valid = stored.TryConsume(key, code);
-            await logins.Value.UpdateAsync(stored, preconditionCheck: true, mergeIfExists: true, cancellationToken: cancellationToken);
+            try
+            {
+                await logins.Value.UpdateAsync(stored, preconditionCheck: true, mergeIfExists: true, cancellationToken: cancellationToken);
+            }
+            catch (RepositoryFailureException failure) when (failure is
+                { Kind: RepositoryFailureKind.StaleVersion, WriteOutcome: RepositoryWriteOutcome.NotCommitted })
+            {
+                return null;
+            }
             if (!valid || stored.SentAt <= clock.GetUtcNow().AddMinutes(-10))
                 return null;
             return await ResolveUserAsync(stored, cancellationToken);
@@ -158,7 +186,8 @@ internal sealed class EmailRegistration(
                 await users.Value.CreateAsync(new User { Prefix = prefix, ID = login.User, RegistrationID = registration },
                     replaceIfExist: false, cancellationToken: cancellationToken);
             }
-            catch (Exception error) when (Conflict(error))
+            catch (Exception error) when (Conflict(error) || error is RepositoryFailureException
+                { Kind: RepositoryFailureKind.AlreadyExists, WriteOutcome: RepositoryWriteOutcome.NotCommitted })
             {
                 // A prior attempt can commit User before the Login update. Never claim a different user.
             }
@@ -170,7 +199,15 @@ internal sealed class EmailRegistration(
         if (login.RegistrationPending)
         {
             login.RegistrationPending = false;
-            await logins.Value.UpdateAsync(login, preconditionCheck: true, mergeIfExists: true, cancellationToken: cancellationToken);
+            try
+            {
+                await logins.Value.UpdateAsync(login, preconditionCheck: true, mergeIfExists: true, cancellationToken: cancellationToken);
+            }
+            catch (RepositoryFailureException failure) when (failure is
+                { Kind: RepositoryFailureKind.StaleVersion, WriteOutcome: RepositoryWriteOutcome.NotCommitted })
+            {
+                return null;
+            }
         }
         return user.ID;
     }

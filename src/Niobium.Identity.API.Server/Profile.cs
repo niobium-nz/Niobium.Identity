@@ -108,7 +108,15 @@ namespace Niobium.Identity.API.Server
                 if (create)
                 {
                     // A single Table Add arbitrates simultaneous registrations. Never replace a winner.
-                    await repo.CreateAsync(profile, replaceIfExist: false, cancellationToken: cancellationToken);
+                    try
+                    {
+                        await repo.CreateAsync(profile, replaceIfExist: false, cancellationToken: cancellationToken);
+                    }
+                    catch (RepositoryFailureException failure) when (failure is
+                        { Kind: RepositoryFailureKind.AlreadyExists, WriteOutcome: RepositoryWriteOutcome.NotCommitted })
+                    {
+                        return new StatusCodeResult(StatusCodes.Status412PreconditionFailed);
+                    }
                     return new StatusCodeResult(StatusCodes.Status201Created);
                 }
 
@@ -148,7 +156,15 @@ namespace Niobium.Identity.API.Server
                 // A concurrent first write of another spelling must never win together with
                 // this merge against the same observed row. No wildcard/unchecked update.
                 merge[nameof(EntityKeyKind.ETag)] = observedTag;
-                await repo.UpdateAsync(merge, preconditionCheck: true, mergeIfExists: true, cancellationToken: cancellationToken);
+                try
+                {
+                    await repo.UpdateAsync(merge, preconditionCheck: true, mergeIfExists: true, cancellationToken: cancellationToken);
+                }
+                catch (RepositoryFailureException failure) when (failure is
+                    { Kind: RepositoryFailureKind.StaleVersion, WriteOutcome: RepositoryWriteOutcome.NotCommitted })
+                {
+                    return new StatusCodeResult(StatusCodes.Status412PreconditionFailed);
+                }
                 return new OkResult();
             }
             catch (RequestFailedException e) when (!create && e.Status == StatusCodes.Status404NotFound)

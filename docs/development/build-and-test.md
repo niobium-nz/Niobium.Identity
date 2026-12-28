@@ -15,6 +15,11 @@ remains process-wide. Test multiple host registrations separately. The
 also execute the real Functions startup builder in two fresh credential-free
 fixture processes, with fictional matching selectors and a parsed descriptor;
 they build and dispose the host without running an endpoint or sending data.
+The fixture verifies the actual registered Table factory remains in legacy
+mode and the shared Functions error adaptor is present. The independent
+[typed repository fixtures](../../src/Niobium.Identity.API.Core.Tests/RepositoryFailureAdoptionTests.cs)
+exercise the shared boundary without running a host or selecting a real
+provider. See [the staged caller inventory](repository-contracts.md#active-caller-preparation-before-semantic-mode-adoption).
 
 | Boundary | Inspect | Preserve |
 | --- | --- | --- |
