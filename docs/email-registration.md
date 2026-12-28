@@ -94,7 +94,7 @@ existing TEST Application Insights component through the resource-scoped
 Azure Monitor Logs query API, using the existing CI login and permissions.
 These are component observations, not exact-run causal evidence. It does not return raw traces,
 exceptions, settings, identifiers or event bodies, request new access, or
-treat an empty/unavailable aggregate as readiness. The original route failure still fails the deployment. A 404 also requests
+treat an empty/unavailable aggregate as readiness. The original route failure still fails the deployment. Any terminal route refusal (including 404 and 502) also requests
 the current exact TEST Function's management-plane function inventory (CLI
 projects names only and reports presence/absence of the expected challenge
 trigger from fixed categories), compares only the documented `/api` default

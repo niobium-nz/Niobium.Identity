@@ -212,12 +212,14 @@ def check_test_route_with_startup(env, check=check_test_route, report=report_sta
     try:
         check(env)
     except TestRouteFailure as error:
-        if error.status == 404:
-            for diagnostic in (report_index, report_prefix, report_trigger, report_same_site):
-                try:
-                    diagnostic(env)
-                except Exception:
-                    pass
+        # The same deployed host has returned both 404 and 502. Preserve
+        # these fixed independent observations on every terminal route
+        # refusal, even if its final status differs from an earlier attempt.
+        for diagnostic in (report_index, report_prefix, report_trigger, report_same_site):
+            try:
+                diagnostic(env)
+            except Exception:
+                pass
         if error.status in (404, 500, 502, 503, 504):
             try:
                 report(env)

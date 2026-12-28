@@ -98,7 +98,7 @@ class StartupDiagnosticTests(unittest.TestCase):
         self.assertTrue(all(child.poll() is not None for child in children))
 
     def test_diagnostic_cannot_replace_original_route_failure(self):
-        for status in (0, 400, 404, 429, 500, 502, 503, 504):
+        for status in (0, 202, 302, 400, 404, 429, 500, 502, 503, 504):
             failure = TestRouteFailure(status, 400, False)
             check = Mock(side_effect=failure)
             report = Mock()
@@ -110,10 +110,10 @@ class StartupDiagnosticTests(unittest.TestCase):
                 check_test_route_with_startup(self.env, check, report, index, prefix, trigger, same_site)
             self.assertIs(failure, error.exception)
             self.assertEqual(status in (404, 500, 502, 503, 504), report.called)
-            self.assertEqual(status == 404, index.called)
-            self.assertEqual(status == 404, prefix.called)
-            self.assertEqual(status == 404, trigger.called)
-            self.assertEqual(status == 404, same_site.called)
+            index.assert_called_once_with(self.env)
+            prefix.assert_called_once_with(self.env)
+            trigger.assert_called_once_with(self.env)
+            same_site.assert_called_once_with(self.env)
         report = Mock()
         check_test_route_with_startup(self.env, Mock(), report)
         report.assert_not_called()
@@ -121,7 +121,8 @@ class StartupDiagnosticTests(unittest.TestCase):
         output = io.StringIO()
         with contextlib.redirect_stdout(output), self.assertRaises(TestRouteFailure) as error:
             check_test_route_with_startup(self.env, Mock(side_effect=failure),
-                Mock(side_effect=RecursionError("invented-private-diagnostic")))
+                Mock(side_effect=RecursionError("invented-private-diagnostic")),
+                Mock(side_effect=RuntimeError("invented-private-index")), Mock(), Mock(), Mock())
         self.assertIs(failure, error.exception)
         self.assertEqual("Identity TEST startup aggregate unavailable.\n", output.getvalue())
 
