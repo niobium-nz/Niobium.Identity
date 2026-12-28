@@ -2,8 +2,8 @@
 
 The service owns business identities, transitions and HTTP decisions, not a
 second persistence framework. Read the shared
-[domain data-access guidance](https://github.com/niobium-nz/Niobium/blob/9c260d0e150417006d35b238654dfc393b803179/docs/domain-data-access.md),
-[StorageTable contract](https://github.com/niobium-nz/Niobium/blob/9c260d0e150417006d35b238654dfc393b803179/Niobium.Database.StorageTable/README.md)
+[domain data-access guidance](https://github.com/niobium-nz/Niobium/blob/398a6c511eaf6dfcf256d30ff4d2c5cb75c51fb5/docs/domain-data-access.md),
+[StorageTable contract](https://github.com/niobium-nz/Niobium/blob/398a6c511eaf6dfcf256d30ff4d2c5cb75c51fb5/Niobium.Database.StorageTable/README.md)
 and [shared HTTP failure boundary](https://github.com/niobium-nz/Niobium/blob/9c260d0e150417006d35b238654dfc393b803179/Niobium.Platform/README.md#unhandled-repository-failures-at-the-http-boundary).
 These are references to inspected shared source, not instructions to assume
 a later framework version is installed. [Identity #41](https://github.com/niobium-nz/Niobium.Identity/issues/41) tracks this documentation correction.
@@ -17,11 +17,12 @@ Trace the actual resolved repository package and its method-level failure contra
 ## Current Identity and the shared gap
 
 The [current project declarations](project-inventory.md) pin
-Platform.StorageTable and Platform.Identity 5.0.142 and Platform.Functions
-5.0.139. The December release record identifies the corresponding
-[Database.StorageTable 5.0.142 source](https://github.com/niobium-nz/Niobium/blob/59ca77572d04ce58fc0ed1384420fce05dbbc494/Niobium.Database.StorageTable/CloudTableRepository.cs).
-In that implementation, inherited `RetrieveAsync` returns an entity or
-null from the existence-aware SDK call. It wraps a thrown
+Platform.StorageTable 5.0.182 and Platform.Identity and Platform.Functions
+5.0.178. The [December package record](../framework-package-upgrade-2026-12.md#compatibility-only-package-baseline)
+identifies the corresponding signed graph and
+[Database.StorageTable 5.0.182 source](https://github.com/niobium-nz/Niobium/blob/398a6c511eaf6dfcf256d30ff4d2c5cb75c51fb5/Niobium.Database.StorageTable/CloudTableRepository.cs).
+With semantic failure reporting disabled, inherited `RetrieveAsync`
+continues to return an entity or null from the existence-aware SDK call. It wraps a thrown
 `RequestFailedException` in `HttpRequestException`, preserving the HTTP
 status code and original inner exception. This does not make every query
 and write follow the same wrapper: inspect each method and its actual
@@ -34,17 +35,18 @@ currently uses an exact-key enumeration introduced to distinguish a missing
 table from a missing entity in the consumed adapter. Its successful empty
 query establishes missing-row evidence, whereas storage failure does not.
 The [missing-table endpoint regression](../../src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs)
-requires 503, not a missing Profile. This compatibility workaround remains
-necessary until the shared behavior is verified. Do not add another
-consumer-specific repository implementation or delete the workaround merely
-because a newer framework guide exists.
+requires 503, not a missing Profile. This compatibility workaround remains necessary while semantic failure
+reporting is disabled. Do not add another consumer-specific repository
+implementation or delete the workaround merely because the replacement
+operation is available in the released package.
 
 [Niobium #57](https://github.com/niobium-nz/Niobium/issues/57) tracks the
 equivalent shared retrieval behavior. [Niobium #60](https://github.com/niobium-nz/Niobium/issues/60)
 tracks method-level failure guidance. [Identity #40](https://github.com/niobium-nz/Niobium.Identity/issues/40)
 must adopt the verified shared operation after the
 [package/consumer handoff](https://github.com/niobium-nz/Niobium/issues/61).
-No package or runtime change is implied by this guide.
+The compatibility-only package baseline does not enable this operation,
+change any callers or constitute that handoff.
 
 ## Public Profile HTTP contract is a separate boundary
 
@@ -72,10 +74,10 @@ this guide.
 | Dependency failure, missing table or forbidden storage | It is not evidence of a missing entity or caller-authentication failure. Use the applicable dependency/error boundary. |
 | Cancellation, lost acknowledgement or partial mutation | Preserve read cancellation and reconcile what actually happened to a mutation; do not infer that a failed HTTP request means no write. |
 
-Shared support newer than the current Identity pins is recorded in
+The shared opt-in support is recorded in
 [Niobium #42](https://github.com/niobium-nz/Niobium/issues/42) and
 [Niobium #48](https://github.com/niobium-nz/Niobium/issues/48).
-The newer StorageTable contract makes `RepositoryFailureException` and
+The StorageTable 5.0.182 contract makes `RepositoryFailureException` and
 its whole-operation write evidence available through explicit
 `ReportSemanticFailures` adoption. It is default-off, changes mutation
 retry behavior, and must be checked against the exact resolved adapter and

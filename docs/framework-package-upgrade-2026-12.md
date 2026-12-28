@@ -1,6 +1,7 @@
 # Verified Niobium framework package adoption (December 2026)
 
-This historical record covers the December dependency update. See the
+This record distinguishes the earlier December dependency update and the
+subsequent compatibility-only baseline. See the
 [current project inventory](development/project-inventory.md) and
 [upgrade checks](development/build-and-test.md#upgrade-framework-dependencies)
 for later changes. This update preserved the existing authentication modes,
@@ -36,3 +37,55 @@ This service issues assertions. [Consumers host the RFC 8693 exchange](authentic
 The package update alone cannot verify a consumer's error behavior.
 Check compatibility in TEST before any opt-in. Hosted build, independent
 review and deployment evidence belong to each [PR](pr-approval-handoff.md).
+
+## Compatibility-only package baseline
+
+The following existing project declarations move to the verified published
+floor. This is a dependency compatibility change, not semantic failure
+adoption.
+
+| Existing reference | Compatibility version |
+| --- | --- |
+| Niobium.Identity | 5.0.178 |
+| Niobium.Platform.Identity | 5.0.178 |
+| Niobium.Platform.Functions | 5.0.178 |
+| Niobium.Platform.StorageTable | 5.0.182 |
+
+The signed package [handoff evidence](https://github.com/niobium-nz/Niobium/issues/61#issuecomment-8153261696)
+identifies the repository-signed NuGet.org archives. The 5.0.178 Abstractions,
+Helper, Identity, Platform, Platform.Identity and Platform.Functions packages
+come from [the exact 5.0.178 source](https://github.com/niobium-nz/Niobium/commit/152ec113e6c434f7e16af75e2411b016dd0d979f).
+Database.StorageTable and Platform.StorageTable 5.0.182 come from
+[the exact retrieval release](https://github.com/niobium-nz/Niobium/commit/398a6c511eaf6dfcf256d30ff4d2c5cb75c51fb5).
+The latter resolves Database.StorageTable 5.0.182 and Platform.Identity 5.0.178;
+Database.StorageTable resolves Helper and Identity 5.0.178 and
+Azure.Data.Tables 12.12.0. The resolved graph, not just the requesting project
+reference, governs behavior.
+
+A separate local offline fixture restoring all four listed direct Niobium
+references resolved the eight exact signed framework archives and 54 libraries.
+The installed archives and their extracted assemblies matched the verified
+package bytes. Its Release build had zero warnings or errors. The actual
+registered shared StorageTable factory had semantic failures and single-attempt
+mutation semantics disabled, without starting a host or invoking a client.
+This is a package/DI compatibility check, not a full Identity solution test or
+a deployed-host observation. Full local solution restore was unavailable:
+the offline feed lacked some unchanged exact external dependencies and
+official package retrieval failed at DNS resolution. No full local suite
+result is inferred from the fixture.
+
+The existing isolated real Functions bootstrap test now asserts both
+registered factory flags remain false for its two fictional tiers. Full
+solution restore, Release build, the existing Core suite (including the
+loopback Table and host-bootstrap cases), and normal TEST verification are
+required on the exact reviewed head. Do not substitute the isolated package
+fixture for these gates. No repository operation, stored key, login,
+authorization decision, credential selection or deployment configuration is
+changed by this baseline.
+
+In particular, retain the current Profile exact-key lookup and existing
+HTTP/write decisions. Do not enable semantic failures until the whole
+affected host has migrated and its actual typed failure and conditional
+write behavior is verified. [Identity #40](https://github.com/niobium-nz/Niobium.Identity/issues/40)
+and the shared [consumer handoff #61](https://github.com/niobium-nz/Niobium/issues/61)
+remain distinct adoption work; the version baseline alone does not close them.

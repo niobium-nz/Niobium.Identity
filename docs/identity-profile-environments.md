@@ -39,7 +39,7 @@ for application data. See the [Azure naming guide](https://github.com/niobium-nz
 and [current DevOps documentation](https://github.com/niobium-nz/Niobium.DevOps/tree/main/docs).
 
 [Bicep](../infra/main.bicep) supplies the `AzureWebJobsStorage` Blob and
-Table endpoints from the data account. The [5.0.142 Table client factory](https://github.com/niobium-nz/Niobium/blob/59ca77572d04ce58fc0ed1384420fce05dbbc494/Niobium.Database.StorageTable/AzureTableClientFactory.cs)
+Table endpoints from the data account. The [5.0.182 Table client factory](https://github.com/niobium-nz/Niobium/blob/398a6c511eaf6dfcf256d30ff4d2c5cb75c51fb5/Niobium.Database.StorageTable/AzureTableClientFactory.cs)
 prefers a nonblank `StorageTableOptions:FullyQualifiedDomainName` over
 `AzureWebJobsStorage:tableServiceUri`. Verify both routes at startup.
 DNS and ARM metadata alone cannot establish the effective SDK endpoint.
@@ -268,7 +268,7 @@ spellings. Hosted development aliases
 (Development, Dev, Local) cannot select an interactive credential path.
 Core receives that exact authority,
 including the existing Table endpoint and client identity, and the signed
-5.0.142 Table factory is constructed with retained values instead of rereading
+5.0.182 Table factory is constructed with retained values instead of rereading
 mutable routing configuration. Conflicting current configuration or effective
 Table options refuse a new factory. An already-created factory retains its
 selected values. The existing shared credential implementation is unchanged;

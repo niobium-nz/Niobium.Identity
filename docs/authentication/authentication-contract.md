@@ -85,7 +85,7 @@ Treat OIDC discovery, public key distribution and rotation as separate
 deployment questions.
 
 The [Core reference](../../src/Niobium.Identity.API.Core/Niobium.Identity.API.Core.csproj)
-selects the package. The checks below use its [5.0.142 assertion parser](https://github.com/niobium-nz/Niobium/blob/59ca77572d04ce58fc0ed1384420fce05dbbc494/Niobium.Platform.Identity/PrincipalParser.cs)
+selects the package. The checks below use its [5.0.178 assertion parser](https://github.com/niobium-nz/Niobium/blob/152ec113e6c434f7e16af75e2411b016dd0d979f/Niobium.Platform.Identity/PrincipalParser.cs)
 and the local [issuer](../../src/Niobium.Identity.API.Core/AuthenticationDomain.cs).
 Recheck the actual package in each consumer.
 
@@ -101,9 +101,9 @@ Recheck the actual package in each consumer.
 ### Handing off assertion verification
 
 1. The Identity operator confirms signing mode and the effective issuer for
-   this tier. In the [5.0.142 builder](https://github.com/niobium-nz/Niobium/blob/59ca77572d04ce58fc0ed1384420fce05dbbc494/Niobium.Platform.Identity/BearerTokenBuilder.cs),
+   this tier. In the [5.0.178 builder](https://github.com/niobium-nz/Niobium/blob/152ec113e6c434f7e16af75e2411b016dd0d979f/Niobium.Platform.Identity/BearerTokenBuilder.cs),
    `IdentityServiceOptions.AccessTokenIssuer` supplies the issuer for the RSA
-   assertion. Both issuer settings [default to `niobium.platform`](https://github.com/niobium-nz/Niobium/blob/59ca77572d04ce58fc0ed1384420fce05dbbc494/Niobium.Identity/Constants.cs).
+   assertion. Both issuer settings [default to `niobium.platform`](https://github.com/niobium-nz/Niobium/blob/152ec113e6c434f7e16af75e2411b016dd0d979f/Niobium.Identity/Constants.cs).
    Confirm overrides before handing off the exact value.
 2. Give the consumer the matching **public** RSA key for that tier in PEM
    format. Keep private signing material in Identity. An issuer string
