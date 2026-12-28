@@ -94,23 +94,48 @@ class IdentityEnvironmentTests(unittest.TestCase):
         jobs = (self.root / ".github/workflows/azure-deploy.yml").read_text().split("\n  prod:", 1)
         self.assertEqual(len(jobs), 2)
         publish = jobs[0].split("run: &publish |", 1)[1]
-        for stage, job in zip(("test", "prod"), jobs):
-            lines = [s.strip() for s in job.replace("run: *publish", publish).splitlines()]
+        self.assertEqual(1, jobs[1].count("run: *publish"))
+        for stage, mode, job in zip(("test", "prod"), ("test-required", "prod-legacy"), jobs):
+            lines = [s.strip() for s in job.splitlines()]
             self.assertTrue(f"AZURE_ENV_NAME: '{stage}'" in lines, "Publish step must pin its tier.")
             self.assertTrue(f"AZURE_RESOURCE_GROUP: '{self.policy[stage]['resourceGroup']}'" in lines, "Publish step must pin its resource group.")
-            self.assertLess(lines.index("azd package --no-prompt"), lines.index("azd provision --no-state --no-prompt"))
-            provision = lines.index("azd provision --no-state --no-prompt")
-            self.assertEqual(["python3 scripts/profile_grants.py --reconcile", "else"], lines[provision+1:provision+3])
-            self.assertEqual(["python3 scripts/profile_grants.py --verify", "fi",
-                              "python3 scripts/email_registration.py --ensure-key", "python3 scripts/email_registration.py --verify"],
-                             lines[lines.index("azd deploy --no-prompt")-4:lines.index("azd deploy --no-prompt")])
+            self.assertIn(f"IDENTITY_SELECTED_PACKAGE_MODE: '{mode}'", lines)
+        lines = [s.strip() for s in publish.splitlines() if s.strip()]
+        cases = [i for i, line in enumerate(lines) if line == 'case "$IDENTITY_SELECTED_PACKAGE_MODE" in']
+        self.assertEqual(2, len(cases))
+        package_case, deploy_case = cases
+        package_end = lines.index("esac", package_case + 1)
+        deploy_end = lines.index("esac", deploy_case + 1)
+        provision = lines.index("azd provision --no-state --no-prompt")
+        self.assertTrue(package_case < package_end < provision < deploy_case < deploy_end)
+        named_package = lines.index('"$IDENTITY_SELECTED_PACKAGE_AZD" package niobiumidentity '
+                                    '--output-path "$IDENTITY_SELECTED_PACKAGE_DIR/identity.zip" --no-prompt')
+        legacy_package = lines.index("azd package --no-prompt")
+        self.assertTrue(package_case < named_package < legacy_package < package_end)
+        self.assertEqual(["python3 scripts/profile_grants.py --reconcile", "else"], lines[provision+1:provision+3])
+        self.assertEqual(["python3 scripts/profile_grants.py --verify", "fi",
+                          "python3 scripts/email_registration.py --ensure-key", "python3 scripts/email_registration.py --verify"],
+                         lines[deploy_case-4:deploy_case])
+        named_deploy = lines.index('"$IDENTITY_SELECTED_PACKAGE_AZD" deploy niobiumidentity '
+                                   '--from-package "$IDENTITY_SELECTED_PACKAGE_DIR/identity.zip" --no-prompt')
+        legacy_deploy = lines.index("azd deploy --no-prompt")
+        self.assertTrue(deploy_case < named_deploy < legacy_deploy < deploy_end)
+        for start, first, second, end in ((package_case, named_package, legacy_package, package_end),
+                                         (deploy_case, named_deploy, legacy_deploy, deploy_end)):
+            self.assertEqual("test-required)", lines[start+1])
+            self.assertIn("prod-legacy)", lines[first+1:second])
+            self.assertIn('[[ "$AZURE_ENV_NAME" == "prod" ]] || { echo "Identity package qualification mode is invalid." >&2; exit 1; }',
+                          lines[first+1:second])
+            self.assertIn("exit 1", lines[second+1:end])
         cfg = (self.root / "azure.yaml").read_text().split("\ninfra:",1)[0]
         self.assertNotIn("continueOnError", cfg)
         pre = re.search(r"  preprovision:\n    - shell: sh\n      run: ([^\n]+)\n    - shell: pwsh\n      run: ./infra/scripts/SetAppSettings.ps1", cfg)
-        deploy = re.search(r"  predeploy:\n    shell: sh\n    run: ([^\n]+)", cfg)
+        deploy = re.search(r"^  predeploy:\n    shell: sh\n    run: \|\n((?:      [^\n]+\n)+)", cfg, re.M)
         self.assertIsNotNone(pre); self.assertIsNotNone(deploy)
-        self.assertLess(deploy.group(1).index("project_email_delivery.py --verify"),
-                        deploy.group(1).index("check_identity_environment.py"))
+        deploy_script = "\n".join(line[6:] for line in deploy.group(1).splitlines())
+        self.assertEqual(["set -e", "python3 scripts/project_email_delivery.py --verify",
+                          'python3 scripts/check_identity_environment.py "$AZURE_ENV_NAME" --verify-resources',
+                          "python3 scripts/identity_selected_package.py project-predeploy"], deploy_script.splitlines())
         # Execute the registered shell commands against synthetic ARM metadata only.
         with tempfile.TemporaryDirectory() as temp:
             temp = Path(temp)
@@ -139,14 +164,14 @@ class IdentityEnvironmentTests(unittest.TestCase):
                     "MOCK_ATTACHMENT": json.dumps({"type": "SystemAssigned, UserAssigned", "userAssignedIdentities": {identity: {"clientId": client, "principalId": principal}}}),
                     "MOCK_IDENTITY": json.dumps({"id": identity, "clientId": client, "principalId": principal}),
                     "MOCK_QUEUE": json.dumps(queue)}
-                def run(hook, inputs):
-                    return subprocess.run(["sh", "-c", hook.group(1)], cwd=fixture, env=inputs,
+                def run(command, inputs):
+                    return subprocess.run(["sh", "-c", command], cwd=fixture, env=inputs,
                                           capture_output=True, text=True).returncode
-                self.assertEqual(0, run(pre, env))
-                self.assertNotEqual(0, run(deploy, env))
+                self.assertEqual(0, run(pre.group(1), env))
+                self.assertNotEqual(0, run(deploy_script, env))
                 projected = subprocess.run(["python3", "scripts/project_email_delivery.py"], cwd=fixture, env=env, capture_output=True)
                 self.assertEqual(0, projected.returncode)
-                self.assertEqual(0, run(deploy, env))
+                self.assertEqual(0, run(deploy_script, env))
                 refused = subprocess.run([sys.executable, "scripts/project_email_delivery.py", "--verify"],
                     cwd=fixture, env=env | {"MOCK_ACCOUNT": json.dumps({
                         "id": subscription, "tenantId": tenant,
@@ -155,8 +180,8 @@ class IdentityEnvironmentTests(unittest.TestCase):
                 self.assertNotEqual(0, refused.returncode)
                 self.assertEqual("Identity email delivery projection failed (account-match).", refused.stderr.strip())
                 self.assertNotIn("invented-private-metadata", refused.stdout + refused.stderr)
-                self.assertNotEqual(0, run(pre, env | {"CUSTOM_DOMAIN_NAME": self.policy[other]["publicHost"]}))
-                self.assertNotEqual(0, run(deploy, env | {"MOCK_BINDINGS": json.dumps([self.policy[other]["publicHost"]])}))
+                self.assertNotEqual(0, run(pre.group(1), env | {"CUSTOM_DOMAIN_NAME": self.policy[other]["publicHost"]}))
+                self.assertNotEqual(0, run(deploy_script, env | {"MOCK_BINDINGS": json.dumps([self.policy[other]["publicHost"]])}))
 
 
 if __name__ == "__main__":

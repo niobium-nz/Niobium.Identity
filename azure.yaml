@@ -9,7 +9,11 @@ hooks:
       run: ./infra/scripts/SetAppSettings.ps1
   predeploy:
     shell: sh
-    run: python3 scripts/project_email_delivery.py --verify && python3 scripts/check_identity_environment.py "$AZURE_ENV_NAME" --verify-resources
+    run: |
+      set -e
+      python3 scripts/project_email_delivery.py --verify
+      python3 scripts/check_identity_environment.py "$AZURE_ENV_NAME" --verify-resources
+      python3 scripts/identity_selected_package.py project-predeploy
   postprovision:
     - shell: pwsh
       run: ./infra/scripts/SetKeyVaultSecrets.ps1
@@ -34,6 +38,9 @@ services:
           set -e
           python3 ../../scripts/project_email_delivery.py
           dotnet test --solution ../../Niobium.Identity.API.slnx --configuration Release
+      predeploy:
+        shell: sh
+        run: python3 ../../scripts/identity_selected_package.py service-predeploy
 
 pipeline:
   provider: github

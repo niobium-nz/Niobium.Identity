@@ -54,9 +54,37 @@ specifies the separate direct-user and workload checks.
 
 Signing-key discovery uses an IdentityModel configuration manager owned by
 the authorizer. Metadata requests carry no incoming bearer credential and
-the [named HTTP client](../../src/Niobium.Identity.API.Core/DependencyModule.cs)
-disables redirects. Test refresh and rollover independently in the target
-environment.
+the named HTTP client disables redirects. Test refresh and rollover
+independently in the target environment.
+
+Under the owner-approved [environment-neutral client correction (#36)](https://github.com/niobium-nz/Niobium.Identity/issues/36#issuecomment-8143497733),
+the held [named discovery registration](../../src/Niobium.Identity.API.Core/DependencyModule.Discovery.cs)
+keeps the current hosted standard resilience pipeline regardless of the
+deployment name and explicitly disables automatic retry for unsafe HTTP
+methods. The previous registered source selected resilience by development
+name. Exact current source has only one consumer of this named client:
+[the Profile workload authorizer's OIDC metadata retriever](../../src/Niobium.Identity.API.Core/ProfileServiceAuthorizor.cs).
+It uses the same fixed HTTPS origin and no incoming bearer, while existing
+redirect, signature, issuer, audience, lifetime, claim and Profile authority
+checks remain unchanged. It is not the interactive credential POST client;
+this change must not enable retry for such requests.
+
+The [isolated named registration tests](../../src/Niobium.Identity.API.Core.Tests/DiscoveryHttpClientRegistrationTests.cs)
+compose the actual held registration and signed resilience dependency with
+five fictional environment names. They inspect the genuine primary without
+calling it and retain its redirect prohibition. A test-only in-memory
+handler inside resilience never forwards; an invented metadata GET has two
+attempts after one transient result, while POST, PATCH, PUT, DELETE and
+CONNECT have one each. The exact projected current full Core and
+Abstractions projects also compiled Release with zero warnings/errors,
+and the two selected fictional cases passed against those built
+assemblies. All 124 restored public archive signatures were verified;
+the exact resolved current Core/Abstractions graphs and selected assets
+matched the previously verified unchanged local build. No network,
+true discovery, assertion, real token or provider was accessed by the
+fictional cases. The held source still requires full native review and
+qualification and does not change the deployed runtime, configured Table
+or Service Bus authority, or the [remaining host configuration migration](../development/repository-contracts.md#coordinated-host-configuration-and-typed-adoption-gate).
 
 ### Consumer adapter checks
 

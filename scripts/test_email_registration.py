@@ -96,11 +96,24 @@ class EmailRegistrationTests(unittest.TestCase):
     def test_only_test_checks_the_live_route_without_an_address_or_credentials(self):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/azure-deploy.yml").read_text()
-        lines = [line.strip() for line in workflow.splitlines()]
-        deploy = lines.index("azd deploy --no-prompt")
+        # The common route check follows the complete explicit deployment
+        # case, not the first/legacy deploy command within that case.
+        publish = workflow.split("run: &publish |", 1)[1].split("\n  prod:", 1)[0]
+        lines = [line.strip() for line in publish.splitlines() if line.strip()]
+        cases = [i for i, line in enumerate(lines) if line == 'case "$IDENTITY_SELECTED_PACKAGE_MODE" in']
+        self.assertEqual(2, len(cases))
+        deploy_case = cases[1]
+        end = lines.index("esac", deploy_case + 1)
+        named = lines.index('"$IDENTITY_SELECTED_PACKAGE_AZD" deploy niobiumidentity '
+                            '--from-package "$IDENTITY_SELECTED_PACKAGE_DIR/identity.zip" --no-prompt')
+        legacy = lines.index("azd deploy --no-prompt")
+        self.assertTrue(deploy_case < named < legacy < end)
+        self.assertIn("test-required)", lines[deploy_case + 1:named])
+        self.assertIn("prod-legacy)", lines[named + 1:legacy])
+        self.assertIn("exit 1", lines[legacy + 1:end])
         self.assertEqual(['if [[ "$AZURE_ENV_NAME" == "test" ]]; then',
                           "python3 scripts/email_registration.py --check-test-route", "fi"],
-                         lines[deploy + 1:deploy + 4])
+                         lines[end + 1:])
         self.assertEqual(workflow.count("--check-test-route"), 1)
         policy = json.loads(POLICY.read_text())
         row = policy["test"]

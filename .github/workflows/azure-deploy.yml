@@ -73,6 +73,7 @@ jobs:
           AZURE_LOCATION: 'westus2'
           AZURE_RESOURCE_GROUP: 'rg-niobium-identity-test'
           AZURE_ENV_NAME: 'test'
+          IDENTITY_SELECTED_PACKAGE_MODE: 'test-required'
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID || secrets.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID || secrets.AZURE_SUBSCRIPTION_ID }}
           CUSTOM_DOMAIN_NAME: ${{ secrets.CUSTOM_DOMAIN_NAME }}
@@ -100,7 +101,26 @@ jobs:
           while IFS= read -r setting; do
             if [[ -n "$setting" ]]; then export "$setting"; fi
           done <<< "$registration"
-          azd package --no-prompt
+          case "$IDENTITY_SELECTED_PACKAGE_MODE" in
+            test-required)
+              export IDENTITY_SELECTED_PACKAGE_DIR
+              IDENTITY_SELECTED_PACKAGE_DIR="$(mktemp -d "${RUNNER_TEMP:?}/identity-selected.XXXXXXXX")"
+              export IDENTITY_SELECTED_PACKAGE_AZD
+              IDENTITY_SELECTED_PACKAGE_AZD="$(realpath -e "$(command -v azd)")"
+              trap 'status=$?; trap - EXIT; python3 scripts/identity_selected_package.py cleanup || { if [[ $status == 0 ]]; then status=1; fi; }; exit "$status"' EXIT
+              python3 scripts/identity_selected_package.py prepare
+              "$IDENTITY_SELECTED_PACKAGE_AZD" package niobiumidentity --output-path "$IDENTITY_SELECTED_PACKAGE_DIR/identity.zip" --no-prompt
+              python3 scripts/identity_selected_package.py select
+              ;;
+            prod-legacy)
+              [[ "$AZURE_ENV_NAME" == "prod" ]] || { echo "Identity package qualification mode is invalid." >&2; exit 1; }
+              azd package --no-prompt
+              ;;
+            *)
+              echo "Identity package qualification mode is invalid." >&2
+              exit 1
+              ;;
+          esac
           if [[ "${{ inputs.force_provision }}" == "true" || "${{ steps.infra-changes.outputs.changed }}" == "true" ]]; then
             azd provision --no-state --no-prompt
             python3 scripts/profile_grants.py --reconcile
@@ -110,7 +130,21 @@ jobs:
           fi
           python3 scripts/email_registration.py --ensure-key
           python3 scripts/email_registration.py --verify
-          azd deploy --no-prompt
+          case "$IDENTITY_SELECTED_PACKAGE_MODE" in
+            test-required)
+              python3 scripts/identity_selected_package.py workflow-predeploy
+              "$IDENTITY_SELECTED_PACKAGE_AZD" deploy niobiumidentity --from-package "$IDENTITY_SELECTED_PACKAGE_DIR/identity.zip" --no-prompt
+              python3 scripts/identity_selected_package.py complete
+              ;;
+            prod-legacy)
+              [[ "$AZURE_ENV_NAME" == "prod" ]] || { echo "Identity package qualification mode is invalid." >&2; exit 1; }
+              azd deploy --no-prompt
+              ;;
+            *)
+              echo "Identity package qualification mode is invalid." >&2
+              exit 1
+              ;;
+          esac
           if [[ "$AZURE_ENV_NAME" == "test" ]]; then
             python3 scripts/email_registration.py --check-test-route
           fi
@@ -168,6 +202,7 @@ jobs:
           AZURE_LOCATION: 'westus2'
           AZURE_RESOURCE_GROUP: 'rg-niobium-identity-prod'
           AZURE_ENV_NAME: 'prod'
+          IDENTITY_SELECTED_PACKAGE_MODE: 'prod-legacy'
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID || secrets.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID || secrets.AZURE_SUBSCRIPTION_ID }}
           CUSTOM_DOMAIN_NAME: ${{ secrets.CUSTOM_DOMAIN_NAME }}
