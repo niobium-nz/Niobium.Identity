@@ -46,6 +46,7 @@
       <Output TaskParameter="Hash" PropertyName="PublishedEmailDeliveryHash" />
     </GetFileHash>
     <Error Condition="'$(ProjectedEmailDeliveryHash)' == '' Or '$(ProjectedEmailDeliveryHash)' != '$(PublishedEmailDeliveryHash)'" Text="Published Identity email delivery descriptor does not match the current projection." />
+    <Exec Command="python3 &quot;$(MSBuildProjectDirectory)/../../scripts/verify_identity_publish.py&quot; &quot;$(PublishDir)&quot;" />
   </Target>
 
   <ItemGroup>

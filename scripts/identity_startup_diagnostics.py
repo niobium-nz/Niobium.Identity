@@ -19,6 +19,8 @@ FIXED_MARKERS = {
     "Identity Table configuration does not match the hosted environment.": "existing-table-route",
     "Identity email delivery configuration does not match the deployed authority.": "existing-descriptor",
     "Identity delivery authority changed during composition.": "existing-composition",
+    "No job functions found.": "functions-not-found",
+    "No HTTP routes mapped": "http-routes-not-mapped",
 }
 CATEGORIES = frozenset(FIXED_MARKERS.values())
 
@@ -86,13 +88,13 @@ def parse_aggregate(response):
     for row in rows:
         require(isinstance(row, list) and len(row) == 2
                 and isinstance(row[0], str) and row[0] in CATEGORIES
-                and type(row[1]) is int and row[1] > 0 and row[0] not in counts,
+                and type(row[1]) is int and 0 < row[1] <= 2**63 - 1 and row[0] not in counts,
                 "Startup aggregate unavailable.")
         counts[row[0]] = row[1]
     return counts
 
 
-def startup_aggregate(env, read=read_json):
+def native_test_scope(env, read):
     # This optional diagnostic is only used from the existing native TEST
     # deployment after the existing no-address route test still fails.
     # Do not use a local CLI login, add permissions, or query other tiers.
@@ -109,6 +111,14 @@ def startup_aggregate(env, read=read_json):
     require(isinstance(account, dict) and account.get("environmentName") == "AzureCloud"
             and account.get("state") == "Enabled" and guid(account.get("id")) == subscription
             and guid(account.get("tenantId")) == tenant, "Startup aggregate unavailable.")
+    return row, subscription
+
+
+def startup_aggregate(env, read=read_json):
+    scope = native_test_scope(env, read)
+    if scope is None:
+        return None
+    row, subscription = scope
     # Resource-scoped Logs API: no workspace-wide query, no App Insights
     # instrumentation key, connection string or resource data retrieval.
     # The unchanged function-app.bicep deploys this exact workspace-based component.
@@ -134,3 +144,29 @@ def report_startup_aggregate(env, read=read_json):
     except Exception:
         # Optional diagnostic must never disclose unexpected exception text.
         print("Identity TEST startup aggregate unavailable; no permission or data changes attempted.", flush=True)
+
+
+def test_function_index(env, read=read_json):
+    scope = native_test_scope(env, read)
+    if scope is None:
+        return None
+    row, subscription = scope
+    # Request only the existing Function's management-plane inventory;
+    # project names in the CLI. Do not call appsettings, keys or data endpoints.
+    names = read(["functionapp", "function", "list", "--resource-group", row["resourceGroup"],
+                  "--name", row["functionApp"], "--subscription", subscription, "--query", "[].name"])
+    require(isinstance(names, list) and len(names) <= 64 and all(isinstance(name, str) for name in names),
+            "Function index unavailable.")
+    expected = {"emailchallenges", (row["functionApp"] + "/EmailChallenges").lower()}
+    matches = sum(name.lower() in expected for name in names)
+    require(matches <= 1, "Function index unavailable.")
+    return "email-trigger-present" if matches else "email-trigger-absent" if names else "empty"
+
+
+def report_test_function_index(env, read=read_json):
+    try:
+        result = test_function_index(env, read)
+        if result is not None:
+            print("Identity TEST management function index: " + result + " (not readiness proof).", flush=True)
+    except Exception:
+        print("Identity TEST management function index unavailable.", flush=True)

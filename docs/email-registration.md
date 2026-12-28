@@ -94,8 +94,19 @@ existing TEST Application Insights component through the resource-scoped
 Azure Monitor Logs query API, using the existing CI login and permissions.
 These are component observations, not exact-run causal evidence. It does not return raw traces,
 exceptions, settings, identifiers or event bodies, request new access, or
-treat an empty/unavailable aggregate as readiness. The original route
-failure still fails the deployment.
+treat an empty/unavailable aggregate as readiness. The original route failure still fails the deployment. A 404 also requests
+the current exact TEST Function's management-plane function inventory (CLI
+projects names only and reports presence/absence of the expected challenge
+trigger from fixed categories), compares only the documented `/api` default
+prefix with the same no-address probe, and the same aggregate can identify
+known Functions host indexing messages. None proves original route readiness. The native
+no-address smoke checks a three-minute monotonic observation budget between
+bounded requests, but still requires the original root route, all exact status
+codes and no-store with no late success. The hosted publish target verifies
+the actual publish output contains the expected root-prefix host configuration,
+.NET isolated worker index and all four existing required function entries,
+including the exact challenge trigger. It refuses a missing or different
+required route manifest before ordinary packaging.
 
 The approved TEST host uses the same verification and identity rules.
 It never invokes Notification or Resend for sign-up. The operator retrieves

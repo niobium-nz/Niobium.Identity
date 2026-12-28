@@ -11,7 +11,7 @@ import time
 import uuid
 
 from check_identity_environment import BoundaryError, POLICY, check_plan, require
-from identity_startup_diagnostics import report_startup_aggregate
+from identity_startup_diagnostics import report_startup_aggregate, report_test_function_index
 
 KEY_NAME = "EMAIL-VERIFICATION-KEY"
 NAMES = ("IDENTITYAPIOPTIONS__SELFREGISTRATION", "IDENTITYAPIOPTIONS__EMAILCODEKEY")
@@ -115,11 +115,12 @@ def verify(env, run=subprocess.run):
         require(len(items) == len(expected) and {i["name"]: i["value"] for i in items} == expected, mismatch)
 
 
-def challenge_response(host, app, payload):
+def challenge_response(host, app, payload, *, prefix=""):
+    require(prefix in ("", "/api"), "Unexpected Identity diagnostic prefix.")
     # No mailbox, credentials, query, redirect following or response content.
     conn = http.client.HTTPSConnection(host, timeout=10)
     try:
-        conn.request("POST", f"/applications/{app}/email-challenges", body=payload,
+        conn.request("POST", f"{prefix}/applications/{app}/email-challenges", body=payload,
                      headers={"Content-Type": "application/json"})
         with conn.getresponse() as response:
             directives = response.getheader("Cache-Control", "").lower().split(",")
@@ -134,7 +135,7 @@ class TestRouteFailure(BoundaryError):
         super().__init__(f"TEST email route expected HTTP {expected} with no-store, got HTTP {status}, no-store={private}.")
 
 
-def check_test_route(env, send=challenge_response, pause=time.sleep):
+def check_test_route(env, send=challenge_response, pause=time.sleep, clock=time.monotonic):
     policy = json.loads(POLICY.read_text())
     host = check_plan("test", env, policy)["publicHost"]
     require(host == "test.api.identity.niobium.co.nz", "Unexpected TEST Identity origin.")
@@ -142,24 +143,50 @@ def check_test_route(env, send=challenge_response, pause=time.sleep):
     # nonempty app must reach input validation without any client registration.
     zero = str(uuid.UUID(int=0))
     checks = [(zero, b"null", 400), (zero, b"{}", 404), (str(uuid.uuid4()), b"{}", 400)]
+    deadline = clock() + 180
     for app, body, expected in checks:
-        for attempt in range(8):
+        for attempt in range(24):
+            if clock() >= deadline:
+                raise TestRouteFailure(0, expected, False)
             try:
                 status, private = send(host, app, body)
             except (OSError, http.client.HTTPException):
                 status, private = 0, False
-            if status == expected and private:
+            if status == expected and private and clock() <= deadline:
                 break
-            if status not in (0, 404, 429, 500, 502, 503, 504) or attempt == 7:
+            if status not in (0, 404, 429, 500, 502, 503, 504) or attempt == 23 or clock() + 5 >= deadline:
                 raise TestRouteFailure(status, expected, private)
             pause(5)
 
 
-def check_test_route_with_startup(env, check=check_test_route, report=report_startup_aggregate):
+def report_test_route_prefix(env, send=challenge_response):
+    try:
+        policy = json.loads(POLICY.read_text())
+        host = check_plan("test", env, policy)["publicHost"]
+        require(host == "test.api.identity.niobium.co.nz", "Unexpected TEST Identity origin.")
+        # Compare only the documented default prefix (no address/body data,
+        # no redirect, credential or other route). This is not acceptance.
+        status, private = send(host, str(uuid.UUID(int=0)), b"null", prefix="/api")
+        category = ("alternate-prefix-responded" if (status, private) == (400, True)
+                    else "alternate-prefix-unmapped" if (status, private) == (404, False)
+                    else "alternate-prefix-unexpected")
+        print("Identity TEST route prefix diagnostic: " + category + " (not readiness proof).", flush=True)
+    except Exception:
+        print("Identity TEST route prefix diagnostic unavailable.", flush=True)
+
+
+def check_test_route_with_startup(env, check=check_test_route, report=report_startup_aggregate,
+                                  report_index=report_test_function_index, report_prefix=report_test_route_prefix):
     try:
         check(env)
     except TestRouteFailure as error:
-        if error.status in (500, 502, 503, 504):
+        if error.status == 404:
+            for diagnostic in (report_index, report_prefix):
+                try:
+                    diagnostic(env)
+                except Exception:
+                    pass
+        if error.status in (404, 500, 502, 503, 504):
             try:
                 report(env)
             except Exception:

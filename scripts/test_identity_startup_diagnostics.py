@@ -67,7 +67,7 @@ class StartupDiagnosticTests(unittest.TestCase):
             read.assert_called_once()
 
     def test_no_raw_provider_output_or_partial_aggregate(self):
-        for result in (response([["untrusted-invented-text", 1]]), response([["descriptor", True]]),
+        for result in (response([["untrusted-invented-text", 1]]), response([["descriptor", True]]), response([["descriptor", 2**63]]),
                        response([["descriptor", 1], ["descriptor", 2]]), {"error": "invented-untrusted-text", **response([])}):
             read = Mock(side_effect=[self.account, result])
             output = io.StringIO()
@@ -98,14 +98,18 @@ class StartupDiagnosticTests(unittest.TestCase):
         self.assertTrue(all(child.poll() is not None for child in children))
 
     def test_diagnostic_cannot_replace_original_route_failure(self):
-        for status in (0, 400, 429, 500, 502, 503, 504):
+        for status in (0, 400, 404, 429, 500, 502, 503, 504):
             failure = TestRouteFailure(status, 400, False)
             check = Mock(side_effect=failure)
             report = Mock()
+            index = Mock()
+            prefix = Mock()
             with self.assertRaises(TestRouteFailure) as error:
-                check_test_route_with_startup(self.env, check, report)
+                check_test_route_with_startup(self.env, check, report, index, prefix)
             self.assertIs(failure, error.exception)
-            self.assertEqual(status in (500, 502, 503, 504), report.called)
+            self.assertEqual(status in (404, 500, 502, 503, 504), report.called)
+            self.assertEqual(status == 404, index.called)
+            self.assertEqual(status == 404, prefix.called)
         report = Mock()
         check_test_route_with_startup(self.env, Mock(), report)
         report.assert_not_called()
@@ -116,3 +120,22 @@ class StartupDiagnosticTests(unittest.TestCase):
                 Mock(side_effect=RecursionError("invented-private-diagnostic")))
         self.assertIs(failure, error.exception)
         self.assertEqual("Identity TEST startup aggregate unavailable.\n", output.getvalue())
+
+    def test_exact_current_test_function_index_is_projected_as_closed_category(self):
+        for names, expected in (([], "empty"), (["AnotherFunction"], "email-trigger-absent"),
+                                (["niobiumidentity-func-test/EmailChallenges"], "email-trigger-present"),
+                                (["EmailChallenges"], "email-trigger-present")):
+            read = Mock(side_effect=[self.account, names])
+            self.assertEqual(expected, diagnostics.test_function_index(self.env, read))
+            command = read.call_args_list[1].args[0]
+            self.assertEqual(["functionapp", "function", "list", "--resource-group", "rg-niobium-identity-test",
+                "--name", "niobiumidentity-func-test", "--subscription", SUBSCRIPTION, "--query", "[].name"], command)
+        for names in ({"private": "invented"}, [None], ["EmailChallenges", "emailchallenges"]):
+            with self.assertRaises(BoundaryError):
+                diagnostics.test_function_index(self.env, Mock(side_effect=[self.account, names]))
+        read = Mock()
+        self.assertIsNone(diagnostics.test_function_index(self.env | {"GITHUB_ACTIONS": "false"}, read))
+        read.assert_not_called()
+        with self.assertRaises(BoundaryError):
+            diagnostics.test_function_index(self.env | {"AZURE_ENV_NAME": "prod"}, read)
+        read.assert_not_called()
