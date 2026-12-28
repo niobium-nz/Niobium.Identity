@@ -75,7 +75,7 @@ sequenceDiagram
 Keep the result bound to the original browser transaction. Never put
 credentials or assertions in a query string, log or analytics event.
 Verify [production delivery](../production-email-setup.md) separately.
-In TEST use [private Login inspection](../email-registration.md#test-inspection).
+The current TEST implementation uses [private Login inspection](../email-registration.md#test-inspection). The [corrected shared delivery target](../development/messaging-reuse.md) requires real isolated TEST delivery after the reviewed migration; do not treat current inspection as provider delivery evidence.
 
 ## Assertion contract
 

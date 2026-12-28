@@ -8,8 +8,10 @@
 
 ## Design and verification
 
+- Before a substantive replacement, follow [reuse-first design review](docs/development/agent-guidance.md#rule-reuse-design). Record original callers, actual package behavior, sibling implementations, the gap and smallest shared extension. Resolve business requirements before changing contracts. Route repository changes to [repository contracts](docs/development/repository-contracts.md) and Notification work to [shared messaging](docs/development/messaging-reuse.md).
+
 - Keep [Identity headless](docs/authentication/architecture.md). Consumers own their supported applications, business authorization, login UI and exchange endpoints. Identity signs assertions for one logical App ID. Keep consumer names, roles and app lists out of Identity policy and settings.
-- [Verified email](docs/email-registration.md) works for any nonempty App GUID independently of Profile grants. Use synthetic TEST fixtures and inspect only their exact Login rows privately. Never store readable codes in production Login or send production smoke emails.
+- [Verified email](docs/email-registration.md) works for any nonempty App GUID independently of Profile grants. Use synthetic TEST fixtures. For the current operator-assisted implementation inspect only their exact Login rows privately; the [corrected shared messaging target](docs/development/messaging-reuse.md) requires independent delivered TEST evidence. Never store readable codes in production Login or send production smoke emails.
 - Check the [application contract](docs/profile-applications.md) and [workload policy](docs/authentication/profile-authorization-implementation.md). List only clients trusted across all apps in that tier. Check the authenticated client, operation and optional role. Keep route App IDs for storage and direct user assertions. Update [settings](docs/identity-profile-environments.md#profile-grants) and deployment tests with `PROFILE_APP_CLIENT_IDS` changes.
 - Read [model contracts](docs/model-contracts.md) before changing a Table model, key, fingerprint, serialized shape or file reference. Use business names with EntityKey attributes. Models own representation, domains own transitions, flows coordinate and adapters persist. Preserve stored and public values. Follow the separate compatibility rollout for legacy public names.
 
@@ -19,7 +21,7 @@
 
 ## Environment safety
 
-- Follow the [environment boundary and Azure naming](docs/identity-profile-environments.md) across Niobium integrations. Keep workload, endpoint, grants, data and fixtures in one tier. Fail closed on mismatches. Never borrow PROD data or grants for TEST. Document the per-tier mapping, checks and remaining gaps for dependency changes. Use consistent GitHub variable and secret names across tiers, with `TEST_` reserved for test inputs including read-only production checks.
+- Follow the [environment boundary and Azure naming](docs/identity-profile-environments.md) across Niobium integrations. Keep workload, endpoint, grants, data and fixtures in one tier. Fail closed on mismatches. Never borrow PROD data or grants for TEST. Document the per-tier mapping, checks and remaining gaps for dependency changes. Use consistent GitHub variable and secret names across tiers, with `TEST_` reserved for test inputs including read-only production checks. Follow the [shared deployment settings convention](docs/development/deployment-settings.md); do not assume Identity's current workflow already implements the target.
 - Keep credentials, tokens, codes, mailbox and profile data out of commands, prompts, examples, logs and evidence. Inspect scripts before running them. Use [local verification](docs/development/build-and-test.md), update the owning guides and tests, review the complete diff and run `git diff --check`. Report actual results, skips and limits.
 
 ## PR review and delivery

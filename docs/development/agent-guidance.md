@@ -25,6 +25,58 @@ On [supported Codex clients](https://developers.openai.com/codex/hooks/), inspec
 
 [Instruction discovery](https://developers.openai.com/codex/guides/agents-md/) depends on the launch directory. In cloud sessions, delegated work or clients without trusted hooks, run the lookup explicitly or pass the results from the launcher. The CLI shows the full match list when a hook truncates it.
 
+## Review reuse before changing an existing design
+
+<a id="rule-reuse-design"></a>
+
+<!-- rule:reuse-design -->
+Before substantive replacement, record the original flow and callers, exact shared package behavior, comparable sibling designs, proven gap and smallest reusable dependency or extension. Trace each added route, field, option, adapter and dependency to a requirement. Resolve unanswered business/protocol decisions with the owner, distinguish inference from decision, preserve compatibility, and review old and proposed designs independently before implementation.
+<!-- /rule -->
+
+The existing documentation lookup from #30 locates current implementation
+rules. A successful lookup, passing new tests or an earlier approval does
+not establish that the original design was understood or that the service
+owns a new abstraction. [Identity #39](https://github.com/niobium-nz/Niobium.Identity/issues/39)
+addresses this recurring problem. Start with a short proportional evidence
+record:
+
+1. Identify the original and current flow, callers and their observable
+   contract, relevant framework API and resolved source version, and actual
+   sibling service/feature examples. Check why the original was replaced.
+2. Separate owner requirements, measured current behavior, remaining unknowns
+   and engineering inference. Map each proposed new route, field, option,
+   adapter and dependency to a requirement. Ask about unresolved business or
+   protocol requirements rather than implementing an assumption. Prefer
+   existing shared behavior; propose a shared extension only for a concrete
+   gap.
+3. Record what existing data, wire values, error/conditional behavior and
+   consumers would change before deleting a handler or changing a contract.
+   Review the old and proposed designs independently as well as the new
+   exact-head code/tests. Preserve valid concurrency, recovery and privacy
+   requirements from past corrections. Use the normal [PR gate](../pr-approval-handoff.md).
+
+Two concrete review examples:
+
+- The original email sender was a stub. Later code addressed delivery,
+  concurrency and recovery, but this does not establish a need for a new
+  service-owned transport. Before adding another delivery abstraction,
+  trace Invoicing and Store's actual typed broker, the original and current
+  Identity flow and the common expiry gap. Follow [messaging reuse](messaging-reuse.md),
+  including the old TEST no-send history, current deployment and owner
+  target separately.
+- An inherited retrieval in the actual consumed package does not yet
+  establish the missing-table versus missing-row behavior required by the
+  Profile tests. Trace that evidence in [repository contracts](repository-contracts.md),
+  agree the smallest shared improvement and verify its released package
+  before removing the workaround. A test that only covers a new local
+  adapter is insufficient.
+
+A documentation-only correction or small compatible change need not invent
+a design document. Record the actual affected rule and evidence in the
+review handoff; group related changes and checks coherently. Update the
+active owning guide and task routes as the implementation changes. Mark
+superseded instructions rather than rewriting dated evidence.
+
 ## 2. Give each decision one current home
 
 Use the [authentication contract](../authentication/authentication-contract.md) for protocol intent and the [Profile environment contract](../identity-profile-environments.md) for tier-specific evidence. Consumer examples illustrate a use case. Check current handler and regression tests before changing grants.

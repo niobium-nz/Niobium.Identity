@@ -9,7 +9,7 @@ This guide covers the Identity provider. Check the consumer separately.
 <a id="rule-environment"></a>
 
 <!-- rule:environment -->
-Keep the workload, endpoint, grants, data and fixtures in one tier. Check the hosted site and both Table routes against the reviewed map. Use the std account for application data and sts for packages. Fail closed on mismatches. Never borrow production data or credentials to repair TEST. Capture and retain one host and Table selector through composition; select the email delivery package independently.
+Keep the workload, endpoint, grants, data and fixtures in one tier. Check the hosted site and both Table routes against the reviewed map. Use the std account for application data and sts for packages. Fail closed on mismatches. Never borrow production data or credentials to repair TEST. Preserve the existing host and Table selector through composition and independent email delivery package until a reviewed compatible replacement is delivered.
 <!-- /rule -->
 
 The consumer selects the Identity URL. Its workload obtains an Entra
@@ -72,6 +72,10 @@ assertion stays bound to its own application and subject. See
 [the authorization contract](authentication/profile-authorization-implementation.md).
 An incorrect client entry can grant access to every partition. Check the
 actual managed identity in each environment before adding it.
+
+## Deployment settings convention
+
+Follow the [shared APPSETTING_KV_ convention](development/deployment-settings.md) for the owner-required generic deployment design. That guide distinguishes the sibling implementation from Identity's current gap (#34). The checks below describe the current deployed behavior; the design correction does not waive the same-environment boundary or prove new configuration has been deployed.
 
 ## Profile grants
 

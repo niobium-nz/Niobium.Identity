@@ -5,14 +5,18 @@ application. The consumer owns the browser, account selection, OAuth
 transaction and any later business registration. Invoicing uses its selected
 management group as the App ID. A valid Identity account can exist without a
 Profile. See [examples](profile-applications.md) and
-[the owner decision](https://github.com/niobium-nz/Niobium.Identity/issues/17).
+[the earlier owner decision](https://github.com/niobium-nz/Niobium.Identity/issues/17).
+This guide documents the current deployed contract; the
+[corrected shared messaging design](development/messaging-reuse.md) and
+tracked login/delivery work identify the pending target. Do not implement
+a new sender from the current procedure.
 
 ## Consumer contract
 
 <a id="rule-email"></a>
 
 <!-- rule:email -->
-Accept any nonempty App GUID independently of Profile grants. Bind each proof to the same Login row, app and challenge. Consume with the exact ETag before resolving the user. Check legacy address spelling first and reject replay. Only TEST Login may store a readable code. Select the reviewed packaged email delivery descriptor independently of Login storage policy; retain the same host authority through composition.
+Accept any nonempty App GUID independently of Profile grants. Bind each proof to the same Login row, app and challenge. Consume with the exact ETag before resolving the user. Check legacy address spelling first and reject replay. Never store readable codes outside the current isolated TEST inspection fixture. Preserve the existing descriptor and host authority until reviewed migration; follow shared messaging guidance for the corrected delivery design.
 <!-- /rule -->
 
 1. Select an app your service supports in this environment. Bind it to the
@@ -81,6 +85,12 @@ status, refreshes an unresolved reference and waits for resolution. This
 also runs when the key already exists. Unresolved references stop deployment. Rotating it invalidates outstanding codes.
 
 ### TEST inspection
+
+This is the current operator-assisted deployment and its existing consumer
+fixtures, not a requirement for the corrected design. The
+[approved shared delivery target](development/messaging-reuse.md) replaces
+no-send-only acceptance with separately verified TEST delivery after the
+tracked migrations; no change is active yet.
 
 After publishing, the [TEST route check](../scripts/email_registration.py)
 sends only JSON `null` or `{}` to the TEST host. It checks rejection of bad
@@ -154,6 +164,10 @@ owners. Ordinary invoice notification tests use their existing recipient.
 
 ### Configured delivery and consumer presentation
 
+The custom adapter and packaged descriptor below describe the current accepted
+implementation. Review [the shared messaging target](development/messaging-reuse.md)
+before extending either; these are not a reusable framework standard.
+
 The same runtime creates and verifies challenges in both tiers and invokes
 the configured delivery adapter only after a successful existing conditional
 persist. The adapter does not decide Login keys, the verification policy,
@@ -208,14 +222,13 @@ provide a new public endpoint solely for this hint.
 
 The [standing TEST direction](pr-approval-handoff.md#standing-test-direction)
 applies to legitimate testing without individual owner approval. The existing operator-assisted mode is
-chosen for this deployment; it is not a prohibition on other authorized
-TEST-only testing in a future reviewed configuration.
+chosen for this deployment. The approved [corrected design](development/messaging-reuse.md) requires a real isolated TEST delivery test; this is pending implementation and consumer migration.
 
 ### Production delivery
 
 Follow the [production email setup guide](production-email-setup.md) for
 the Azure principal, queue scope, per-app template and Resend checks.
-TEST uses Login inspection and receives no production queue grant.
+The current TEST deployment uses Login inspection and receives no production queue grant. The corrected design must use matching TEST resources only.
 
 The approved production Identity host uses its managed identity to send
 `NotifyCommand` to `niobiumnotify-sb-prod.servicebus.windows.net`, queue

@@ -1,5 +1,7 @@
 # Verify production sign-up email
 
+This operator guide verifies the current production delivery implementation read-only. For new design and replacement of the custom Identity sender, use [shared messaging reuse](development/messaging-reuse.md), not the current custom configuration as a new infrastructure pattern.
+
 Identity submits a command to Service Bus. Notification reads the app's
 template, renders the message and calls Resend. These checks need no sign-up,
 test email or production data change. Use an authorized operator account
@@ -14,7 +16,7 @@ If access is missing, report the gap without widening permissions.
 <a id="rule-notification"></a>
 
 <!-- rule:notification -->
-The reviewed production mailbox delivery descriptor selects the existing production Function identity and queue for verification commands. Check the exact queue grant, App ID template, placeholders and sending domain privately. Never send codes in production smoke checks. TEST uses private Login inspection.
+For the current production delivery, verify the existing configured workload, queue grant, App ID template, placeholders and sending domain privately. Never send codes in production smoke checks. Current TEST uses private Login inspection; follow shared messaging guidance for the pending real isolated TEST delivery design.
 <!-- /rule -->
 
 1. In [Azure](https://portal.azure.com/), select the production subscription.
@@ -125,5 +127,5 @@ and principal before reconciling it. Do not add a second manual grant.
 Report the queue assignment, template row, body placeholders, sending status
 and key scope as verified, missing or inaccessible. This establishes
 configuration readiness. A broker acknowledgement or a successful audit
-cannot prove inbox delivery. [TEST sign-up](email-registration.md#test-inspection)
-uses the TEST Login code without sending any registration email.
+cannot prove inbox delivery. The current [TEST sign-up](email-registration.md#test-inspection)
+uses the TEST Login fixture without sending registration email. The owner-approved [corrected TEST delivery design](development/messaging-reuse.md) remains pending; it is not a production smoke send.
