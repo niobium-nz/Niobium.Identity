@@ -6,7 +6,6 @@ using Azure.Data.Tables;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -36,14 +35,18 @@ public sealed class EmailRegistrationTests
 
     private sealed class Transport(bool test) : IEmailCodeSender
     {
-        public bool InspectInTest => test;
+        public int OperatorCalls { get; private set; }
         public int Sends { get; private set; }
         public string? LastCode { get; private set; }
         public bool Offline { get; set; }
 
         public Task SendAsync(Guid application, string mailbox, Guid challenge, string code, CancellationToken cancellationToken)
         {
-            Assert.IsFalse(test, "No real or simulated email should be sent from TEST.");
+            if (test)
+            {
+                OperatorCalls++;
+                return Task.CompletedTask;
+            }
             if (Offline) throw new IOException();
             Sends++;
             LastCode = code;
@@ -55,20 +58,6 @@ public sealed class EmailRegistrationTests
             Assert.AreEqual(code, command.Parameters["VerificationCode"].ToString());
             Assert.AreEqual($"identity-email-{challenge:N}", command.ID);
             return Task.CompletedTask;
-        }
-    }
-
-    [TestMethod]
-    public async Task Only_the_hosted_TEST_provider_supports_inspection_and_never_opens_a_sender()
-    {
-        foreach (string site in new[] { "niobiumidentity-func-test", "niobiumidentity-func-prod", "local", "" })
-        {
-            IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-                { ["WEBSITE_SITE_NAME"] = site, ["TEST_ENVIRONMENT"] = "test" }).Build();
-            await using NotificationEmailCodeSender sender = new(configuration);
-            Assert.AreEqual(site == "niobiumidentity-func-test", sender.InspectInTest);
-            Assert.AreEqual(site == "niobiumidentity-func-prod" ? "niobiumnotify-sb-prod.servicebus.windows.net" : null,
-                NotificationEmailCodeSender.NamespaceFor(site));
         }
     }
 
@@ -110,7 +99,7 @@ public sealed class EmailRegistrationTests
         options.SelfRegistrationLimitPerMinute = 1;
         using EmailRegistrationPolicy policy = new(Options.Create(options));
         EmailRegistration service = new(new(() => throw new AssertFailedException()),
-            new(() => throw new AssertFailedException()), new Transport(true), policy, new Clock());
+            new(() => throw new AssertFailedException()), new Transport(true), new(true), policy, new Clock());
         Assert.IsNotNull(policy.KeyFor(other));
         Assert.IsNotNull(policy.KeyFor(app));
         Assert.IsNull(policy.KeyFor(Guid.Empty));
@@ -165,7 +154,7 @@ public sealed class EmailRegistrationTests
             await users.CreateAsync(new User { Prefix = User.BuildPartitionKey(previous), ID = previous });
             using EmailRegistrationPolicy policy = new(Options.Create(Settings()));
             Transport sender = new(inspect);
-            EmailRegistration service = new(new(() => logins), new(() => users), sender, policy, new Clock());
+            EmailRegistration service = new(new(() => logins), new(() => users), sender, new(inspect), policy, new Clock());
 
             async Task VerifyExisting()
             {
@@ -201,7 +190,7 @@ public sealed class EmailRegistrationTests
         {
             Guid app = Guid.NewGuid();
             using EmailRegistrationPolicy policy = new(Options.Create(Settings()));
-            EmailRegistration service = new(new(() => logins), new(() => users), new Transport(true), policy, new Clock());
+            EmailRegistration service = new(new(() => logins), new(() => users), new Transport(true), new(true), policy, new Clock());
             const string submitted = "person@EXAMPLE.INVALID";
             var issued = await service.RequestAsync(app, submitted, default);
             Assert.AreEqual(EmailChallengeStatus.Accepted, issued.Status);
@@ -224,7 +213,7 @@ public sealed class EmailRegistrationTests
             using EmailRegistrationPolicy policy = new(Options.Create(Settings()));
             Transport sender = new(inspect);
             Clock clock = new();
-            EmailRegistration service = new(new(() => logins), new(() => users), sender, policy, clock);
+            EmailRegistration service = new(new(() => logins), new(() => users), sender, new(inspect), policy, clock);
             async Task<Login> Get(Guid scope) => (await logins.RetrieveAsync(
                 Login.BuildPartitionKey(AuthenticationKind.Email, scope.ToKey()), rowKey))!;
             async Task<(Guid Id, string Code)> Request(Guid scope, bool advance = true)
@@ -297,7 +286,10 @@ public sealed class EmailRegistrationTests
             var disabled = await Request(app);
             Assert.IsNull(await service.VerifyAsync(app, email, disabled.Id, disabled.Code, default));
             if (inspect)
+            {
                 Assert.AreEqual(0, sender.Sends);
+                Assert.IsTrue(sender.OperatorCalls > 0);
+            }
             else
             {
                 sender.Offline = true;
@@ -314,7 +306,7 @@ public sealed class EmailRegistrationTests
             string mailbox = $"ivt-{Guid.NewGuid():N}@test.invalid";
             using EmailRegistrationPolicy policy = new(Options.Create(Settings()));
             Transport sender = new(test: true);
-            EmailRegistration registration = new(new(() => logins), new(() => users), sender, policy, new Clock());
+            EmailRegistration registration = new(new(() => logins), new(() => users), sender, new(true), policy, new Clock());
             EmailChallenges challenges = new(registration);
 
             // Exercise the framework's actual assertion builder and consumer validator with an ephemeral key.
@@ -412,6 +404,7 @@ public sealed class EmailRegistrationTests
             Guid otherReturning = await SignIn(second, first, b);
             Assert.AreEqual(b, otherReturning);
             Assert.AreEqual(0, sender.Sends);
+            Assert.AreEqual(4, sender.OperatorCalls);
             int accounts = userTable.Query<TableEntity>().Count();
             Assert.AreEqual(2, accounts);
         });

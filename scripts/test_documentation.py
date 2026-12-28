@@ -112,6 +112,9 @@ class DocumentationTests(unittest.TestCase):
             "Modify an email challenge": [
                 "email"
             ],
+            "operator-assisted": ["email"],
+            "EmailDeliveryDescriptor": ["email"],
+            "IdentityHostAuthority.cs": ["environment"],
             "Profile grant": [
                 "grants"
             ],

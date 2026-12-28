@@ -8,23 +8,28 @@ namespace Niobium.Identity.API
 {
     public static class DependencyModule
     {
-        private static volatile bool loaded;
-
         public static TBuilder AddCore<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
             => builder.AddCore(builder.Configuration.GetSection(nameof(IdentityAPIOptions)).Bind);
 
-        public static TBuilder AddCore<TBuilder>(this TBuilder builder, Action<IdentityAPIOptions>? options) where TBuilder : IHostApplicationBuilder
-        {
-            ProfileEnvironmentBoundary.RequireSameEnvironment(builder.Configuration);
+        public static TBuilder AddCoreForAuthority<TBuilder>(this TBuilder builder, IdentityHostAuthority authority) where TBuilder : IHostApplicationBuilder
+            => builder.AddCore(builder.Configuration.GetSection(nameof(IdentityAPIOptions)).Bind, authority);
 
-            if (loaded)
+        public static TBuilder AddCore<TBuilder>(this TBuilder builder, Action<IdentityAPIOptions>? options) where TBuilder : IHostApplicationBuilder
+            => builder.AddCore(options, IdentityHostAuthority.Capture(builder.Configuration));
+
+        private static TBuilder AddCore<TBuilder>(this TBuilder builder, Action<IdentityAPIOptions>? options, IdentityHostAuthority authority) where TBuilder : IHostApplicationBuilder
+        {
+            authority.RequireSame(builder.Configuration);
+            if (builder.Services.Any(d => d.ServiceType == typeof(IdentityHostAuthority)))
             {
+                authority.RequireRegistered(builder.Services);
                 return builder;
             }
-
-            loaded = true;
+            builder.Services.AddSingleton(authority);
+            builder.Services.AddSingleton(new EmailChallengeStoragePolicy(authority.Stage == "test"));
 
             Platform.StorageTable.DependencyModule.AddDatabase(builder);
+            authority.BindStorageFactory(builder.Services);
             Platform.Identity.DependencyModule.AddIdentity(builder);
 
             builder.Services.Configure<IdentityAPIOptions>(o => options?.Invoke(o));

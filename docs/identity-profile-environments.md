@@ -9,7 +9,7 @@ This guide covers the Identity provider. Check the consumer separately.
 <a id="rule-environment"></a>
 
 <!-- rule:environment -->
-Keep the workload, endpoint, grants, data and fixtures in one tier. Check the hosted site and both Table routes against the reviewed map. Use the std account for application data and sts for packages. Fail closed on mismatches. Never borrow production data or credentials to repair TEST.
+Keep the workload, endpoint, grants, data and fixtures in one tier. Check the hosted site and both Table routes against the reviewed map. Use the std account for application data and sts for packages. Fail closed on mismatches. Never borrow production data or credentials to repair TEST. Capture and retain one host and Table selector through composition; select the email delivery package independently.
 <!-- /rule -->
 
 The consumer selects the Identity URL. Its workload obtains an Entra
@@ -252,3 +252,33 @@ identities had distinct client IDs. This check left running identity,
 active grants, deployed binaries, app settings and Profile data unverified.
 See [later release evidence](authentication/rollout-and-acceptance.md#registration-release-evidence)
 for TEST usage and remaining checks.
+
+## Retained runtime authority and packaged delivery
+
+The normal hosted application captures its existing process deployment
+identity before building the host. Composed settings must select the same
+approved Table origin and workload selector. Raw process keys use the same
+case-insensitive and double-underscore normalization as the .NET environment
+provider, retain only the known non-secret selectors, and refuse conflicting
+spellings. Hosted development aliases
+(Development, Dev, Local) cannot select an interactive credential path.
+Core receives that exact authority,
+including the existing Table endpoint and client identity, and the signed
+5.0.142 Table factory is constructed with retained values instead of rereading
+mutable routing configuration. Conflicting current configuration or effective
+Table options refuse a new factory. An already-created factory retains its
+selected values. The existing shared credential implementation is unchanged;
+this does not claim new ambient-credential exclusion or role assignments.
+
+The code package contains an explicitly reviewed non-secret email delivery
+descriptor; see [delivery configuration](email-registration.md#configured-delivery-and-consumer-presentation).
+The descriptor does not select the data authority or Login layout. Current
+site/data checks and existing production sender scope remain independent.
+Before the package and again before deployment, require the enabled AzureCloud
+account matching the configured subscription and tenant. The existing Function
+resource declaration enables a system identity and exactly one user-assigned
+identity; the descriptor binds only that approved user-assigned identity. The
+deployment checks its existing resources; production sender-role readback
+remains separate.
+The ordinary code package/hook change does not change infra or workflow
+paths, so the normal existing release does not provision infrastructure.

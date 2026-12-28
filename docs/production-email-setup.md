@@ -14,7 +14,7 @@ If access is missing, report the gap without widening permissions.
 <a id="rule-notification"></a>
 
 <!-- rule:notification -->
-Only the production Function identity sends verification commands to the production queue. Check the exact queue grant, App ID template, placeholders and sending domain privately. Never send codes in production smoke checks. TEST uses private Login inspection.
+The reviewed production mailbox delivery descriptor selects the existing production Function identity and queue for verification commands. Check the exact queue grant, App ID template, placeholders and sending domain privately. Never send codes in production smoke checks. TEST uses private Login inspection.
 <!-- /rule -->
 
 1. In [Azure](https://portal.azure.com/), select the production subscription.
@@ -23,7 +23,8 @@ Only the production Function identity sends verification commands to the product
 2. Open `niobiumidentity-id-prod`. Record its **Object (principal) ID**
    privately for the comparison below. Azure RBAC assigns roles to that
    principal. The [Function](../src/Niobium.Identity.API.Server/NotificationEmailCodeSender.cs)
-   selects this identity using its **Client ID** from `AzureWebJobsStorage__clientId`.
+   selects this identity using its **Client ID**, checked against the retained
+   `AzureWebJobsStorage__clientId` and [packaged delivery descriptor](email-registration.md#configured-delivery-and-consumer-presentation).
    The GitHub Actions login deploys resources. The Invoicing workload calls
    Profile. Neither is the sender of registration commands.
 3. Open `rg-niobium-notify-prod` → Service Bus namespace

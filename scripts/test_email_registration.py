@@ -1,4 +1,6 @@
 import base64
+import contextlib
+import io
 import json
 from pathlib import Path
 import unittest
@@ -140,3 +142,68 @@ class EmailRegistrationTests(unittest.TestCase):
         expected = registrations.settings(env) | {registrations.NAMES[0]+"APPS__0": str(uuid.uuid4())}
         with self.assertRaises(BoundaryError):
             registrations.verify(env, mock_read)
+
+    def test_route_readiness_uses_bounded_longer_window_and_unchanged_outcomes(self):
+        row = json.loads(POLICY.read_text())["test"]
+        env = {"AZURE_ENV_NAME": "test", "AZURE_RESOURCE_GROUP": row["resourceGroup"],
+               "CUSTOM_DOMAIN_NAME": row["publicHost"]}
+        now = 0
+        def clock(): return now
+        def pause(seconds):
+            nonlocal now
+            now += seconds
+        send = Mock(side_effect=[(404, False)] * 12 + [(400, True), (404, True), (400, True)])
+        registrations.check_test_route(env, send, pause, clock)
+        self.assertEqual(15, send.call_count)
+        self.assertEqual(60, now)
+        now = 0
+        def slow(*args):
+            nonlocal now
+            now += 10
+            return (404, False)
+        with self.assertRaises(registrations.TestRouteFailure):
+            registrations.check_test_route(env, slow, pause, clock)
+        self.assertLessEqual(now, 180)
+
+    def test_only_the_exact_documented_default_prefix_is_compared_without_an_address(self):
+        row = json.loads(POLICY.read_text())["test"]
+        env = {"AZURE_ENV_NAME": "test", "AZURE_RESOURCE_GROUP": row["resourceGroup"],
+               "CUSTOM_DOMAIN_NAME": row["publicHost"]}
+        for response, category in (((400, True), "alternate-prefix-responded"),
+                                   ((404, False), "alternate-prefix-unmapped"),
+                                   ((502, False), "alternate-prefix-unexpected")):
+            send = Mock(return_value=response)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                registrations.report_test_route_prefix(env, send)
+            send.assert_called_once_with(row["publicHost"], str(uuid.UUID(int=0)), b"null", prefix="/api")
+            self.assertIn(category + " (not readiness proof)", out.getvalue())
+        send = Mock()
+        with contextlib.redirect_stdout(io.StringIO()):
+            registrations.report_test_route_prefix(env | {"AZURE_ENV_NAME": "prod"}, send)
+        send.assert_not_called()
+        with self.assertRaises(BoundaryError):
+            registrations.challenge_response(row["publicHost"], str(uuid.UUID(int=0)), b"null", prefix="/other")
+
+    def test_default_site_comparison_uses_only_the_attested_test_default_and_no_address(self):
+        row = json.loads(POLICY.read_text())["test"]
+        env = {"AZURE_ENV_NAME": "test", "AZURE_RESOURCE_GROUP": row["resourceGroup"],
+               "CUSTOM_DOMAIN_NAME": row["publicHost"]}
+        host = "niobiumidentity-func-test-abc123.westus2-01.azurewebsites.net"
+        select = Mock(return_value=host)
+        send = Mock(side_effect=[(404, False), (400, True)])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            registrations.report_same_test_site_routes(env, select, send)
+        select.assert_called_once_with(env)
+        zero = str(uuid.UUID(int=0))
+        self.assertEqual([c.args for c in send.call_args_list], [(host, zero, b"null"), (host, zero, b"null")])
+        self.assertEqual([c.kwargs for c in send.call_args_list], [{"prefix": ""}, {"prefix": "/api"}])
+        self.assertIn("same-site-root: HTTP 404, no-store=False", out.getvalue())
+        self.assertIn("same-site-default-prefix: HTTP 400, no-store=True", out.getvalue())
+        self.assertNotIn(host, out.getvalue())
+        send = Mock()
+        for foreign in ("other.invalid", "niobiumidentity-func-prod.azurewebsites.net", None):
+            with contextlib.redirect_stdout(io.StringIO()):
+                registrations.report_same_test_site_routes(env, Mock(return_value=foreign), send)
+        send.assert_not_called()

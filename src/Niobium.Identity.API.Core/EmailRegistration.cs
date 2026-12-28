@@ -11,9 +11,11 @@ public readonly record struct EmailChallengeResult(EmailChallengeStatus Status, 
 
 public interface IEmailCodeSender
 {
-    bool InspectInTest { get; }
     Task SendAsync(Guid application, string mailbox, Guid challenge, string code, CancellationToken cancellationToken);
 }
+
+// Storage ownership and legacy synthetic-key compatibility are independent of delivery.
+internal sealed record EmailChallengeStoragePolicy(bool Inspect);
 
 public interface IEmailRegistration
 {
@@ -52,6 +54,7 @@ internal sealed class EmailRegistration(
     Lazy<IRepository<Login>> logins,
     Lazy<IRepository<User>> users,
     IEmailCodeSender sender,
+    EmailChallengeStoragePolicy storage,
     EmailRegistrationPolicy policy,
     TimeProvider clock) : IEmailRegistration
 {
@@ -67,7 +70,7 @@ internal sealed class EmailRegistration(
         if (lease?.IsAcquired != true)
             return new(EmailChallengeStatus.Limited);
 
-        string row = Login.BuildEmailRowKey(mailbox, sender.InspectInTest);
+        string row = Login.BuildEmailRowKey(mailbox, storage.Inspect);
         string partition = Login.BuildPartitionKey(AuthenticationKind.Email, application.ToKey());
         try
         {
@@ -76,7 +79,7 @@ internal sealed class EmailRegistration(
             {
                 PartitionKey = partition, RowKey = row, RegistrationID = Guid.NewGuid(), RegistrationPending = true,
             };
-            string? code = pending.Issue(key, clock.GetUtcNow(), sender.InspectInTest);
+            string? code = pending.Issue(key, clock.GetUtcNow(), storage.Inspect);
             if (code == null)
                 return new(EmailChallengeStatus.Limited);
             if (stored == null)
@@ -85,8 +88,7 @@ internal sealed class EmailRegistration(
                 await logins.Value.UpdateAsync(pending, preconditionCheck: true, mergeIfExists: true, cancellationToken: cancellationToken);
             else
                 return new(EmailChallengeStatus.Unavailable);
-            if (!sender.InspectInTest)
-                await sender.SendAsync(application, mailbox, pending.Challenge, code, cancellationToken);
+            await sender.SendAsync(application, mailbox, pending.Challenge, code, cancellationToken);
             return new(EmailChallengeStatus.Accepted, pending.Challenge);
         }
         catch (Exception error) when (Conflict(error))
@@ -106,7 +108,7 @@ internal sealed class EmailRegistration(
         if (key == null || mailbox == null || challenge == Guid.Empty || code is not { Length: 8 } || !code.All(Char.IsAsciiDigit))
             return null;
 
-        string row = Login.BuildEmailRowKey(mailbox, sender.InspectInTest);
+        string row = Login.BuildEmailRowKey(mailbox, storage.Inspect);
         try
         {
             string partition = Login.BuildPartitionKey(AuthenticationKind.Email, application.ToKey());

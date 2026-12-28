@@ -8,22 +8,32 @@ namespace Niobium.Identity.API.Server
 {
     internal static class DependencyModule
     {
-        private static volatile bool added;
         private static volatile bool used;
 
-        public static TBuilder AddIdentityAPI<TBuilder>(this TBuilder builder)
+        private sealed record DeliveryRegistration(IdentityHostAuthority Authority, EmailDeliveryDescriptor Delivery);
+
+        internal static TBuilder AddIdentityAPI<TBuilder>(this TBuilder builder,
+            IdentityHostAuthority authority, EmailDeliveryDescriptor delivery)
              where TBuilder : IHostApplicationBuilder
         {
-            if (added)
+            authority.RequireSame(builder.Configuration);
+            delivery.RequireAuthority(authority);
+            var previous = builder.Services.Where(d => d.ServiceType == typeof(DeliveryRegistration)).ToArray();
+            DeliveryRegistration registration = new(authority, delivery);
+            if (previous.Length != 0)
             {
+                if (previous.Length != 1 || previous[0].ImplementationInstance is not DeliveryRegistration saved
+                    || saved != registration)
+                    throw new InvalidOperationException("Identity delivery authority changed during composition.");
+                builder.AddCoreForAuthority(authority);
                 return builder;
             }
 
-            added = true;
-
             Platform.Functions.DependencyModule.AddPlatform(builder);
-            builder.AddCore();
-            builder.Services.AddSingleton<IEmailCodeSender, NotificationEmailCodeSender>();
+            builder.AddCoreForAuthority(authority);
+            authority.RequireSame(builder.Configuration);
+            builder.Services.AddSingleton(registration);
+            builder.Services.AddSingleton<IEmailCodeSender>(_ => delivery.CreateSender(authority));
             return builder;
         }
 

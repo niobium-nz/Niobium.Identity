@@ -24,7 +24,7 @@
 
 ## PR review and delivery
 
-Use `feature/` branches and the [PR approval handoff](docs/pr-approval-handoff.md) for changes targeting `main`. Check deployment triggers and authorization **before pushing**. Even documentation PRs can deploy to shared TEST. Main pushes can deploy TEST and PROD. Stay within the authorized tier, scope and reviewed release. Never push directly to main, bypass protection, fabricate status, self-approve or change production data for verification.
+Use `feature/` branches and the [PR approval handoff](docs/pr-approval-handoff.md) for changes targeting `main`. Check deployment triggers and authorization **before pushing**. Even documentation PRs can deploy to shared TEST. Follow the [standing TEST direction](docs/pr-approval-handoff.md#standing-test-direction); do not ask for individual approval for isolated TEST work. Main pushes can deploy TEST and PROD. Stay within the authorized tier, scope and reviewed release. Never push directly to main, bypass protection, fabricate status, self-approve or change production data for verification.
 
 For every pushed head and changed integration comparison, require exhaustive independent code review and a distinct security review covering the changes and affected context. Record the base, merge base, head and each reviewer's actual model and reasoning effort. Native automated reviews are supplementary. Address all outstanding findings.
 

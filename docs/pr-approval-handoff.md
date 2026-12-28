@@ -14,6 +14,15 @@ comparison. Native automated reviews are supplementary. Reconcile all
 outstanding findings.
 The independent approver records the formal decision in GitHub.
 
+## Standing TEST direction
+
+The owner confirmed on 28 December 2026 NZDT that TEST is disposable:
+its data and test messages are synthetic, and a broken TEST deployment is
+not an owner-approval concern. Perform legitimate isolated TEST work,
+including ordinary deployments, fixture creation, test messages and cleanup,
+autonomously without repeated owner approval. Preserve environment boundaries,
+independent review, native technical acceptance and separate production scope.
+
 ## Deployment triggers
 
 Inspect the actual event and proposed merge commit before delivery. The
@@ -36,7 +45,7 @@ the current solution.
 <a id="rule-review"></a>
 
 <!-- rule:review -->
-Use feature/ branches. Check deployment authorization before pushing. Require exhaustive independent code review and distinct security review for every pushed head and changed comparison. Native reviews are supplementary. Resolve all findings. Verify the build, authorized TEST deployment and formal current-head approval. Start a separate pr_approver session when approval is missing. Recheck the merge tree and monitor the reviewed main deployment through production.
+Use feature/ branches. Check deployment authorization before pushing. Require exhaustive independent code review and distinct security review for every pushed head and changed comparison. Native reviews are supplementary. Resolve all findings. Verify the build, standing-authorized isolated TEST deployment and formal current-head approval. Start a separate pr_approver session when approval is missing. Recheck the merge tree and monitor the reviewed main deployment through production.
 <!-- /rule -->
 
 1. Open or update a ready PR from a feature branch. Confirm the authenticated
@@ -49,7 +58,8 @@ Use feature/ branches. Check deployment authorization before pushing. Require ex
    author cannot supply the independent approval.
 2. Inspect the workflows for the current head. Require the successful `verify`
    job in **Build and security regression tests** and the successful `test` job
-   in the PR's **Azure Deployment** run when explicitly authorized to deploy TEST.
+   in the PR's **Azure Deployment** run. Ordinary isolated TEST deployment and
+   testing are standing-authorized and do not require individual owner approval.
    Inspect actual exhaustive independent code and separate security review receipts
    for the exact comparison, plus any native review summaries, review submissions,
    inline threads and conversation comments. Address actionable findings and repeat
