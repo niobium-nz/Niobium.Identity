@@ -104,12 +104,16 @@ class StartupDiagnosticTests(unittest.TestCase):
             report = Mock()
             index = Mock()
             prefix = Mock()
+            trigger = Mock()
+            same_site = Mock()
             with self.assertRaises(TestRouteFailure) as error:
-                check_test_route_with_startup(self.env, check, report, index, prefix)
+                check_test_route_with_startup(self.env, check, report, index, prefix, trigger, same_site)
             self.assertIs(failure, error.exception)
             self.assertEqual(status in (404, 500, 502, 503, 504), report.called)
             self.assertEqual(status == 404, index.called)
             self.assertEqual(status == 404, prefix.called)
+            self.assertEqual(status == 404, trigger.called)
+            self.assertEqual(status == 404, same_site.called)
         report = Mock()
         check_test_route_with_startup(self.env, Mock(), report)
         report.assert_not_called()
@@ -138,4 +142,45 @@ class StartupDiagnosticTests(unittest.TestCase):
         read.assert_not_called()
         with self.assertRaises(BoundaryError):
             diagnostics.test_function_index(self.env | {"AZURE_ENV_NAME": "prod"}, read)
+        read.assert_not_called()
+
+    def test_exact_indexed_trigger_metadata_closed_categories(self):
+        challenge = {"name": "niobiumidentity-func-test/EmailChallenges", "disabled": False,
+            "bindings": [{"type": "httpTrigger", "route": "applications/{application:guid}/email-challenges",
+                          "methods": ["POST"], "authLevel": "anonymous"}, {"type": "http"}]}
+        read = Mock(side_effect=[self.account, challenge])
+        self.assertEqual(("expected", "post-only", "anonymous", "enabled"), diagnostics.test_indexed_challenge_route(self.env, read))
+        self.assertEqual(["functionapp", "function", "show", "--resource-group", "rg-niobium-identity-test",
+            "--name", "niobiumidentity-func-test", "--function-name", "EmailChallenges", "--subscription", SUBSCRIPTION,
+            "--query", "{name:name,disabled:isDisabled,bindings:config.bindings[].{type:type,route:route,methods:methods,authLevel:authLevel}}"], read.call_args_list[1].args[0])
+        different = {**challenge, "disabled": True, "bindings": [{"type": "httpTrigger", "route": "invented",
+                            "methods": ["get"], "authLevel": "function"}]}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            diagnostics.report_test_indexed_challenge_route(self.env, Mock(side_effect=[self.account, different]))
+        self.assertEqual("Identity TEST indexed challenge metadata: route=different, methods=different, auth=different, disablement=disabled (not readiness proof).\n", out.getvalue())
+        for bad in ({**challenge, "name": "another"}, {**challenge, "bindings": []}, {**challenge, "bindings": None}):
+            with self.assertRaises(BoundaryError):
+                diagnostics.test_indexed_challenge_route(self.env, Mock(side_effect=[self.account, bad]))
+        read = Mock()
+        with self.assertRaises(BoundaryError):
+            diagnostics.test_indexed_challenge_route(self.env | {"AZURE_ENV_NAME": "prod"}, read)
+        read.assert_not_called()
+
+    def test_default_hostname_readback_exact_same_site_only(self):
+        site = "niobiumidentity-func-test"
+        for host in (site + ".azurewebsites.net", site + "-abc123.westus2-01.azurewebsites.net"):
+            read = Mock(side_effect=[self.account, {"name": site, "defaultHostName": host}])
+            self.assertEqual(host, diagnostics.test_default_hostname(self.env, read))
+            self.assertEqual(["functionapp", "show", "--resource-group", "rg-niobium-identity-test", "--name", site,
+                "--subscription", SUBSCRIPTION, "--query", "{name:name,defaultHostName:defaultHostName}"], read.call_args_list[1].args[0])
+        for host in ("https://" + site + ".azurewebsites.net", site + ".azurewebsites.net:443", "niobiumidentity-func-prod.azurewebsites.net",
+                     site + ".azurewebsites.net.other.invalid", site + "-abc.other.azurewebsites.net", "test.api.identity.niobium.co.nz"):
+            with self.assertRaises(BoundaryError):
+                diagnostics.test_default_hostname(self.env, Mock(side_effect=[self.account, {"name": site, "defaultHostName": host}]))
+        with self.assertRaises(BoundaryError):
+            diagnostics.test_default_hostname(self.env, Mock(side_effect=[self.account,
+                {"name": "other", "defaultHostName": site + ".azurewebsites.net"}]))
+        read = Mock()
+        self.assertIsNone(diagnostics.test_default_hostname(self.env | {"GITHUB_ACTIONS": "false"}, read))
         read.assert_not_called()

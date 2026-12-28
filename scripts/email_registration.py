@@ -11,7 +11,8 @@ import time
 import uuid
 
 from check_identity_environment import BoundaryError, POLICY, check_plan, require
-from identity_startup_diagnostics import report_startup_aggregate, report_test_function_index
+from identity_startup_diagnostics import (report_startup_aggregate, report_test_function_index,
+    report_test_indexed_challenge_route, test_default_hostname, require_test_default_hostname)
 
 KEY_NAME = "EMAIL-VERIFICATION-KEY"
 NAMES = ("IDENTITYAPIOPTIONS__SELFREGISTRATION", "IDENTITYAPIOPTIONS__EMAILCODEKEY")
@@ -171,17 +172,48 @@ def report_test_route_prefix(env, send=challenge_response):
                     else "alternate-prefix-unmapped" if (status, private) == (404, False)
                     else "alternate-prefix-unexpected")
         print("Identity TEST route prefix diagnostic: " + category + " (not readiness proof).", flush=True)
+        report_route_observation("custom-default-prefix", status, private)
     except Exception:
         print("Identity TEST route prefix diagnostic unavailable.", flush=True)
 
 
+def report_route_observation(label, status, private):
+    # Fixed labels and scalar protocol result only. No hostname, redirect,
+    # response content, other headers, credentials or provider exception.
+    require(label in ("custom-default-prefix", "same-site-root", "same-site-default-prefix")
+            and type(status) is int and 100 <= status <= 599 and type(private) is bool,
+            "TEST route observation unavailable.")
+    print(f"Identity TEST route observation {label}: HTTP {status}, no-store={private} (not readiness proof).", flush=True)
+
+
+def report_same_test_site_routes(env, select=test_default_hostname, send=challenge_response):
+    try:
+        host = select(env)
+        if host is None:
+            return
+        row = check_plan("test", env, json.loads(POLICY.read_text()))
+        host = require_test_default_hostname(row["functionApp"], host)
+    except Exception:
+        print("Identity TEST same-site default hostname unavailable.", flush=True)
+        return
+    # The selector has independently attested this exact site's default
+    # AzureCloud hostname. Only the same original empty request is compared.
+    for prefix, label in (("", "same-site-root"), ("/api", "same-site-default-prefix")):
+        try:
+            status, private = send(host, str(uuid.UUID(int=0)), b"null", prefix=prefix)
+            report_route_observation(label, status, private)
+        except Exception:
+            print("Identity TEST route observation " + label + " unavailable.", flush=True)
+
+
 def check_test_route_with_startup(env, check=check_test_route, report=report_startup_aggregate,
-                                  report_index=report_test_function_index, report_prefix=report_test_route_prefix):
+                                  report_index=report_test_function_index, report_prefix=report_test_route_prefix,
+                                  report_trigger=report_test_indexed_challenge_route, report_same_site=report_same_test_site_routes):
     try:
         check(env)
     except TestRouteFailure as error:
         if error.status == 404:
-            for diagnostic in (report_index, report_prefix):
+            for diagnostic in (report_index, report_prefix, report_trigger, report_same_site):
                 try:
                     diagnostic(env)
                 except Exception:

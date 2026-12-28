@@ -1,6 +1,7 @@
 """Bounded isolated TEST startup aggregate; never return raw telemetry."""
 import json
 import os
+import re
 import selectors
 import subprocess
 import time
@@ -170,3 +171,72 @@ def report_test_function_index(env, read=read_json):
             print("Identity TEST management function index: " + result + " (not readiness proof).", flush=True)
     except Exception:
         print("Identity TEST management function index unavailable.", flush=True)
+
+
+def test_indexed_challenge_route(env, read=read_json):
+    scope = native_test_scope(env, read)
+    if scope is None:
+        return None
+    row, subscription = scope
+    # The exact Function GET is distinct from key commands. Project only
+    # the known route binding, methods, authorization level and disablement.
+    info = read(["functionapp", "function", "show", "--resource-group", row["resourceGroup"],
+                 "--name", row["functionApp"], "--function-name", "EmailChallenges",
+                 "--subscription", subscription, "--query",
+                 "{name:name,disabled:isDisabled,bindings:config.bindings[].{type:type,route:route,methods:methods,authLevel:authLevel}}"])
+    expected = {"emailchallenges", (row["functionApp"] + "/EmailChallenges").lower()}
+    require(isinstance(info, dict) and isinstance(info.get("name"), str) and info["name"].lower() in expected,
+            "Indexed challenge route unavailable.")
+    disabled = info.get("disabled")
+    disablement = "disabled" if disabled is True else "enabled" if disabled is False else "unknown"
+    bindings = info.get("bindings")
+    require(isinstance(bindings, list) and len(bindings) <= 16
+            and all(isinstance(binding, dict) for binding in bindings), "Indexed challenge route unavailable.")
+    triggers = [binding for binding in bindings if isinstance(binding.get("type"), str)
+                and binding["type"].lower() == "httptrigger"]
+    require(len(triggers) == 1, "Indexed challenge route unavailable.")
+    trigger = triggers[0]
+    route = trigger.get("route")
+    methods = trigger.get("methods")
+    auth = trigger.get("authLevel")
+    return ("expected" if route == "applications/{application:guid}/email-challenges"
+            else "different" if isinstance(route, str) else "unknown",
+            "post-only" if isinstance(methods, list) and len(methods) == 1
+            and isinstance(methods[0], str) and methods[0].lower() == "post"
+            else "different" if isinstance(methods, list) and all(isinstance(method, str) for method in methods) else "unknown",
+            "anonymous" if isinstance(auth, str) and auth.lower() == "anonymous"
+            else "different" if isinstance(auth, str) else "unknown", disablement)
+
+
+def report_test_indexed_challenge_route(env, read=read_json):
+    try:
+        result = test_indexed_challenge_route(env, read)
+        if result is not None:
+            route, methods, auth, disabled = result
+            print(f"Identity TEST indexed challenge metadata: route={route}, methods={methods}, auth={auth}, disablement={disabled} (not readiness proof).", flush=True)
+    except Exception:
+        print("Identity TEST indexed challenge metadata unavailable.", flush=True)
+
+
+def test_default_hostname(env, read=read_json):
+    scope = native_test_scope(env, read)
+    if scope is None:
+        return None
+    row, subscription = scope
+    # Read the default hostname only from the exact already admitted site.
+    # AzureCloud default hosts follow the bare or secure site-hash/region
+    # format. Never route a returned URL, foreign site, port or custom host.
+    info = read(["functionapp", "show", "--resource-group", row["resourceGroup"],
+                 "--name", row["functionApp"], "--subscription", subscription,
+                 "--query", "{name:name,defaultHostName:defaultHostName}"])
+    require(isinstance(info, dict) and isinstance(info.get("name"), str)
+            and info["name"].lower() == row["functionApp"].lower(), "Default TEST hostname unavailable.")
+    return require_test_default_hostname(row["functionApp"], info.get("defaultHostName"))
+
+
+def require_test_default_hostname(site, host):
+    require(isinstance(host, str) and host.isascii() and len(host) <= 253, "Default TEST hostname unavailable.")
+    host = host.lower()
+    pattern = re.escape(site.lower()) + r"(?:-[a-z0-9]{1,32}\.westus2(?:-[0-9]{2})?)?\.azurewebsites\.net"
+    require(re.fullmatch(pattern, host) is not None, "Default TEST hostname unavailable.")
+    return host

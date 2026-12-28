@@ -99,7 +99,12 @@ the current exact TEST Function's management-plane function inventory (CLI
 projects names only and reports presence/absence of the expected challenge
 trigger from fixed categories), compares only the documented `/api` default
 prefix with the same no-address probe, and the same aggregate can identify
-known Functions host indexing messages. None proves original route readiness. The native
+known Functions host indexing messages. It also requests only the expected
+indexed challenge trigger route/method/authorization/disablement and reads the
+exact same TEST app's AzureCloud default hostname; only the same empty body and
+root/default-prefix routes are compared on that validated host. The report
+contains fixed categories plus HTTP status/no-store, no returned hostname, URL
+or content. None proves original route readiness. The native
 no-address smoke checks a three-minute monotonic observation budget between
 bounded requests, but still requires the original root route, all exact status
 codes and no-store with no late success. The hosted publish target verifies

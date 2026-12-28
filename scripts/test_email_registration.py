@@ -184,3 +184,26 @@ class EmailRegistrationTests(unittest.TestCase):
         send.assert_not_called()
         with self.assertRaises(BoundaryError):
             registrations.challenge_response(row["publicHost"], str(uuid.UUID(int=0)), b"null", prefix="/other")
+
+    def test_default_site_comparison_uses_only_the_attested_test_default_and_no_address(self):
+        row = json.loads(POLICY.read_text())["test"]
+        env = {"AZURE_ENV_NAME": "test", "AZURE_RESOURCE_GROUP": row["resourceGroup"],
+               "CUSTOM_DOMAIN_NAME": row["publicHost"]}
+        host = "niobiumidentity-func-test-abc123.westus2-01.azurewebsites.net"
+        select = Mock(return_value=host)
+        send = Mock(side_effect=[(404, False), (400, True)])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            registrations.report_same_test_site_routes(env, select, send)
+        select.assert_called_once_with(env)
+        zero = str(uuid.UUID(int=0))
+        self.assertEqual([c.args for c in send.call_args_list], [(host, zero, b"null"), (host, zero, b"null")])
+        self.assertEqual([c.kwargs for c in send.call_args_list], [{"prefix": ""}, {"prefix": "/api"}])
+        self.assertIn("same-site-root: HTTP 404, no-store=False", out.getvalue())
+        self.assertIn("same-site-default-prefix: HTTP 400, no-store=True", out.getvalue())
+        self.assertNotIn(host, out.getvalue())
+        send = Mock()
+        for foreign in ("other.invalid", "niobiumidentity-func-prod.azurewebsites.net", None):
+            with contextlib.redirect_stdout(io.StringIO()):
+                registrations.report_same_test_site_routes(env, Mock(return_value=foreign), send)
+        send.assert_not_called()
