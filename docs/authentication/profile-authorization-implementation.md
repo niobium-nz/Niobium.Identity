@@ -77,8 +77,8 @@ uses ordinal case-insensitive comparison for logical field names. See the
    lookup returns 503. Concurrent writes against the same observed version
    can produce one success and one 412.
 4. Refuse ambiguous historical rows, including fields that conflict with
-   reserved metadata. GET returns a non-cacheable 409 with
-   `Niobium-Profile: ambiguous`. Merge returns 409 and preserves the row.
+   reserved metadata. GET returns an ordinary non-cacheable 409 without
+   a custom Profile marker. Merge returns 409 and preserves the row.
    Never infer ownership of conflicting fields or silently migrate records.
 
 ## Operator configuration

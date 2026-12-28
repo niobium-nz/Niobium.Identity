@@ -55,8 +55,7 @@ constitute the handoff or close either adoption issue.
 ## Public Profile HTTP contract is a separate boundary
 
 Do not confuse raw provider errors with an actual response from the public
-Profile API. The [current deployed Profile marker contract](../profile-applications.md#reading-and-creating-a-profile)
-is retained until the separately reviewed migration. The owner-approved
+Profile API. The owner-approved
 [Identity #42 public contract](https://github.com/niobium-nz/Niobium.Identity/issues/42#issuecomment-8143522130)
 requires a received Profile GET 404 to mean Missing (or null for the
 nullable client), without interpreting a marker or body. A route-generated
@@ -65,9 +64,14 @@ verification. That is a consumer response decision, not a new authorization
 or write permission. Denial, conflict, failure without a response, typed
 dependency failures and conditional write results remain distinct.
 A missing underlying storage table remains a service failure and must not
-be converted into a public missing-row response. Client-package adoption
-and consumer migration remain pending; no marker or behavior is removed by
-this guide.
+be converted into a public missing-row response.
+
+The signed shared Profile 5.0.186 client supports this status-only behavior.
+Follow the [coordinated server rollout](../profile-applications.md#reading-and-creating-a-profile):
+qualify the downstream consumer with the old marked server first, then
+deploy the server marker-removal change. This separate public response
+contract does not enable repository semantic mode or establish #40/#61
+acceptance.
 
 ## Failure handling and adoption
 

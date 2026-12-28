@@ -42,8 +42,6 @@ namespace Niobium.Identity.API.Server
             }
             if (profile == null)
             {
-                // Consumers must distinguish an authorized miss from an unknown route.
-                req.HttpContext.Response.Headers["Niobium-Profile"] = "missing";
                 return new NotFoundResult();
             }
 
@@ -51,7 +49,6 @@ namespace Niobium.Identity.API.Server
             {
                 // Do not serialize conflicting durable fields or allow a typed consumer to
                 // silently choose one. Never alter the historical record in a read.
-                req.HttpContext.Response.Headers["Niobium-Profile"] = "ambiguous";
                 return new ConflictResult();
             }
 
