@@ -97,6 +97,8 @@ change where Invoicing currently stores its own billee records.
 
 ## How Identity authorizes Profile access
 
+The marker and response rules below document the current deployed contract. The [approved #42 target](https://github.com/niobium-nz/Niobium.Identity/issues/42#issuecomment-8143522130) changes the public GET missing classification after the reviewed client/server migration; see the [distinct repository and HTTP boundaries](development/repository-contracts.md#public-profile-http-contract-is-a-separate-boundary). Nothing here removes the current marker or changes access, conditional writes, or deployed behavior.
+
 The [Profile API](../src/Niobium.Identity.API.Server/Profile.cs) uses
 `/profile/{tenant}/{user}` for GET and PUT. Read the historical parameter
 names as `/profile/{appId}/{profileId}`. Both must be nonempty GUIDs.
@@ -120,7 +122,7 @@ before accessing a row.
 <a id="rule-profile"></a>
 
 <!-- rule:profile -->
-Authorize before storage. Only GET 404 with Niobium-Profile: missing establishes absence. Create with If-None-Match: *. Reject duplicate logical names ignoring case before dropping nulls or metadata. Preserve stored spelling. Every merge must use the exact ETag observed internally, even without a caller ETag. Reject wildcards. Refuse ambiguous rows with 409. After 412 or an uncertain write, verify the same row through an authorized read before retrying.
+Authorize before storage. In the current deployed marker contract, only GET 404 with Niobium-Profile: missing establishes absence; the approved #42 replacement is pending. Create with If-None-Match: *. Reject duplicate logical names ignoring case before dropping nulls or metadata. Preserve stored spelling. Every merge must use the exact ETag observed internally, even without a caller ETag. Reject wildcards. Refuse ambiguous rows with 409. After 412 or an uncertain write, verify the same row through an authorized read before retrying.
 <!-- /rule -->
 
 Use HTTPS and a bearer credential. A missing, unparseable or wrong-scheme

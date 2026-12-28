@@ -3,7 +3,7 @@
 For a new integration, start with [authentication and Profile ownership](authentication/README.md)
 and [the application examples](profile-applications.md). Contributors should
 read [AGENTS.md](../AGENTS.md) and [how to look up guidance](development/agent-guidance.md)
-before designing a change.
+before designing a change. Start substantive replacements with [reuse-first design review](development/agent-guidance.md#rule-reuse-design).
 
 ## Find a rule and its regression checks
 
@@ -30,6 +30,10 @@ python3 scripts/doc_context.py --task 'retry a Profile create' src/Niobium.Ident
 | [Verify release readiness across services](authentication/rollout-and-acceptance.md#rule-rollout) | `rollout` | [test_identity_environment.py](../scripts/test_identity_environment.py) |
 | [Hand off independent PR approval and delivery](pr-approval-handoff.md#rule-review) | `review` | [test_identity_environment.py](../scripts/test_identity_environment.py) |
 | [Update guidance and automatic reminders](development/agent-guidance.md#rule-documentation) | `documentation` | [test_documentation.py](../scripts/test_documentation.py) |
+| [Reuse generic deployment settings and vault references](development/deployment-settings.md#rule-deployment-settings) | `deployment-settings` | [test_documentation.py](../scripts/test_documentation.py) |
+| [Reuse repository operations and failure contracts](development/repository-contracts.md#rule-repository-reuse) | `repository-reuse` | [ProfileEndpointTests.cs](../src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs) |
+| [Reuse Notification typed broker and delivery responsibilities](development/messaging-reuse.md#rule-messaging-reuse) | `messaging-reuse` | [test_documentation.py](../scripts/test_documentation.py) |
+| [Review original design and shared reuse before replacement](development/agent-guidance.md#rule-reuse-design) | `reuse-design` | [test_documentation.py](../scripts/test_documentation.py) |
 <!-- /tasks -->
 
 ## Choose a guide
@@ -40,6 +44,9 @@ python3 scripts/doc_context.py --task 'retry a Profile create' src/Niobium.Ident
 | How do I verify a mailbox? | [Challenge, redemption and recovery](email-registration.md) and [production queue and template checks](production-email-setup.md) |
 | Which IDs belong in routes and Table keys? | [Applications, accounts and profiles](profile-applications.md) and [model contracts](model-contracts.md) |
 | How does a service call Profile? | [Workload flow](authentication/profile-workload-trust.md), [provider checks](authentication/profile-authorization-implementation.md) and [environment-specific settings](identity-profile-environments.md) |
+| How do I reuse the deployment setting convention? | [Shared deployment settings and current Identity gap](development/deployment-settings.md) |
+| Which repository method and error contract should I use? | [Repository reuse and adoption](development/repository-contracts.md) |
+| How do I reuse Notification delivery? | [Typed messaging and delivery design](development/messaging-reuse.md) |
 | What runs locally and in CI? | [Build and tests](development/build-and-test.md) and [project inventory](development/project-inventory.md) |
 | How do we deliver? | [PR approval handoff](pr-approval-handoff.md) and [rollout and acceptance](authentication/rollout-and-acceptance.md) |
 

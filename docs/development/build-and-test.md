@@ -19,7 +19,7 @@ they build and dispose the host without running an endpoint or sending data.
 | Boundary | Inspect | Preserve |
 | --- | --- | --- |
 | Login | [Contracts](../../src/Niobium.Identity.API.Abstractions/ILoginRequestHandler.cs), [Core registration](../../src/Niobium.Identity.API.Core/DependencyModule.cs), [authenticator](../../src/Niobium.Identity.API.Core/Authenticator.cs) | Exactly one handler per supported credential. Test both password and email. Abstract provider tests alone cannot establish an enabled login method. |
-| Storage | [Environment guard](../../src/Niobium.Identity.API.Core/ProfileEnvironmentBoundary.cs), [model contracts](../model-contracts.md), [Profile repository](../../src/Niobium.Identity.API.Core/ProfileRepository.cs) | Validate the Table route before repository registration. Use the existing adapters and exact keys. |
+| Storage | [Environment guard](../../src/Niobium.Identity.API.Core/ProfileEnvironmentBoundary.cs), [model contracts](../model-contracts.md), [Profile repository](../../src/Niobium.Identity.API.Core/ProfileRepository.cs) | Validate the Table route before repository registration. Use the existing adapters and exact keys. Check [repository and failure contracts](repository-contracts.md) before changing persistence. |
 | HTTP | [Host settings](../../src/Niobium.Identity.API.Server/host.json), [Profile](../../src/Niobium.Identity.API.Server/Profile.cs), [email challenges](../../src/Niobium.Identity.API.Server/EmailChallenges.cs) | The route prefix is empty. Review each anonymous trigger's own input and authorization checks. Verify status, headers and persistence together. |
 
 ## Reproduce verification locally
@@ -60,7 +60,7 @@ include the full verify job.
 
 ## Upgrade framework dependencies
 
-Keep published PackageReferences and vulnerability auditing. Match each resolved
+Follow [reuse-first design review](agent-guidance.md#rule-reuse-design) and [repository contracts](repository-contracts.md) for consumer adoption; a newer guide is not evidence of a resolved package. Keep published PackageReferences and vulnerability auditing. Match each resolved
 version to its source and inspect transitive dependencies before relying on
 package behavior. For a changed protocol, verify the consumer separately in
 [rollout checks](../authentication/rollout-and-acceptance.md). The

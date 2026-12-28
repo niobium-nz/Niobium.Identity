@@ -113,7 +113,18 @@ class DocumentationTests(unittest.TestCase):
                 "email"
             ],
             "operator-assisted": ["email"],
-            "EmailDeliveryDescriptor": ["email"],
+            "Project APPSETTING_KV_ settings when provision skipped": ["deployment-settings"],
+            "Review original design before a new adapter": ["reuse-design"],
+            "Reuse existing design": ["reuse-design"],
+            "CloudTableRepository": ["repository-reuse"],
+            "ExistsAsync": ["repository-reuse"],
+            "ErrorHandlingMiddleware": ["repository-reuse"],
+            "IdentityHostAuthority": ["environment"],
+            "messaging broker": ["messaging-reuse"],
+            "RetrieveAsync missing table and RepositoryFailureException": ["repository-reuse"],
+            "IEmailCodeSender and NotifyCommand message expiry": ["messaging-reuse"],
+            "NotificationEmailCodeSender": ["messaging-reuse"],
+            "EmailDeliveryDescriptor": ["email", "messaging-reuse"],
             "IdentityHostAuthority.cs": ["environment"],
             "Profile grant": [
                 "grants"
@@ -139,6 +150,19 @@ class DocumentationTests(unittest.TestCase):
                 self.assertLessEqual(set(expected), {r["id"] for r in context.lookup(self.routes, phrase)})
         self.assertFalse(context.lookup(self.routes, "Change punctuation in a greeting"))
         self.assertFalse(context.lookup(self.routes, paths=["../../other-repo/example.cs"]))
+
+    def test_refactoring_source_routes(self):
+        cases = {
+            "infra/scripts/SetKeyVaultSecrets.ps1": {"deployment-settings", "environment"},
+            ".github/workflows/azure-deploy.yml": {"deployment-settings", "environment", "review"},
+            "src/Niobium.Identity.API.Core/ProfileRepository.cs": {"repository-reuse", "profile", "reuse-design"},
+            "src/Niobium.Identity.API.Server/NotificationEmailCodeSender.cs": {"notification", "messaging-reuse", "reuse-design"},
+            "src/Niobium.Identity.API.Server/EmailDeliveryDescriptor.cs": {"email", "messaging-reuse"},
+            "src/Niobium.Identity.API.Server/IdentityStartup.cs": {"environment", "build", "reuse-design"},
+        }
+        for path, expected in cases.items():
+            with self.subTest(path=path):
+                self.assertLessEqual(expected, {r["id"] for r in context.lookup(self.routes, paths=[path])})
 
     def test_actual_hooks_and_privacy(self):
         hooks = json.loads(generated.hook_config(self.routes))["hooks"]

@@ -23,7 +23,7 @@ Keep actual values in the approved environment configuration.
 | Owner | Required configuration or decision |
 | --- | --- |
 | Identity | Authentication methods, signing-key storage and rotation, effective issuer, assertion lifetime and verification key. Any nonempty logical App GUID can use verified email. |
-| Notification | [Check the Identity queue assignment, production sender and per-app template](../production-email-setup.md). TEST uses [private Login inspection](../email-registration.md#test-inspection). |
+| Notification | [Check the Identity queue assignment, production sender and per-app template](../production-email-setup.md). Current TEST uses [private Login inspection](../email-registration.md#test-inspection); the [corrected delivery target](../development/messaging-reuse.md) requires actual isolated TEST delivery separately. |
 | Identity Profile | Entra directory and API resource, trusted managed identity client GUIDs and shared read/write policy with an optional role. The policy applies across every app partition in that tier. |
 | Each integrating service | Supported App IDs, expected audience, issuer and public key, service token issuer/resource, signing material, exchange clients, business registration and data ownership rules. |
 | Invoicing OAuth | Real static client IDs, public/confidential authentication policy, exact callback URIs, allowed resources/scopes, transaction/code persistence and expiry, service-owned login integration point |
@@ -54,8 +54,7 @@ Record the exact revision, resolved packages, tier and scope of each check. Veri
 3. Request and redeem a TEST challenge with a dedicated synthetic Login.
    Check code clearing, replay denial and the resulting app-bound assertion.
    The [deployment route check](../email-registration.md#test-inspection)
-   sends invalid input and cannot prove redemption. Check production
-   mail prerequisites separately without smoke sends.
+   sends invalid input and cannot prove redemption. These are current implementation checks. The [corrected delivery design](../development/messaging-reuse.md) separately requires the new TEST-to-TEST receipt; mocked account behavior and no-address readiness are different evidence. Check production mail prerequisites separately without smoke sends.
 4. Exercise two apps on one host, the same row GUID in both, an unlisted
    client, create-only retries and revocation across apps. Confirm the
    consumer never forwards a user credential to Profile. Test signing-key
