@@ -26,6 +26,9 @@ class CliContractTests(unittest.TestCase):
         for version, package, deploy in (
             (VERSION.replace(b"1.41.0", b"1.42.0"), PACKAGE_HELP, DEPLOY_HELP),
             (VERSION.replace(evidence.COMMIT.encode(), b"0" * 40), PACKAGE_HELP, DEPLOY_HELP),
+            # The release tag's source ID is not the actual release binary's build ID.
+            (VERSION.replace(evidence.COMMIT.encode(), b"20a390287411ee0d807f006915abce1cbe540e6f"),
+             PACKAGE_HELP, DEPLOY_HELP),
             (VERSION.replace(b"(stable)", b"(daily)"), PACKAGE_HELP, DEPLOY_HELP),
             (VERSION, PACKAGE_HELP.replace(b"--output-path string", b"--other string"), DEPLOY_HELP),
             (VERSION, PACKAGE_HELP, DEPLOY_HELP.replace(b"--from-package string", b"--other string")),
@@ -103,6 +106,12 @@ class SelectedEvidenceTests(unittest.TestCase):
         self.binary = base / "invented-azd"
         self.binary.write_bytes(b"fictional tool identity only")
         self.binary.chmod(0o700)
+        # No real executable is invoked. Model the independently expected
+        # archive-member digest for our invented inert file in this fixture.
+        self.binary_digest = hashlib.sha256(self.binary.read_bytes()).hexdigest()
+        self.digest_pin = patch.object(evidence, "BINARY_SHA256", self.binary_digest)
+        self.digest_pin.start()
+        self.addCleanup(self.digest_pin.stop)
         self.env = {
             evidence.MODE: "test-required", evidence.DIRECTORY: str(self.state),
             evidence.BINARY: str(self.binary), "RUNNER_TEMP": str(self.runner),
@@ -240,6 +249,18 @@ class SelectedEvidenceTests(unittest.TestCase):
             self.phase("service-predeploy", {evidence.MODE: "prod-legacy", "AZURE_ENV_NAME": "test"})
         with self.assertRaises(PublishError):
             self.phase("service-predeploy", {evidence.MODE: "unknown"})
+
+    def test_wrong_executable_digest_refuses_before_version_or_help_and_marker(self):
+        output = io.StringIO()
+        with patch.object(evidence, "BINARY_SHA256", "1" * 64), \
+                patch.object(self, "probe") as probe, redirect_stdout(output):
+            with self.assertRaises(PublishError) as refusal:
+                self.prepare()
+        self.assertEqual(evidence.CLI_BINARY_UNSUPPORTED, str(refusal.exception))
+        self.assertEqual(f"Identity installed azd executable SHA256 {self.binary_digest}.\n", output.getvalue())
+        probe.assert_not_called()
+        self.assertFalse((self.root / evidence.MARKER).exists())
+        self.assertFalse(any(self.state.iterdir()))
 
     def test_prepare_refuses_existing_marker_and_nonprivate_state(self):
         self.state.chmod(0o755)

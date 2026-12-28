@@ -21,7 +21,10 @@ PROJECTION = "src/Niobium.Identity.API.Server/identity-email-delivery.generated.
 MARKER = ".identity-selected-package-qualification.json"
 PACKAGE = "identity.zip"
 VERSION = "1.41.0"
-COMMIT = "20a390287411ee0d807f006915abce1cbe540e6f"
+# The public release tag is one unrelated extension commit ahead of its
+# published Linux AMD64 executable's positively verified build commit.
+COMMIT = "d277f37ccfe19749cae4b21bd72fc0fbf19c4f5c"
+BINARY_SHA256 = "47280b59b6d3b34436f42b426ab1001e65244cca216be3f48248fba2013310ce"
 SERVICE = "niobiumidentity"
 MODE = "IDENTITY_SELECTED_PACKAGE_MODE"
 DIRECTORY = "IDENTITY_SELECTED_PACKAGE_DIR"
@@ -108,6 +111,7 @@ def run_binding(root, env):
     return {"source": revision, "run": run, "attempt": attempt, "job": job, "service": SERVICE}
 
 
+CLI_BINARY_UNSUPPORTED = "Identity selected package CLI executable digest is unsupported."
 CLI_VERSION_OUTPUT_INVALID = "Identity selected package CLI version output is not canonical."
 CLI_VERSION_UNSUPPORTED = "Identity selected package CLI version, commit or channel is unsupported."
 CLI_PACKAGE_HELP_INVALID = "Identity selected package CLI package help output is invalid."
@@ -120,7 +124,7 @@ CLI_VERSION_PROBE_FAILED = "Identity selected package CLI version probe failed."
 CLI_PACKAGE_PROBE_FAILED = "Identity selected package CLI package help probe failed."
 CLI_DEPLOY_PROBE_FAILED = "Identity selected package CLI deploy help probe failed."
 SAFE_CLI_FAILURES = frozenset({
-    CLI_VERSION_OUTPUT_INVALID, CLI_VERSION_UNSUPPORTED, CLI_PACKAGE_HELP_INVALID,
+    CLI_BINARY_UNSUPPORTED, CLI_VERSION_OUTPUT_INVALID, CLI_VERSION_UNSUPPORTED, CLI_PACKAGE_HELP_INVALID,
     CLI_DEPLOY_HELP_INVALID, CLI_PACKAGE_USAGE_MISSING, CLI_DEPLOY_USAGE_MISSING,
     CLI_OUTPUT_PATH_MISSING, CLI_FROM_PACKAGE_MISSING, CLI_VERSION_PROBE_FAILED,
     CLI_PACKAGE_PROBE_FAILED, CLI_DEPLOY_PROBE_FAILED,
@@ -220,6 +224,7 @@ def prepare(root, env, *, binding=run_binding, probe=probe_cli):
     before = identity(binary, BINARY_LIMIT)
     check(stat.S_IMODE(before["epoch"][2]) & 0o111 != 0)
     print(f"Identity installed azd executable SHA256 {before['sha256']}.")
+    require(before["sha256"] == BINARY_SHA256, CLI_BINARY_UNSUPPORTED)
     probe(binary, state)
     check(identity(binary, BINARY_LIMIT) == before and private_directory(state) == directory
           and absent(state / PACKAGE) and absent(state / "prepared.json"))
@@ -241,7 +246,8 @@ def context_for(root, env, *, binding=run_binding):
     check(context["binding"] == binding(root, env) and context["directory"] == directory
           and context["state"] == str(state) and context["version"] == VERSION and context["commit"] == COMMIT)
     binary = exact_path(env[BINARY])
-    check(context["binary"] == str(binary) and identity(binary, BINARY_LIMIT) == context["binaryIdentity"])
+    check(context["binary"] == str(binary) and context["binaryIdentity"]["sha256"] == BINARY_SHA256
+          and identity(binary, BINARY_LIMIT) == context["binaryIdentity"])
     return state, context
 
 

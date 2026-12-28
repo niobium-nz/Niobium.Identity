@@ -177,23 +177,42 @@ or next selected native package.
 ### Held native single-artifact qualification (not active)
 
 1. In the existing reviewed Publish job, record the actual installed
-   `azd version` and binary identity, and check that the installed
-   package and deploy help positively expose the required flags.
-   The held preflight recognizes only the inspected 1.41.0 release's full
-   version and commit string ([version output](https://github.com/Azure/azure-dev/blob/20a390287411ee0d807f006915abce1cbe540e6f/cli/azd/cmd/version.go#L57-L75)
-   and [version identity](https://github.com/Azure/azure-dev/blob/20a390287411ee0d807f006915abce1cbe540e6f/cli/azd/internal/version.go)),
-   named-service usage and typed flags from the installed executable's
-   read-only output. It binds the actual
-   executable's canonical path, SHA256 and file identity, not a claim
-   of binary signature provenance. The setup action is unchanged.
-   Record only a bounded canonical observed numeric semantic version, full
-   commit and stable/daily channel even when the installed release is
-   refused; report prerelease/build suffix presence without its contents;
-   malformed or unparsed output is not emitted. Missing named usage or
+   executable identity before read-only version and help probes; require
+   the official Linux AMD64 1.41.0 stable build, its full build commit
+   `d277f37ccfe19749cae4b21bd72fc0fbf19c4f5c` and exact executable
+   SHA256 `47280b59b6d3b34436f42b426ab1001e65244cca216be3f48248fba2013310ce`.
+   The first feature TEST [run 52403970826](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52403970826)
+   correctly refused the earlier mistaken release-tag-as-build-ID
+   assumption after ordinary Azure/azd login, before any package,
+   provision or deploy command. The official
+   [1.41.0 release](https://github.com/Azure/azure-dev/releases/tag/azure-dev-cli_1.41.0)
+   tag `20a390287411ee0d807f006915abce1cbe540e6f` is exactly one
+   [unrelated extension-only commit](https://github.com/Azure/azure-dev/compare/d277f37ccfe19749cae4b21bd72fc0fbf19c4f5c...20a390287411ee0d807f006915abce1cbe540e6f)
+   ahead of the actual 1.41.0 release preparation build ID; all nine
+   reviewed version/package/deploy/service source blobs are identical.
+   Independently verified the official Linux AMD64 archive's published
+   21,381,568-byte SHA256
+   `fe64f8862ddc63516ab4a85df13c9fcbead36bbf09acb239291915434a725d55`,
+   then the indexed 68,620,588-byte executable member's SHA256 matched
+   the actual runner exactly, without extraction or invocation. This
+   is official published digest and identity evidence, not a separately
+   verified binary signature. The setup action is unchanged.
+   The preflight also requires positive named-service usage and typed
+   flags in the actual executable's read-only help. Retain canonical
+   path, SHA256 and file identity across every phase; refuse an unknown
+   digest before version/help probing. Record only bounded canonical
+   observed numeric semantic version, full commit and fixed channel;
+   report prerelease/build suffix presence without its contents.
+   Malformed/unparsed output is not emitted. Missing named usage or
    required flags reports a fixed category, never raw help or environment.
-   Refuse other installed versions, unsupported flags or drift before
-   packaging; do not infer the installed version from the setup action
-   or silently substitute a different tool.
+   Refuse other installed releases, flags or drift before packaging;
+   do not infer the installed version from setup or substitute a tool.
+   Both first Verify runs (52403916009 and 52403970845) ran 98 Python
+   tests with three pre-existing source-shape assertions incompatible
+   with the new explicit shell case and multiline hook. Retain their
+   behavioral checks on both branches and execute the actual mocked
+   projection/resource fixtures; full native gates and installed
+   flags/selected archive/hook/order remain outstanding.
 2. The current service is `niobiumidentity` (non-container Function).
    Create one fresh private per-run/attempt directory and choose one
    ordinary, absent absolute path ending in `.zip`. The intended

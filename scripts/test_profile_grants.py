@@ -148,7 +148,15 @@ class GrantProjectionTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell is required for the azd app settings hook")
     def test_actual_publish_script_and_hook_regenerate_indexes(self):
         workflow = (ROOT / ".github/workflows/azure-deploy.yml").read_text()
-        before_package = workflow.split("run: &publish |\n", 1)[1].split("azd package", 1)[0]
+        # Only the actual shared projection prefix belongs in this local
+        # fixture. Do not execute part of the following package-mode case.
+        publish = workflow.split("run: &publish |\n", 1)[1].split("\n  prod:", 1)[0]
+        mode = '          case "$IDENTITY_SELECTED_PACKAGE_MODE" in\n'
+        self.assertEqual(2, publish.count(mode))
+        before_package = publish.split(mode, 1)[0]
+        self.assertTrue(before_package.rstrip().endswith('done <<< "$registration"'))
+        self.assertNotIn("azd package", before_package)
+        self.assertNotIn("azd deploy", before_package)
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp) / "main.bicepparam"
             shutil.copy(ROOT / "infra/main.bicepparam", target)
