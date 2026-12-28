@@ -79,9 +79,21 @@ registered factory flags remain false for its two fictional tiers. Full
 solution restore, Release build, the existing Core suite (including the
 loopback Table and host-bootstrap cases), and normal TEST verification are
 required on the exact reviewed head. Do not substitute the isolated package
-fixture for these gates. No repository operation, stored key, login,
-authorization decision, credential selection or deployment configuration is
-changed by this baseline.
+fixture for these gates. The baseline changes no application implementation
+of repository operations, stored keys, login, authorization, credential
+selection or deployment configuration. Native verification remains necessary
+to establish compatibility of the changed package binaries.
+
+The first native feature and PR Verify runs restored and built the solution,
+but seven existing EmailRegistration cases failed because their strict Moq
+Table factory did not declare the new shared mode getter. The real package
+checks that getter even for the legacy read and write paths. The fixture now
+explicitly returns false, remains strict, and does not declare the
+single-attempt capability. The separate no-storage authorization fixture is
+unchanged. A local reproduction using the exact signed package, Moq and an
+invented SDK transport confirms the original strict-getter failures and
+corrected legacy read/write behavior; full native integration tests are still
+required on the corrected head.
 
 In particular, retain the current Profile exact-key lookup and existing
 HTTP/write decisions. Do not enable semantic failures until the whole
