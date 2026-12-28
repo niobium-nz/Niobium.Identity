@@ -34,24 +34,26 @@ namespace Niobium.Identity.API
             if (loginResult.User.HasValue && loginResult.App.HasValue)
             {
                 AuthenticationDomain domain = await repository.Value.GetAsync(User.BuildPartitionKey(loginResult.User.Value), User.BuildRowKey(loginResult.User.Value), cancellationToken: cancellationToken);
-                string token = await domain.IssueTokenAsync(loginResult.App.Value);
+                string token = await domain.IssueTokenAsync(loginResult.App.Value, cancellationToken);
+                // Do not prepare an assertion response before the final repository outcome.
+                await this.AuditLoginAsync(loginResult.User.Value, clientIP, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
                 req.DeliverToken(token, AuthenticationScheme.BearerLoginScheme);
-                await this.AuditLoginAsync(loginResult.User.Value, clientIP);
                 return new OkResult();
             }
 
             return new UnauthorizedResult();
         }
 
-        private async Task AuditLoginAsync(Guid userID, string? clientIP)
+        private async Task AuditLoginAsync(Guid userID, string? clientIP, CancellationToken cancellationToken)
         {
             if (clientIP == null)
             {
                 return;
             }
 
-            AuthenticationDomain user = await repository.Value.GetAsync(User.BuildPartitionKey(userID), User.BuildRowKey(userID));
-            await user.AuditAsync(clientIP);
+            AuthenticationDomain user = await repository.Value.GetAsync(User.BuildPartitionKey(userID), User.BuildRowKey(userID), cancellationToken: cancellationToken);
+            await user.AuditAsync(clientIP, cancellationToken);
         }
     }
 }

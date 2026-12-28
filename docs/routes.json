@@ -44,8 +44,8 @@
     "title": "Read, create and merge Profile rows",
     "guide": "profile-applications.md",
     "terms": ["Profile", "Profile API", "Profile endpoint", "Profile create", "create a Profile", "GetProfile", "SetProfile", "If-None-Match", "If-Match", "Profile ETag", "ETag", "Profile merge", "Profile field casing", "field casing", "field spelling", "stored spelling", "historical spelling", "duplicate logical name", "duplicate logical names", "duplicate field names", "case-insensitive fields", "conditional update", "conditional updates", "conditional merge", "conditional writes", "stale ETag", "ambiguous row", "ambiguous rows", "TryGetStoredBusinessNames", "ReadProfileAsync", "missing profile", "Niobium-Profile", "ProfileRepository", "Profile row", "concurrent insert", "create-only"],
-    "paths": ["*Server/Profile.cs", "*BearerForbidResult.cs", "*ProfileRepository.cs", "*ProfileEndpointTests.cs", "docs/authentication/profile-authorization-implementation.md"],
-    "tests": ["src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs"]
+    "paths": ["*Server/Profile.cs", "*BearerForbidResult.cs", "*ProfileRepository.cs", "*ProfileEndpointTests.cs", "*ProfileTypedFailureTests.cs", "docs/authentication/profile-authorization-implementation.md"],
+    "tests": ["src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs", "src/Niobium.Identity.API.Core.Tests/ProfileTypedFailureTests.cs"]
   },
   {
     "id": "grants",
@@ -124,8 +124,8 @@
     "title": "Reuse repository operations and failure contracts",
     "guide": "development/repository-contracts.md",
     "terms": ["RepositoryFailureException", "CloudTableRepository", "ErrorHandlingMiddleware", "ReportSemanticFailures", "RetrieveAsync", "ExistsAsync", "FindAsync", "QueryAsync", "repository failure", "repository reuse", "missing table", "missing entity", "missing row", "storage failure", "HttpRequestException", "RequestFailedException", "uncertain mutation", "possibly committed", "conditional write", "repository adapter"],
-    "paths": ["*ProfileRepository.cs", "*Server/Profile.cs", "*ProfileEndpointTests.cs", "*Core/DependencyModule.cs", "src/Niobium.Identity.API.Core/Niobium.Identity.API.Core.csproj"],
-    "tests": ["src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs", "scripts/test_documentation.py"]
+    "paths": ["*ProfileRepository.cs", "*Server/Profile.cs", "*ProfileEndpointTests.cs", "*ProfileTypedFailureTests.cs", "*RepositoryFailureAdoptionTests.cs", "*Core/EmailRegistration.cs", "*Core/Authenticator.cs", "*Core/AuthenticationDomain.cs", "*PasswordLoginRequestHandler.cs", "*Core/DependencyModule.cs", "src/Niobium.Identity.API.Core/Niobium.Identity.API.Core.csproj"],
+    "tests": ["src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs", "src/Niobium.Identity.API.Core.Tests/ProfileTypedFailureTests.cs", "src/Niobium.Identity.API.Core.Tests/RepositoryFailureAdoptionTests.cs", "scripts/test_documentation.py"]
   },
   {
     "id": "messaging-reuse",

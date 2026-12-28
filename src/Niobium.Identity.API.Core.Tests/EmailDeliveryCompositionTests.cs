@@ -6,6 +6,8 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Niobium.Database.StorageTable;
 using Niobium.Identity.API.Server;
+using Niobium.Platform;
+using Niobium.Platform.Functions;
 
 namespace Niobium.Identity.API.Core.Tests;
 
@@ -75,6 +77,8 @@ public sealed class EmailDeliveryCompositionTests
                     "Compatibility baseline must not activate semantic repository failures.");
                 Assert.IsFalse(tableFactory.GuaranteesSingleAttemptWrites,
                     "Compatibility baseline must not activate semantic mutation behavior.");
+                Assert.IsNotNull(host.Services.GetRequiredService<FunctionMiddlewareAdaptor<ErrorHandlingMiddleware>>(),
+                    "The actual Functions host must retain the shared typed failure boundary.");
                 // Deliberately never start the host or invoke an actual sender or Table operation.
             }
             finally
