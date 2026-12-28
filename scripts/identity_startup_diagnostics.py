@@ -23,7 +23,7 @@ FIXED_MARKERS = {
     "No job functions found.": "functions-not-found",
     "No HTTP routes mapped": "http-routes-not-mapped",
 }
-CATEGORIES = frozenset(FIXED_MARKERS.values())
+CATEGORIES = frozenset(FIXED_MARKERS.values()) | {"descriptor-permission"}
 
 
 def read_json(command, *, launch=subprocess.Popen, timeout=25, maximum=16384):
@@ -59,17 +59,22 @@ def read_json(command, *, launch=subprocess.Popen, timeout=25, maximum=16384):
             process.stdout.close()
 
 
-def aggregate_query(resource):
+def aggregate_query():
     conditions = ", ".join(
         "Text contains " + json.dumps(marker) + ", " + json.dumps(category)
         for marker, category in FIXED_MARKERS.items()
     )
-    return ("union AppTraces, AppExceptions\n"
-            "| where TimeGenerated >= ago(15m)\n"
-            "| where tolower(_ResourceId) == " + json.dumps(resource.lower()) + "\n"
-            "| extend Text = strcat(tostring(column_ifexists('Message','')), ' ', "
-            "tostring(column_ifexists('OuterMessage','')), ' ', tostring(column_ifexists('InnermostMessage','')))\n"
-            "| extend Category = case(" + conditions + ", '')\n"
+    # The resource-scoped Insights endpoint uses application-centric tables
+    # for this existing component (verified against actual TEST). Both the
+    # resource coordinate and time interval are set by the caller, never a
+    # workspace-wide query. Only fixed category/count rows are returned.
+    permission = 'Text contains "identity-email-delivery.json" and Text contains "UnauthorizedAccessException", "descriptor-permission", '
+    return ("union traces, exceptions\n"
+            "| where timestamp >= ago(15m)\n"
+            "| extend Text = strcat(tostring(column_ifexists('message','')), ' ', "
+            "tostring(column_ifexists('outerMessage','')), ' ', tostring(column_ifexists('innermostMessage','')), ' ', "
+            "tostring(column_ifexists('details','')), ' ', tostring(column_ifexists('customDimensions','')))\n"
+            "| extend Category = case(" + permission + conditions + ", '')\n"
             "| where Category != ''\n"
             "| summarize Events=count() by Category\n"
             "| project Category, Events")
@@ -128,7 +133,7 @@ def startup_aggregate(env, read=read_json):
     response = read(["rest", "--method", "post",
         "--url", "https://api.loganalytics.azure.com/v1" + resource + "/query",
         "--resource", "https://api.loganalytics.io",
-        "--body", json.dumps({"query": aggregate_query(resource), "timespan": "PT15M"})])
+        "--body", json.dumps({"query": aggregate_query(), "timespan": "PT15M"})])
     return parse_aggregate(response)
 
 

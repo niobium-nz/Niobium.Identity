@@ -32,8 +32,8 @@ class StartupDiagnosticTests(unittest.TestCase):
         self.account = {"id": SUBSCRIPTION, "tenantId": TENANT, "environmentName": "AzureCloud", "state": "Enabled"}
 
     def test_exact_native_test_resource_and_closed_aggregate(self):
-        read = Mock(side_effect=[self.account, response([["descriptor", 2], ["raw-authority", 1]])])
-        self.assertEqual({"descriptor": 2, "raw-authority": 1}, diagnostics.startup_aggregate(self.env, read))
+        read = Mock(side_effect=[self.account, response([["descriptor-permission", 2], ["raw-authority", 1]])])
+        self.assertEqual({"descriptor-permission": 2, "raw-authority": 1}, diagnostics.startup_aggregate(self.env, read))
         commands = [call.args[0] for call in read.call_args_list]
         self.assertEqual(["account", "show", "--query", "{id:id,tenantId:tenantId,environmentName:environmentName,state:state}"], commands[0])
         self.assertEqual(["rest", "--method", "post"], commands[1][:3])
@@ -43,9 +43,11 @@ class StartupDiagnosticTests(unittest.TestCase):
         body = json.loads(commands[1][8])
         self.assertEqual({"query", "timespan"}, set(body))
         self.assertEqual("PT15M", body["timespan"])
-        self.assertIn(json.dumps(resource.lower()), body["query"])
+        self.assertIn('Text contains "identity-email-delivery.json" and Text contains "UnauthorizedAccessException", "descriptor-permission"', body["query"])
+        self.assertIn("| where timestamp >= ago(15m)", body["query"])
+        self.assertIn("column_ifexists('details','')", body["query"])
         self.assertTrue(body["query"].endswith("| project Category, Events"))
-        self.assertTrue(body["query"].startswith("union AppTraces, AppExceptions\n"))
+        self.assertTrue(body["query"].startswith("union traces, exceptions\n"))
         self.assertNotIn("app(", body["query"])
         self.assertNotIn("workspace(", body["query"])
 

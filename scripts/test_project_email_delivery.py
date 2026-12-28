@@ -1,11 +1,13 @@
 import json
+import os
+import stat
 import tempfile
 import unittest
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
 from check_identity_environment import BoundaryError
-from project_email_delivery import DESCRIPTORS, POLICY, ROOT, OUTPUT, deployment_plan, project
+from project_email_delivery import DESCRIPTORS, POLICY, ROOT, OUTPUT, DESCRIPTOR_MODE, deployment_plan, project
 from email_delivery_resource_binding import ProjectionFailure, workload_binding
 
 TEST_CLIENT = "f0000000-1111-4444-8888-000000000001"
@@ -39,6 +41,32 @@ class EmailDeliveryProjectionTests(unittest.TestCase):
                 expected = json.loads((DESCRIPTORS / (stage + ".json")).read_bytes())
                 self.assertEqual(json.loads(output.read_bytes()), {**expected, "workloadClientId": client})
                 project(stage, env, self.policy, DESCRIPTORS, output, client, verify=True)
+
+    @unittest.skipUnless(os.name == "posix", "Unix worker file permissions")
+    def test_nonsecret_projection_is_worker_readable_under_private_umask(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch)
+            output = directory / OUTPUT.name
+            unrelated = directory / "unrelated-private-fixture"
+            previous = os.umask(0o077)
+            try:
+                unrelated.write_bytes(b"invented private fixture")
+                env = self.environment("test")
+                project("test", env, self.policy, DESCRIPTORS, output, TEST_CLIENT)
+            finally:
+                os.umask(previous)
+            self.assertEqual(0o644, DESCRIPTOR_MODE)
+            self.assertEqual(DESCRIPTOR_MODE, stat.S_IMODE(output.stat().st_mode))
+            self.assertEqual(0o600, stat.S_IMODE(unrelated.stat().st_mode))
+            original = output.read_bytes()
+            for wrong in (0o600, 0o640, 0o666):
+                output.chmod(wrong)
+                with self.assertRaises(BoundaryError):
+                    project("test", env, self.policy, DESCRIPTORS, output, TEST_CLIENT, verify=True)
+                self.assertEqual(wrong, stat.S_IMODE(output.stat().st_mode))
+                self.assertEqual(original, output.read_bytes())
+            output.chmod(DESCRIPTOR_MODE)
+            project("test", env, self.policy, DESCRIPTORS, output, TEST_CLIENT, verify=True)
 
     def test_wrong_or_missing_stage_and_resource_refuse(self):
         with tempfile.TemporaryDirectory() as path:
@@ -180,7 +208,11 @@ class EmailDeliveryProjectionTests(unittest.TestCase):
         self.assertIsNotNone(item)
         self.assertEqual(item.findtext("TargetPath"), "identity-email-delivery.json")
         self.assertEqual(item.findtext("CopyToPublishDirectory"), "Always")
-        self.assertIsNotNone(root.find("./Target[@Name='VerifyEmailDeliveryPackage']"))
+        gate = root.find("./Target[@Name='VerifyEmailDeliveryPackage']")
+        self.assertIsNotNone(gate)
+        self.assertIn("'$(AZURE_ENV_NAME)' == 'test'", gate.get("Condition"))
+        self.assertIn("'$(AZURE_ENV_NAME)' == 'prod'", gate.get("Condition"))
+        self.assertTrue(any("hosted publish input" in item.get("Text", "") for item in gate.findall("Error")))
         hooks = (ROOT / "azure.yaml").read_text()
         self.assertIn("python3 ../../scripts/project_email_delivery.py", hooks)
         self.assertIn("python3 scripts/project_email_delivery.py --verify", hooks)

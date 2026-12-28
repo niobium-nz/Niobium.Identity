@@ -89,9 +89,11 @@ application GUID must reach address validation, which also requires a working
 verification key. These requests cannot issue a code or create an account.
 Production does not run this check. If the native TEST route still returns a
 server failure after its bounded attempts, it may report recent 15-minute
-counts of only the fixed startup failure categories from both tables of the
-existing TEST Application Insights component through the resource-scoped
-Azure Monitor Logs query API, using the existing CI login and permissions.
+counts of only the fixed startup failure categories from the application-centric
+`traces` and `exceptions` tables of the existing TEST Application Insights
+component through the exact resource-scoped Azure Monitor Logs query API,
+using the existing CI login and permissions. The deployed component uses
+this schema; the workspace table names were not accepted by its endpoint.
 These are component observations, not exact-run causal evidence. It does not return raw traces,
 exceptions, settings, identifiers or event bodies, request new access, or
 treat an empty/unavailable aggregate as readiness. The original route failure still fails the deployment. Any terminal route refusal (including 404 and 502) also requests
@@ -174,6 +176,13 @@ queue. The system assignment is not selected by the delivery descriptor. The exi
 post-deployment; package admission itself is not an attestation of effective
 sender permission or delivery.
 The .NET publish target copies and checks its exact bytes as `identity-email-delivery.json`.
+On POSIX the projection explicitly sets mode `0644` on this one non-secret
+file before atomic replacement: a deployment worker is not the packaging
+account. The existing predeploy verification and actual publish-output test
+require that mode, the same exact bytes, and a regular file; neither rewrites
+an unsafe artifact. A hosted publish without the generated descriptor refuses.
+This corrects the observed TEST startup access-denied errors on this file;
+normal private key, secret and other file modes are not changed.
 The predeploy hook repeats this metadata binding without rewriting the descriptor.
 A refused projection reports only its fixed check category (deployment input,
 metadata read/match or descriptor selection/output); it never prints response

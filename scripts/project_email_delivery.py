@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import stat
 import tempfile
 import subprocess
 
@@ -13,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 POLICY = ROOT / "config" / "identity-profile-environments.json"
 DESCRIPTORS = ROOT / "config" / "email-delivery"
 OUTPUT = ROOT / "src" / "Niobium.Identity.API.Server" / "identity-email-delivery.generated.json"
+DESCRIPTOR_MODE = 0o644
 
 
 def unique(pairs):
@@ -67,6 +69,8 @@ def project(stage, env, policy, descriptor_dir, output, workload_client_id, veri
     if verify:
         if output.is_symlink() or not output.is_file() or output.stat().st_size != len(raw) or output.read_bytes() != raw:
             raise BoundaryError("Projected email delivery descriptor does not match the current deployment.")
+        if os.name == "posix" and stat.S_IMODE(output.stat().st_mode) != DESCRIPTOR_MODE:
+            raise BoundaryError("Projected non-secret descriptor is not readable by the hosted worker.")
         return
     # Each packaging attempt projects the current selection rather than reusing a previous tier.
     # This is only a small non-secret file in the isolated build worktree.
@@ -75,6 +79,12 @@ def project(stage, env, policy, descriptor_dir, output, workload_client_id, veri
         with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as stream:
             temp = Path(stream.name)
             stream.write(raw)
+            stream.flush()
+            # NamedTemporaryFile starts as 0600. This is deliberately the
+            # one non-secret deployment descriptor: the published file is
+            # read by the Azure worker under a different Unix account.
+            if os.name == "posix":
+                os.fchmod(stream.fileno(), DESCRIPTOR_MODE)
         os.replace(temp, output)
         temp = None
     finally:

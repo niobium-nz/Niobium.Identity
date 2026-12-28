@@ -1,6 +1,7 @@
 """Fictional or locally generated manifest shapes; no service access."""
 import copy
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -19,7 +20,7 @@ FUNCTIONS = [CHALLENGE, *[{"name": name} for name in ("Authenticate", "GetProfil
 
 
 class PublishMetadataTests(unittest.TestCase):
-    def check(self, host=None, worker=None, functions=None, assembly=True):
+    def check(self, host=None, worker=None, functions=None, assembly=True, descriptor=True, descriptor_mode=0o644):
         with tempfile.TemporaryDirectory() as scratch:
             directory = Path(scratch)
             for name, value in (("host.json", HOST if host is None else host),
@@ -28,6 +29,11 @@ class PublishMetadataTests(unittest.TestCase):
                 (directory / name).write_text(json.dumps(value), encoding="utf-8")
             if assembly:
                 (directory / "Niobium.Identity.API.Server.dll").write_bytes(b"fictional")
+            if descriptor:
+                nonsecret = directory / "identity-email-delivery.json"
+                nonsecret.write_bytes(b'{"stage":"test","mode":"operator-assisted","namespace":null,"workloadClientId":"f0000000-1111-4444-8888-000000000001"}')
+                if os.name == "posix":
+                    nonsecret.chmod(descriptor_mode)
             verify(directory)
 
     def test_exact_existing_trigger_metadata(self):
@@ -51,6 +57,17 @@ class PublishMetadataTests(unittest.TestCase):
                 self.check(functions=functions)
         with self.assertRaises(PublishError):
             self.check(assembly=False)
+
+    def test_missing_published_descriptor_refuses(self):
+        with self.assertRaisesRegex(PublishError, "descriptor is absent or unreadable"):
+            self.check(descriptor=False)
+
+    @unittest.skipUnless(os.name == "posix", "Unix worker file permissions")
+    def test_published_descriptor_must_be_worker_readable_not_broadly_writable(self):
+        for mode in (0o600, 0o640, 0o666, 0o777):
+            with self.assertRaisesRegex(PublishError, "descriptor is absent or unreadable"):
+                self.check(descriptor_mode=mode)
+        self.check(descriptor_mode=0o644)
 
     def test_duplicate_keys_and_oversize_refuse_before_manifest_selection(self):
         from verify_identity_publish import read_json

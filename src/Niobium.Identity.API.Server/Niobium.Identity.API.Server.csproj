@@ -37,7 +37,8 @@
     </None>
   </ItemGroup>
 
-  <Target Name="VerifyEmailDeliveryPackage" AfterTargets="Publish" Condition="Exists('$(MSBuildProjectDirectory)/identity-email-delivery.generated.json')">
+  <Target Name="VerifyEmailDeliveryPackage" AfterTargets="Publish" Condition="'$(AZURE_ENV_NAME)' == 'test' Or '$(AZURE_ENV_NAME)' == 'prod' Or Exists('$(MSBuildProjectDirectory)/identity-email-delivery.generated.json')">
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)/identity-email-delivery.generated.json')" Text="Identity email delivery descriptor is missing from the hosted publish input." />
     <Error Condition="!Exists('$(PublishDir)identity-email-delivery.json')" Text="Identity email delivery descriptor is missing from the publish output." />
     <GetFileHash Files="$(MSBuildProjectDirectory)/identity-email-delivery.generated.json" Algorithm="SHA256">
       <Output TaskParameter="Hash" PropertyName="ProjectedEmailDeliveryHash" />

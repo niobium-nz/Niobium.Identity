@@ -1,16 +1,20 @@
 """Check the actual hosted publish output's fixed public HTTP trigger contract."""
 import json
+import os
+import stat
 from pathlib import Path
 import sys
+
+from project_email_delivery import DESCRIPTOR_MODE
 
 
 class PublishError(ValueError):
     pass
 
 
-def require(condition):
+def require(condition, message="Identity publish route metadata mismatch."):
     if not condition:
-        raise PublishError("Identity publish route metadata mismatch.")
+        raise PublishError(message)
 
 
 def unique_object(pairs):
@@ -29,6 +33,10 @@ def read_json(path, maximum=65536):
 
 
 def verify(directory):
+    descriptor = directory / "identity-email-delivery.json"
+    require(not descriptor.is_symlink() and descriptor.is_file() and 0 < descriptor.stat().st_size <= 1024
+            and (os.name != "posix" or stat.S_IMODE(descriptor.stat().st_mode) == DESCRIPTOR_MODE),
+            "Identity publish non-secret descriptor is absent or unreadable by the worker.")
     host = read_json(directory / "host.json")
     require(isinstance(host, dict) and host.get("version") == "2.0")
     extensions = host.get("extensions")
@@ -66,9 +74,11 @@ def main():
     try:
         require(len(sys.argv) == 2)
         verify(Path(sys.argv[1]))
-    except (PublishError, ValueError, TypeError, KeyError, AttributeError, OSError, StopIteration, RecursionError):
+    except PublishError as exc:
+        sys.exit(str(exc))
+    except (ValueError, TypeError, KeyError, AttributeError, OSError, StopIteration, RecursionError):
         sys.exit("Identity publish route metadata mismatch.")
-    print("Verified Identity publish host prefix, worker index and four required function entries.")
+    print("Verified Identity publish descriptor readability, host prefix, worker index and four required function entries.")
 
 
 if __name__ == "__main__":
