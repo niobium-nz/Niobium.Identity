@@ -85,19 +85,32 @@ deployed challenge flow above. Update the shared framework clients, Identity,
 Invoicing, Portal, fixtures and route acceptance together; the current routes,
 handlers, models and clients are not migrated by this source slice.
 
-The internal [interactive body shape validator](../../src/Niobium.Identity.API.Core/InteractiveLoginRequestShape.cs)
-classifies an already parsed JSON object into the four canonical structures:
-a single email entry requesting delivery by omitting its credential, a single
-email entry supplying a six-ASCII-digit string, one username and nonblank
-password entry, or username and authenticator entries in either order. It
-checks the entire array and requires the exact canonical camel-case property
-names and lower-case kind names; duplicate properties (including equivalent
-JSON-escaped names), malformed decoded Unicode, unknown fields, competing
-entries, null, blank or numeric credentials and unsupported combinations are
-refused with a fixed result. It does not modify or
-return the supplied strings. The
-[fictional tests](../../src/Niobium.Identity.API.Core.Tests/InteractiveLoginRequestShapeTests.cs)
-cover complete-set classification and refused structure.
+The nonregistered [owning bridge](../../src/Niobium.Identity.API.Core/AppLoginCoordinator.cs)
+uses the signed `Niobium.Identity` 5.0.188 shared `AppLoginRequest.TryParse` contract to
+classify the already parsed JSON body and preserve its immutable typed input.
+It replaces the duplicate local shape classifier in this nonregistered source.
+The shared package was published from Niobium [#65](https://github.com/niobium-nz/Niobium/pull/65)
+and its exact public repository-signed release was verified. The active route
+and transport do not adopt these new shapes here. The same full four-shape, either-pair-
+order, decoded-name, null/omission, exact string and refusal tests are
+[retained here](../../src/Niobium.Identity.API.Core.Tests/InteractiveLoginRequestShapeTests.cs).
+It returns no request on structural refusal and does not verify evidence.
+
+The coherent held consumer source uses that one already existing direct
+Identity package reference in Abstractions; current Platform.Identity 5.0.178
+and Platform.StorageTable 5.0.182 remain unchanged. The actual local full
+solution compiled against the signed dependency graph with zero warnings and
+errors, including the existing full test project and WorkerExtensions. A
+selected local suite passed 102 invented cases (the owning read/transition,
+legacy metadata, exact shared parser and coordination, nonforwarding
+Notification channel and current audit fixtures). Existing local Python
+policy checks passed 105 in both normal and optimized modes. They did not
+start the application, contact any real storage or provider, send an email, validate
+actual credentials or activate semantic mode. They do not replace the
+required complete native CI and independently qualified TEST/consumer
+migration. The alternative higher Platform package upgrade is not needed
+for this local proof; do not infer active whole-host adoption from a signed
+package or this held compile.
 
 This is neither a parser of HTTP requests nor a proof verifier. Valid JSON
 parsing with bounded body size, the route application, transport headers,
@@ -106,7 +119,7 @@ account verification, durable writes and delivery belong to the future
 coordinated handler. A structural shape is not permission, authentication
 success, a prompt, accepted delivery or an assertion. No current route,
 authorization, login handler, storage behavior, provider or production
-configuration is changed by the classifier. See the
+configuration is changed by the structural bridge. See the
 [shared messaging design](../development/messaging-reuse.md) and owning
 [#47](https://github.com/niobium-nz/Niobium.Identity/issues/47)
 and [#48](https://github.com/niobium-nz/Niobium.Identity/issues/48) before that
@@ -118,10 +131,10 @@ compatibility switch is activated here.
 
 The internal [app-login coordinator](../../src/Niobium.Identity.API.Core/AppLoginCoordinator.cs)
 is a held, nonregistered implementation of the agreed complete-set ordering.
-It receives an already parsed interactive body and the existing selected
+It snapshots the complete shared immutable structure from the already parsed body before any dependency call, and uses the existing selected
 app context; it does not parse or admit HTTP requests, activate the new
 route, or accept a client-selected app, User, policy or continuation.
-It runs the exact shape validator before any dependency, and separately
+It parses the complete shared structure before any dependency, and separately
 requires a positively observed existing app admission. The current Basic
 handlers, route and their registered dependencies remain unchanged.
 

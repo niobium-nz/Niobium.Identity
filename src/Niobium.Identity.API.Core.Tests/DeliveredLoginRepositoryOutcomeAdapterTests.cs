@@ -71,6 +71,154 @@ public sealed class DeliveredLoginRepositoryOutcomeAdapterTests
     }
 
     [TestMethod]
+    public async Task HistoricalSendMetadataObservesOnlyCompleteSameReadVersionBoundShape()
+    {
+        using Fixture fixture = new();
+        DateTimeOffset start = new(2030, 2, 3, 4, 5, 6, TimeSpan.Zero);
+        DateTimeOffset sent = start.AddMinutes(12).AddMilliseconds(123);
+        foreach ((bool recordedConsumed, int attempts) in new[] { (false, 3), (false, 0), (true, 0) })
+        {
+            Dictionary<string, object> row = HistoricalSendRow(start, sent, 4, recordedConsumed, attempts);
+            row["odata.etag"] = After;
+            fixture.ExpectRead(nameof(Login), Key, () => Success(row));
+            DeliveredLoginRead read = await fixture.Adapter.ReadLoginAsync(Key, default);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Present, read.Outcome);
+            Assert.IsNotNull(read.Snapshot);
+            Assert.AreEqual(After, read.Snapshot.Version);
+            Assert.IsFalse(read.Snapshot.CredentialsObserved);
+            Assert.IsNull(read.Snapshot.LegacyPreparation);
+            Assert.AreEqual(LegacySendMetadataShape.ObservedHistoricalWindowShape, read.LegacySendObservation.Shape);
+            LegacySendMetadata? metadata = read.LegacySendObservation.Metadata;
+            Assert.IsNotNull(metadata);
+            Assert.AreEqual(Key, metadata.Key);
+            Assert.AreEqual(read.Snapshot.Version, metadata.Version);
+            Assert.IsTrue(metadata.WindowStart.EqualsExact(start));
+            Assert.IsTrue(metadata.SentAt.EqualsExact(sent));
+            Assert.AreEqual(4, metadata.Sends);
+            Assert.AreEqual(recordedConsumed, metadata.RecordedConsumedFlag);
+            Assert.AreEqual(attempts, metadata.AttemptsLeft);
+            Assert.AreEqual(nameof(LegacySendMetadata), metadata.ToString());
+            Assert.AreEqual(nameof(LegacySendMetadataObservation), read.LegacySendObservation.ToString());
+        }
+        fixture.AssertCalls(3);
+    }
+
+    [TestMethod]
+    public async Task OmittedAndContradictoryHistoricalSendMetadataNeverBecomePreparation()
+    {
+        using Fixture fixture = new();
+        DateTimeOffset start = new(2030, 2, 3, 4, 5, 6, TimeSpan.Zero);
+        DateTimeOffset sent = start.AddMinutes(12);
+        var noFields = Row(Key);
+        fixture.ExpectRead(nameof(Login), Key, () => Success(noFields));
+        DeliveredLoginRead absent = await fixture.Adapter.ReadLoginAsync(Key, default);
+        Assert.AreEqual(LoginLifecycleReadOutcome.Present, absent.Outcome);
+        Assert.AreEqual(LegacySendMetadataShape.Unobserved, absent.LegacySendObservation.Shape);
+        Assert.IsNull(absent.LegacySendObservation.Metadata);
+        Assert.IsNull(absent.Snapshot!.LegacyPreparation);
+        var suppliedZero = Row(Key);
+        suppliedZero["Sends"] = 0; suppliedZero["AttemptsLeft"] = 0; suppliedZero["EmailChallengeConsumed"] = false;
+        fixture.ExpectRead(nameof(Login), Key, () => Success(suppliedZero));
+        var zero = await fixture.Adapter.ReadLoginAsync(Key, default);
+        Assert.AreEqual(LoginLifecycleReadOutcome.Present, zero.Outcome);
+        Assert.AreEqual(LegacySendMetadataShape.Unresolved, zero.LegacySendObservation.Shape);
+        Assert.IsNull(zero.LegacySendObservation.Metadata);
+        Assert.IsNull(zero.Snapshot!.LegacyPreparation);
+
+        Action<Dictionary<string, object>>[] contradictions =
+        [
+            row => row.Remove("WindowStart"), row => row.Remove("SentAt"), row => row.Remove("Sends"),
+            row => row.Remove("EmailChallengeConsumed"), row => row.Remove("AttemptsLeft"),
+            row => row["windowStart"] = start, row => row["sends"] = 4,
+            row => { row.Remove("WindowStart@odata.type"); row["WindowStart"] = "fictional"; },
+            row => { row.Remove("SentAt@odata.type"); row["SentAt"] = "fictional"; },
+            row => row["WindowStart"] = sent.AddTicks(1), row => row["SentAt"] = start.AddHours(1),
+            row => row["WindowStart"] = default(DateTimeOffset), row => row["SentAt"] = default(DateTimeOffset),
+            row => row["Sends"] = 0, row => row["Sends"] = -1, row => row["Sends"] = 6, row => row["Sends"] = "4",
+            row => row["EmailChallengeConsumed"] = "false", row => row["EmailChallengeConsumed"] = true,
+            row => row["AttemptsLeft"] = -1, row => row["AttemptsLeft"] = 6,
+        ];
+        foreach (var contradict in contradictions)
+        {
+            var row = HistoricalSendRow(start, sent, 4, false, 3);
+            contradict(row);
+            fixture.ExpectRead(nameof(Login), Key, () => Success(row));
+            var read = await fixture.Adapter.ReadLoginAsync(Key, default);
+            // A malformed SDK response can refuse the whole read. A positive
+            // current-row observation still cannot qualify ambiguous metadata.
+            if (read.Outcome == LoginLifecycleReadOutcome.Present)
+            {
+                Assert.AreEqual(LegacySendMetadataShape.Unresolved, read.LegacySendObservation.Shape);
+                Assert.IsNull(read.Snapshot!.LegacyPreparation);
+            }
+            else
+                Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, read.Outcome);
+            Assert.IsNull(read.LegacySendObservation.Metadata);
+        }
+        var wrongRow = HistoricalSendRow(start, sent, 4, false, 3);
+        wrongRow["RowKey"] = "fictional-other-row";
+        fixture.ExpectRead(nameof(Login), Key, () => Success(wrongRow));
+        var mismatched = await fixture.Adapter.ReadLoginAsync(Key, default);
+        Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, mismatched.Outcome);
+        Assert.AreEqual(LegacySendMetadataShape.Unobserved, mismatched.LegacySendObservation.Shape);
+        Assert.IsNull(mismatched.LegacySendObservation.Metadata);
+        var wrongVersion = HistoricalSendRow(start, sent, 4, false, 3);
+        wrongVersion["odata.etag"] = "fictional-not-an-entity-tag";
+        fixture.ExpectRead(nameof(Login), Key, () => Success(wrongVersion, Before));
+        var unqualified = await fixture.Adapter.ReadLoginAsync(Key, default);
+        Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, unqualified.Outcome);
+        Assert.AreEqual(LegacySendMetadataShape.Unobserved, unqualified.LegacySendObservation.Shape);
+        Assert.IsNull(unqualified.LegacySendObservation.Metadata);
+        fixture.ExpectRead(nameof(Login), Key, () => Failure(HttpStatusCode.NotFound, "EntityNotFound"));
+        var missing = await fixture.Adapter.ReadLoginAsync(Key, default);
+        Assert.AreEqual(LoginLifecycleReadOutcome.Missing, missing.Outcome);
+        Assert.AreEqual(LegacySendMetadataShape.Unobserved, missing.LegacySendObservation.Shape);
+        fixture.ExpectRead(nameof(Login), Key, () => Failure(HttpStatusCode.NotFound, "TableNotFound"));
+        var unknown = await fixture.Adapter.ReadLoginAsync(Key, default);
+        Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, unknown.Outcome);
+        Assert.AreEqual(LegacySendMetadataShape.Unobserved, unknown.LegacySendObservation.Shape);
+        fixture.AssertCalls(contradictions.Length + 6);
+    }
+
+    [TestMethod]
+    public async Task ResidualHistoricalSendFieldsDoNotBecomePreparationOrAlterExistingOpaqueObservation()
+    {
+        using Fixture fixture = new();
+        DateTimeOffset start = new(2030, 2, 3, 4, 5, 6, TimeSpan.Zero);
+        var row = HistoricalSendRow(start, start.AddMinutes(12), 3, false, 2);
+        row["Credentials"] = Opaque;
+        fixture.ExpectRead(nameof(Login), Key, () => Success(row));
+        var read = await fixture.Adapter.ReadLoginAsync(Key, default);
+        Assert.AreEqual(LoginLifecycleReadOutcome.Present, read.Outcome);
+        Assert.IsNotNull(read.Snapshot);
+        Assert.IsTrue(read.Snapshot.CredentialsObserved);
+        Assert.AreEqual(Opaque, read.Snapshot.Credentials);
+        Assert.IsNull(read.Snapshot.LegacyPreparation);
+        Assert.AreEqual(LegacySendMetadataShape.ObservedHistoricalWindowShape, read.LegacySendObservation.Shape);
+        Assert.AreEqual(Before, read.LegacySendObservation.Metadata!.Version);
+        row["odata.etag"] = After;
+        row["Sends"] = 4;
+        fixture.ExpectRead(nameof(Login), Key, () => Success(row));
+        var successor = await fixture.Adapter.ReadLoginAsync(Key, default);
+        Assert.AreEqual(LoginLifecycleReadOutcome.Present, successor.Outcome);
+        Assert.IsNull(successor.Snapshot!.LegacyPreparation);
+        Assert.AreEqual(After, successor.LegacySendObservation.Metadata!.Version);
+        Assert.AreEqual(4, successor.LegacySendObservation.Metadata.Sends);
+        Assert.AreEqual(3, read.LegacySendObservation.Metadata.Sends);
+        fixture.AssertCalls(2);
+    }
+
+    private static Dictionary<string, object> HistoricalSendRow(DateTimeOffset start, DateTimeOffset sent,
+        int sends, bool recordedConsumed, int attempts)
+    {
+        Dictionary<string, object> row = Row(Key);
+        row["WindowStart@odata.type"] = "Edm.DateTime"; row["WindowStart"] = start;
+        row["SentAt@odata.type"] = "Edm.DateTime"; row["SentAt"] = sent;
+        row["Sends"] = sends; row["EmailChallengeConsumed"] = recordedConsumed; row["AttemptsLeft"] = attempts;
+        return row;
+    }
+
+    [TestMethod]
     public async Task MissingRowIsDistinctFromUnavailableMalformedAndOtherKey()
     {
         using Fixture fixture = new();
@@ -129,6 +277,104 @@ public sealed class DeliveredLoginRepositoryOutcomeAdapterTests
         fixture.ExpectRead(nameof(User), userKey, () => Failure(HttpStatusCode.NotFound, "TableNotFound"));
         Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Adapter.ReadUserAsync(FictionalUser, default)).Outcome);
         fixture.AssertCalls(6);
+    }
+
+    [TestMethod]
+    public async Task ExactPositivelyObservedCreatedFlowsThroughLoginAndUserWithoutTimestampFallback()
+    {
+        using Fixture fixture = new();
+        DateTimeOffset created = new(2030, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        DateTimeOffset modified = created.AddHours(2);
+        DeliveredLoginKey userKey = new(User.BuildPartitionKey(FictionalUser), User.BuildRowKey(FictionalUser));
+        foreach (bool user in new[] { false, true })
+        {
+            var key = user ? userKey : Key;
+            string table = user ? nameof(User) : nameof(Login);
+            var row = Row(key);
+            row["Timestamp@odata.type"] = "Edm.DateTime";
+            row["Timestamp"] = modified;
+            fixture.ExpectRead(table, key, () => Success(row));
+            if (user)
+            {
+                var absent = await fixture.Adapter.ReadUserAsync(FictionalUser, default);
+                Assert.AreEqual(LoginLifecycleReadOutcome.Present, absent.Outcome);
+                Assert.IsNull(absent.ObservedCreatedAt);
+            }
+            else
+            {
+                var absent = await fixture.Adapter.ReadLoginAsync(Key, default);
+                Assert.AreEqual(LoginLifecycleReadOutcome.Present, absent.Outcome);
+                Assert.IsNotNull(absent.Snapshot);
+                Assert.IsNull(absent.Snapshot.ObservedCreatedAt);
+            }
+            row["Created@odata.type"] = "Edm.DateTime";
+            row["Created"] = created;
+            fixture.ExpectRead(table, key, () => Success(row));
+            DateTimeOffset? observed;
+            if (user)
+            {
+                var present = await fixture.Adapter.ReadUserAsync(FictionalUser, default);
+                Assert.AreEqual(LoginLifecycleReadOutcome.Present, present.Outcome);
+                observed = present.ObservedCreatedAt;
+            }
+            else
+            {
+                var present = await fixture.Adapter.ReadLoginAsync(Key, default);
+                Assert.AreEqual(LoginLifecycleReadOutcome.Present, present.Outcome);
+                Assert.IsNotNull(present.Snapshot);
+                observed = present.Snapshot.ObservedCreatedAt;
+            }
+            Assert.IsTrue(observed is DateTimeOffset time && time.EqualsExact(created));
+            Assert.AreNotEqual(modified, observed);
+        }
+        fixture.AssertCalls(4);
+    }
+
+    [TestMethod]
+    public async Task MalformedOrNoncanonicalCreatedCannotBecomePositiveOrUnobservedRead()
+    {
+        using Fixture fixture = new();
+        DeliveredLoginKey userKey = new(User.BuildPartitionKey(FictionalUser), User.BuildRowKey(FictionalUser));
+        foreach (bool user in new[] { false, true })
+        {
+            var key = user ? userKey : Key;
+            string table = user ? nameof(User) : nameof(Login);
+            foreach (bool alias in new[] { false, true })
+            {
+                var row = Row(key);
+                row[alias ? "created" : "Created"] = "fictional-wrong-type";
+                fixture.ExpectRead(table, key, () => Success(row));
+                if (user)
+                {
+                    var rejected = await fixture.Adapter.ReadUserAsync(FictionalUser, default);
+                    Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, rejected.Outcome);
+                    Assert.IsNull(rejected.ObservedCreatedAt);
+                }
+                else
+                {
+                    var rejected = await fixture.Adapter.ReadLoginAsync(Key, default);
+                    Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, rejected.Outcome);
+                    Assert.IsNull(rejected.Snapshot);
+                }
+            }
+        }
+        fixture.AssertCalls(4);
+    }
+
+    [TestMethod]
+    public async Task ExistingCredentialMergeReadbackRefusesMalformedCreationWithoutRepeatingWrite()
+    {
+        using Fixture fixture = new();
+        var winner = Row(Key);
+        winner["odata.etag"] = After;
+        winner["Credentials"] = Opaque;
+        winner["AttemptsLeft"] = 2;
+        winner["Created"] = "fictional-wrong-type";
+        fixture.ExpectWrite(HttpStatusCode.NoContent, After);
+        fixture.ExpectRead(nameof(Login), Key, () => Success(winner));
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown,
+            await fixture.Adapter.WriteCredentialAsync(Key, Before, Opaque, 2, default));
+        fixture.AssertCalls(2);
     }
 
     [TestMethod]

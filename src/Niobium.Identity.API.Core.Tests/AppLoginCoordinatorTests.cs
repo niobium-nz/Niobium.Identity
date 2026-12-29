@@ -18,6 +18,7 @@ public sealed partial class TOTPLoginLifecycleTests
         internal AppLoginSubjectObservation Factor = new(App, Candidate, AppLoginCheckOutcome.Confirmed);
         internal AppLoginAuditObservation Audit = new(App, Candidate, AppLoginAuditOutcome.RequiredWriteConfirmed);
         internal Action? AuditCallback;
+        internal Action? AppObservedCallback;
         internal Action? PolicyCallback;
         private void Observe(string item, Guid application, CancellationToken token)
         {
@@ -25,7 +26,7 @@ public sealed partial class TOTPLoginLifecycleTests
         }
         public Task<AppLoginScopeObservation> ObserveAppAsync(Guid application, CancellationToken cancellationToken)
         {
-            Observe("app", application, cancellationToken); return Task.FromResult(Scope);
+            Observe("app", application, cancellationToken); AppObservedCallback?.Invoke(); return Task.FromResult(Scope);
         }
         public Task<AppLoginPrimaryObservation> CheckUsernameAsync(Guid application, string identity, string credential, CancellationToken cancellationToken)
         {
@@ -100,6 +101,25 @@ public sealed partial class TOTPLoginLifecycleTests
         }
         Fixture empty = new(); ExistingChecks app = new();
         NoCandidate(await Evaluate(empty, app, EmailBody(false), Guid.Empty), AppLoginCandidateOutcome.Malformed); Calls(app);
+    }
+
+    [TestMethod]
+    public async Task CoordinatorConsumesOnlyTheAcceptedImmutableRequestAfterAppObservation()
+    {
+        foreach (bool reverse in new[] { false, true })
+        {
+            Fixture f = new();
+            using JsonDocument parsed = JsonDocument.Parse(UsernameBody(pair: true, reverse: reverse));
+            ExistingChecks checks = new()
+            {
+                AppObservedCallback = parsed.Dispose,
+                Policy = new(App, Candidate, AppLoginPolicyOutcome.AuthenticatorRequired, AppLoginEnrollmentEvidence.SupportedEnrolled),
+            };
+            CandidateOnly(await new AppLoginCoordinator(f.NewWorker(), checks).EvaluateInteractiveAsync(App, parsed.RootElement, default));
+            Calls(checks, "app", "username", "active", "policy", "factor", "audit");
+            Assert.AreEqual(0, f.Store.Calls.Count);
+            Assert.AreEqual(0, f.Channel.Windows.Count);
+        }
     }
 
     [TestMethod]
