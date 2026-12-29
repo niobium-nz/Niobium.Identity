@@ -310,3 +310,84 @@ cannot obtain an assertion. The test checks that the code is cleared and
 no message is sent. It creates and removes isolated local tables. Deployed
 host routing, Azure permissions and production delivery require separate
 verification.
+
+
+## Held delivered-code lifecycle (not the current registered path)
+
+The owner-approved [app login wire contract (#45)](https://github.com/niobium-nz/Niobium.Identity/issues/45#issuecomment-8143623386),
+[first-use and returning lifecycle (#46)](https://github.com/niobium-nz/Niobium.Identity/issues/46#issuecomment-8143624930),
+[legacy link recovery (#47)](https://github.com/niobium-nz/Niobium.Identity/issues/47#issuecomment-8143626339) and
+[delivered-code representation (#48)](https://github.com/niobium-nz/Niobium.Identity/issues/48#issuecomment-8143627554)
+are coordinated changes, not an alternative live sign-in route. The current
+registered email challenge and existing policy remain unchanged. The held
+[owning lifecycle](../src/Niobium.Identity.API.Core/TOTPLoginLifecycle.cs)
+uses an explicit existing-app/policy outcome, a separate supplied proof
+policy and a separate supplied delivery outcome. It neither establishes
+those dependencies nor authenticates a request or exposes a credential.
+It is not registered with the application or backed by a real store.
+
+The store boundary distinguishes positively confirmed missing, exact
+present and unknown reads, and positively confirmed, rejected and
+unknown conditional writes. The existing same-app original-domain-case
+lookup is retained only after a confirmed missing original key. Unknown,
+malformed or contradictory readback never permits that fallback. The
+actual shared adapter must first qualify the whole-host typed outcome
+contract (#40/#61). The local legacy-mode adapter merge fixture does not
+prove those read/commit semantics; the [isolated semantic generic dictionary fixture](development/repository-contracts.md#isolated-semantic-dictionary-qualification-for-held-delivered-lifecycle)
+now establishes the raw presence and typed outcomes only for its
+invented disposable loopback rows. The whole-host setting and actual
+lifecycle store binding remain unchanged. No alternate identity/app, table scan,
+provider binding, global semantic-mode activation or new entitlement is
+introduced here.
+
+The held domain stores the existing versioned `Credentials` representation
+only after a positively admitted existing policy and confirmed exact
+create/conditional write. It reads the exact winning record before using
+the separate delivery dependency, retains the original ten-minute
+validity window, and keeps the established per-app/address five-send
+hourly budget and outstanding one-minute delay. Five negative attempts
+remove the usable verifier without clearing the delay. A confirmed
+winning successful-proof write removes the verifier and the delay but
+retains the send budget. An inactive value or zero attempts alone is
+never evidence of successful proof. An unknown enqueue or conditional
+outcome is not retried here. Legacy or absent-format values can only be
+considered for a later new issuance with a positive, exact row/version
+migration preparation preserving the existing budget; no legacy proof is
+accepted, no absence or prior send budget is inferred from a supplied
+null/default, and unsupported/malformed values remain unresolved. A newly
+established issuance cannot reuse the positively observed prior operation
+identity; the existing proof policy must also provide a fresh unique
+operation identity. A malformed legacy attempt count or noncanonical,
+whitespace-padded or wildcard version cannot authorize conditional work.
+
+Only the exact successful consumption winner can proceed to an active
+User candidate after a matching consumed readback with a changed version.
+A known existing nonempty reference is never replaced. An old pending
+reservation remains pending until its exact matching, non-disabled User
+and conditional link are established. New unlinked first use creates a
+candidate only after confirmed proof, uses create-only User and exact
+conditional link operations, and checks the resulting link/User. An
+uncertain create/link is not retried or cleaned up by this path; preserve
+its evidence for reconciliation. Known missing/disabled exact linked Users
+are denied; unknown or contradictory User evidence remains unavailable,
+never an alternate account. Observe the immutable original deadline and
+cancellation before candidate allocation and each further conditional
+side effect, after awaited evidence, and before returning a candidate.
+Completion is only a candidate outcome,
+not an assertion or a final authenticated/authorized result. The existing
+owning application, active-user decision, other proof/policy requirements,
+mandatory audit and issuance boundary must be independently integrated
+and qualified before any actual use. The [held interactive coordinator](authentication/authentication-contract.md#held-owning-interactive-coordination---candidate-only)
+retains this same private window across the supplied policy and audit
+outcomes and cannot return an interactive candidate after expiry. Nothing here changes the current
+registered route, delivery provider, test inspection, storage model,
+registration/authority, audit, or assertion issuance.
+
+The [strict invented lifecycle fixtures](../src/Niobium.Identity.API.Core.Tests/TOTPLoginLifecycleTests.cs)
+exercise unknown/malformed/confirmed-absent lookup, app-scope/policy
+refusal, exact fixed-window and resend accounting, conditional readback,
+interleaved workers with one winner, first-use/returning candidates,
+expiry/replay/exhaustion, interrupted writes, legacy reservations and
+cancellation. These are nonregistered, local fictional dependencies only;
+they do not prove actual proof verification, durable read/write
+admission, hosted authentication, mailbox delivery or migration.
