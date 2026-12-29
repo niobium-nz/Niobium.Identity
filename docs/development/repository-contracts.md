@@ -154,9 +154,13 @@ not the full solution or deployed-host result. The
 [typed Profile endpoint cases](../../src/Niobium.Identity.API.Core.Tests/ProfileTypedFailureTests.cs)
 and [normal host bootstrap fixture](../../src/Niobium.Identity.API.Core.Tests/EmailDeliveryCompositionTests.cs)
 were qualified through prior normal native #52 and current #53 verification.
-This candidate must pass fresh native full verification, including all
-existing legacy/loopback regressions. The normal host fixture must still
-observe semantic/retry flags false and the shared HTTP boundary registered.
+The independently reviewed #54 current-source delivery passed both
+native Verify runs (99 Python, 165 Core, zero failures/skips) and the
+ordinary [main TEST/PROD release](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52409464985).
+The separately held lifecycle must pass fresh native full verification,
+including all existing legacy/loopback regressions, before its own
+acceptance. The normal host fixture must still observe semantic/retry
+flags false and the shared HTTP boundary registered.
 The internal legacy Profile lookup remains until actual mode adoption;
 do not conflate it with the completed public #42 marker removal or
 claim that #40/#61 are complete.
@@ -211,6 +215,139 @@ is changed. The broader held delivered representation/raw field migration
 remains separate; this fixture depends only on the current registered
 model types and signed repository API.
 
+## Isolated semantic dictionary qualification for held delivered lifecycle
+
+The [signed StorageTable 5.0.182 handoff](https://github.com/niobium-nz/Niobium/issues/61#issuecomment-8153261696)
+contains the generic strict point-read implementation. The held delivered
+lifecycle needs exact raw field presence, not just defaulted CLR properties.
+The [typed model loopback fixtures](../../src/Niobium.Identity.API.Core.Tests/DeliveredCredentialTableCompatibilityTests.cs)
+show that an omitted old pending flag and explicit false become the same
+value after typed `Login` projection in both isolated modes. Do not turn
+that default into positive evidence. The subsequent
+[isolated semantic generic dictionary fixture](../../src/Niobium.Identity.API.Core.Tests/SemanticDeliveredRepositoryCompatibilityTests.cs)
+uses the existing `CloudTableRepository<Dictionary<string, object>>` with
+only its own explicitly enabled local loopback factory in semantic mode.
+It neither replaces nor configures any registered application factory.
+
+The actual disposable emulator fixture verifies that the signed generic
+point retrieval retains the exact row keys and `odata.etag`, and distinct
+omitted, explicitly present false/true/empty/zero and malformed raw
+property types for invented Login and User records. Its point read returns
+null for positively confirmed absence in an existing table, and a typed
+unavailable/not-applicable failure for the missing table, while cancelled
+reads remain cancellation. The framework itself owns the same-client,
+exact-key confirmation for the emulator's ambiguous ResourceNotFound;
+there is no application-specific query or alternate provider selection.
+
+A sparse dictionary merge using just its proven exact ETag and intended
+credential/attempt fields changes the ETag and retains the omitted legacy
+markers, existing User and unrelated fields. The old ETag and a duplicate
+create-only attempt fail with the typed stale/duplicate and explicit
+not-committed outcomes in this fixture, whose local SDK retries are zero
+and whose factory accurately reports single attempts. The exact signed
+repository obtains a partition-scoped Query client for reads and uses its
+existing Add/Update permission requests for writes; the write factory calls
+have no partition override. This is existing package behavior, not a new
+permission or a qualification of deployed grants. These observations
+support a later reviewed generic-store binding; they do not establish that
+absent or malformed fields have an agreed business meaning, actual account
+activity/authority, a real credential or production storage outcome.
+
+The application's `ReportSemanticFailures` setting remains off. The
+held explicit lifecycle outcome port is not registered or bound to a real
+store. Actual #40/#61 whole-host option and all active callers, configured
+factory, dependency and authentication/audit boundaries, migration and
+normal native acceptance still require coordinated qualification.
+
+### Held unregistered delivered-login outcome facet
+
+The [partial outcome facet](../../src/Niobium.Identity.API.Core/DeliveredLoginRepositoryOutcomeAdapter.cs)
+uses the same supplied existing Table factory for two exact generic
+repositories with the existing Login and User table names. It is not
+registered, not an implementation of the full lifecycle store, and does
+not select an application, authorize a caller or verify credentials.
+The owning caller must still qualify a stable effective factory and the
+selected app/mailbox or linked User. Both semantic and single-attempt
+metadata must be positively observed before a request and after an
+awaited result; missing/false metadata or observed drift refuses. The
+factory flags alone do not independently prove a custom provider's actual
+retry behavior or configured authority.
+
+The existing signed full point read, with no field projection, may
+return a known missing row. A missing table, denied/uncertain read,
+wrong key or invalid version does not establish absence. Exact raw
+field names and types preserve explicit false/true, missing flags,
+empty/nonempty GUIDs and malformed values; a missing or malformed
+credential remains unobserved at this facet rather than authorizing a
+fresh budget. No legacy preparation is synthesized. The User projection
+only represents the exact selected row and observed disabled/marker
+fields; neither presence nor missing disabled establishes an active User.
+
+For the existing conditional update, the facet projects only the selected
+key, one exact canonical nonempty quoted ASCII entity tag (standard
+strong or weak, never a wildcard, list, surrounding whitespace or
+unnamed version) and already supplied nonempty opaque
+representation and bounded attempt count. The generic repository performs
+one conditional merge and the signed SDK uses a PATCH. The signed
+`EntityDictionary` keeps the response ETag as an entity property; the
+generic dictionary conversion copies only dictionary entries. Its normal
+return therefore does not prove a new observed version or stored fields.
+After a positive acknowledgement the facet performs one same-key qualified
+point read: only a changed valid ETag and exact intended opaque fields
+permit a confirmed outcome. This is current field evidence, not a
+causal proof of linkage, unchanged unrelated fields, or authority. The
+full owning lifecycle must still perform its own exact readback and
+marker/identity checks. Only the existing typed stale-version and
+not-committed outcome is rejected; other failure, drift or mismatched
+readback is unavailable/unknown, while cancellation remains cancellation.
+None permits a new write, alternate key, or retry. The shared repository retains its own exact-key
+confirmation rule for an ambiguous point 404.
+
+The [strict fictional source fixture](../../src/Niobium.Identity.API.Core.Tests/DeliveredLoginRepositoryOutcomeAdapterTests.cs)
+uses the actual signed .182 generic repository and SDK, zero local SDK
+retries, a fixed non-forwarding in-memory response handler at an invented
+.invalid endpoint and an inert literal required by the SDK constructor.
+No signed or usable access credential, real row, external network,
+provider, normal host, or real login is used. It observes 8 selected tests
+of factory refusal, raw presence, exact read key, missing vs unavailable,
+wrong/malformed evidence, sparse conditional request, acknowledgement
+readback, stale/uncertain outcome, cancellation, single-tag refusal before client acquisition and observed mode drift.
+It does not establish the deployed factory's stability, permissions, or
+whole-host semantic acceptance.
+
+Create/reserve/link and actual legacy budget preparation remain separate.
+The current typed Login create writes a default false pending flag, while
+the held lifecycle's new-row contract requires positively absent legacy
+markers. Generic dictionary create does not automatically assign the
+typed `ITrackable.Created` timestamp. The existing held port supplies
+no separately agreed creation timestamp. Do not infer marker absence,
+invent a timestamp, adopt a legacy budget or bind a partial facet as the
+complete store until those owning contracts and acceptance are resolved.
+
+### Isolated representation-specific typed model parity
+
+The existing typed-model fixtures now run the same invented non-null
+overwrite/null merge control and raw legacy pending-field cases under
+explicit legacy false and isolated semantic true metadata. The legacy
+client retains its ordinary SDK defaults; the local semantic client
+uses zero retries and accurately reports a single-attempt write.
+The stale exact version refuses in both modes (ordinary SDK 412 in
+legacy; typed stale-version/not-committed in semantic). Neither mode
+turns the typed default into raw storage evidence.
+
+The prior exact held source-subset harness compiled Release with zero
+warnings/errors on .NET 10.0.405 using the same signed .182/.178 graph
+and MSTest.TestFramework 4.3.3. Its six selected local methods passed,
+including four representation-specific cases described above and two
+current-model cases that were subsequently extracted into the independent
+[current typed model fixture](../../src/Niobium.Identity.API.Core.Tests/CurrentTrackableRepositoryCompatibilityTests.cs)
+and delivered in #54. This reconciliation preserves both representation-
+specific methods in [DeliveredCredentialTableCompatibilityTests](../../src/Niobium.Identity.API.Core.Tests/DeliveredCredentialTableCompatibilityTests.cs)
+and removes only the now-duplicated current-model method. The exact owned
+loopback was terminated and all 81 previously restored archive signatures
+were verified. These are retained local adapter results, not a new native
+run of the held lifecycle or actual configured mode/authority acceptance.
+
 ## Coordinated host configuration and typed adoption gate
 
 The owner approved [environment-neutral runtime configuration (#36)](https://github.com/niobium-nz/Niobium.Identity/issues/36#issuecomment-8143497733),
@@ -220,7 +357,7 @@ The intended configuration is owned by deployment and the normal provider,
 not by requests, token claims or a deployment name. These are linked
 implementation/acceptance gates, not an instruction to remove the current
 authority checks before the configured binding and isolation are qualified.
-The [held named discovery-client correction](../authentication/profile-workload-trust.md#rule-workload)
+The current [#54 named discovery-client correction](../authentication/profile-workload-trust.md#rule-workload)
 removes its independent deployment-name retry branch; no other runtime
 branch, provider, privilege, actual setting, or route is changed here.
 
@@ -300,10 +437,11 @@ repository fixtures remain separate evidence.
    scope](https://github.com/niobium-nz/Niobium/issues/61#issuecomment-8143526465)
    permits current Profile and active-caller qualification before the
    broader login redesign when all existing active boundaries qualify;
-   do not make #45 alone a prerequisite to #40/#61. The selected package
-   and actual route metadata under #38 require their own normal native
-   TEST qualification and release impact review. This source does not
-   change actual route, authority or deployed host binding.
+   do not make #45 alone a prerequisite to #40/#61. The selected TEST package and actual route metadata under #38 have
+   normal native qualification and main release evidence; the final
+   environment-neutral package, corresponding ordinary selected PROD
+   route and descriptor/startup simplification remain separate. This held
+   source does not change actual route, authority or deployed host binding.
 4. Before #40/#61 can close, establish the actual same standard factory and
    full resolved package graph, exact application caller behavior and
    Functions error boundary. Cover present/confirmed missing rows, missing
@@ -315,12 +453,14 @@ repository fixtures remain separate evidence.
    [active-caller preparation](#active-caller-preparation-before-semantic-mode-adoption),
    [isolated positive Profile comparison](#isolated-positive-profile-endpoint-comparison)
    and [current typed-model comparison](#isolated-current-typed-loginuser-model-comparison)
-   are concrete local evidence, not whole-host acceptance. The separately
-   held raw storage/credential lifecycle evidence is not included in
-   this current-model source. Prove the actual effective semantic/retry setting in the
+   are concrete local and current-source native evidence, not whole-host
+   acceptance. The separate raw storage/credential lifecycle evidence is
+   included only as unregistered held source and isolated fixtures in
+   this reconciliation, not a real store binding or authorization decision.
+   Prove the actual effective semantic/retry setting in the
    reviewed host and native tests before removing the legacy Profile lookup;
    do not enable a global/library option or infer acceptance from local
    adapter success. Actual configuration, role, provider, runtime activation,
    deployment and real account operations are outside this held source.
 
-This candidate implements the independent named-client correction and prepares the selected-artifact TEST qualification. The actual standard authority/binding migration under #37, configured host semantic adoption under #40/#61, broader login lifecycle and consumer acceptance remain open. No active semantic-mode or authority change.
+Current #54 delivered the independent named-client correction and selected-artifact TEST qualification; normal main TEST and PROD both succeeded. The separately held lifecycle source here remains unregistered. Actual standard authority/binding migration under #37, configured host semantic adoption under #40/#61, broader login lifecycle and consumer acceptance remain open. No active semantic-mode or authority change.

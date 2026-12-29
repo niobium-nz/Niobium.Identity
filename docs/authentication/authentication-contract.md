@@ -4,12 +4,12 @@
 
 <a id="observed-authentication-api-not-a-new-oauth-endpoint"></a>
 
-## Authenticate at /auth
+## Current deployed authentication at /auth
 
 <a id="rule-login"></a>
 
 <!-- rule:login -->
-Preserve the /auth Basic envelope, registered password and email handlers and bearer response header. Resolve an active user before issuance. Validate the signature, issuer, lifetime, single exact App ID audience, matching GroupSid and nonempty user Sid. Keep credentials out of URLs and logs.
+Until the coordinated #45 migration is reviewed and accepted, preserve the current /auth Basic envelope, registered password and email handlers and bearer response header. Resolve an active user before issuance. Validate the signature, issuer, lifetime, single exact App ID audience, matching GroupSid and nonempty user Sid. Keep credentials out of URLs and logs.
 <!-- /rule -->
 
 The [Authenticate Function](../../src/Niobium.Identity.API.Server/Authenticate.cs)
@@ -48,7 +48,7 @@ sets and exposes `Authorization` without setting a cache directive.
 Verify the issuer response separately from the consumer's `/token` cache
 policy. Use clients configured to request no-store and reject redirects.
 
-## Service-owned challenge flow - required target
+## Service-owned challenge flow - current deployed contract
 
 ```mermaid
 sequenceDiagram
@@ -76,6 +76,106 @@ Keep the result bound to the original browser transaction. Never put
 credentials or assertions in a query string, log or analytics event.
 Verify [production delivery](../production-email-setup.md) separately.
 The current TEST implementation uses [private Login inspection](../email-registration.md#test-inspection). The [corrected shared delivery target](../development/messaging-reuse.md) requires real isolated TEST delivery after the reviewed migration; do not treat current inspection as provider delivery evidence.
+
+## Approved interactive request structure - pending coordinated migration
+
+The [#45 agreed request contract](https://github.com/niobium-nz/Niobium.Identity/issues/45#issuecomment-8143623386)
+defines the future app-scoped POST and deliberately differs from the current
+deployed challenge flow above. Update the shared framework clients, Identity,
+Invoicing, Portal, fixtures and route acceptance together; the current routes,
+handlers, models and clients are not migrated by this source slice.
+
+The internal [interactive body shape validator](../../src/Niobium.Identity.API.Core/InteractiveLoginRequestShape.cs)
+classifies an already parsed JSON object into the four canonical structures:
+a single email entry requesting delivery by omitting its credential, a single
+email entry supplying a six-ASCII-digit string, one username and nonblank
+password entry, or username and authenticator entries in either order. It
+checks the entire array and requires the exact canonical camel-case property
+names and lower-case kind names; duplicate properties (including equivalent
+JSON-escaped names), malformed decoded Unicode, unknown fields, competing
+entries, null, blank or numeric credentials and unsupported combinations are
+refused with a fixed result. It does not modify or
+return the supplied strings. The
+[fictional tests](../../src/Niobium.Identity.API.Core.Tests/InteractiveLoginRequestShapeTests.cs)
+cover complete-set classification and refused structure.
+
+This is neither a parser of HTTP requests nor a proof verifier. Valid JSON
+parsing with bounded body size, the route application, transport headers,
+mixed-input refusal, mailbox/username validity, policy, credential and active
+account verification, durable writes and delivery belong to the future
+coordinated handler. A structural shape is not permission, authentication
+success, a prompt, accepted delivery or an assertion. No current route,
+authorization, login handler, storage behavior, provider or production
+configuration is changed by the classifier. See the
+[shared messaging design](../development/messaging-reuse.md) and owning
+[#47](https://github.com/niobium-nz/Niobium.Identity/issues/47)
+and [#48](https://github.com/niobium-nz/Niobium.Identity/issues/48) before that
+migration. Preserve the existing consumer's transaction controls and legacy
+pending-row recovery until their coordinated acceptance; no new route or
+compatibility switch is activated here.
+
+### Held owning interactive coordination - candidate only
+
+The internal [app-login coordinator](../../src/Niobium.Identity.API.Core/AppLoginCoordinator.cs)
+is a held, nonregistered implementation of the agreed complete-set ordering.
+It receives an already parsed interactive body and the existing selected
+app context; it does not parse or admit HTTP requests, activate the new
+route, or accept a client-selected app, User, policy or continuation.
+It runs the exact shape validator before any dependency, and separately
+requires a positively observed existing app admission. The current Basic
+handlers, route and their registered dependencies remain unchanged.
+
+Email delivery uses the [held delivered-code lifecycle](../email-registration.md#held-delivered-code-lifecycle-not-the-current-registered-path)
+and can only produce an internal acceptance outcome, without a User,
+additional proof, audit or assertion. Verification can only continue
+from its exact successful conditional-consumption and linked active User
+candidate. The original established email window is carried privately;
+policy and final audit cannot renew it. Expiry before audit prevents that
+call; expiry during an already-started audit preserves its outcome but
+cannot produce an interactive candidate.
+
+For username and optional authenticator, the held coordinator receives
+explicit supplied outcomes corresponding to the existing
+[password handler](../../src/Niobium.Identity.API.Core/PasswordLoginRequestHandler.cs),
+[active-account and audit boundary](../../src/Niobium.Identity.API.Core/AuthenticationDomain.cs)
+and intended current trusted policy. It preserves exact password text,
+checks the primary first independent of pair order, and requires exact
+selected app and nonempty matching User evidence. Current policy is
+observed for each complete request. A further-proof prompt is possible
+only for a positively supported enrolled method required by policy and
+only for the approved username shape. Every supplied authenticator proof
+must be checked against that same app and primary User even if it was
+optional; no alternate primary, partial success, saved state, enrollment,
+new location policy or credential verifier is provided here. Unsupported,
+denied, unknown or contradictory evidence cannot produce a candidate.
+Email is not silently expanded to an unapproved combined shape.
+
+Only after all supplied proof, active-account and current-policy outcomes
+are positive can the held flow call the existing audit boundary once. A
+required write must be confirmed. The current server's no-IP case can be
+represented as an explicit no-write disposition only from the existing
+trusted context, not inferred from missing/default/uncertain evidence or
+supplied by a client. Reject, uncertain, misbound and cancelled outcomes
+cannot produce a candidate. The candidate is an internal correlated app
+and User only. It is not an HTTP 200, assertion, session, authorization,
+header or token and does not call a token builder. The actual existing
+policy, credential and audit adapters, final assertion and current
+active-account checks at that boundary, bodyless bearer validation (no
+renewal), request-mode/content-type/header/query/no-store validation,
+registered route and consumer migration all require separate coherent
+implementation and acceptance. No production authentication or provider
+is changed by this held slice.
+
+The [strict fictional coordinator tests](../../src/Niobium.Identity.API.Core.Tests/AppLoginCoordinatorTests.cs)
+exercise both valid pair orders, repeated independent requests, invalid
+optional proof, unavailable enrollment, app/subject mismatch, inactive
+and uncertain evidence, no mixed-request effects, delivery versus
+verification, and audit/cancellation/expiry. They use only invented values
+and explicitly supplied fakes; no actual credentials, stored rows, login,
+authority, assertion, transport, or audit is accessed. The held additive
+shared request and owning structural classifier also agree byte-for-byte
+on the five invented wire vectors; this is not a signed release, transport
+activation, hosted consumer acceptance or completed #45 migration.
 
 ## Assertion contract
 

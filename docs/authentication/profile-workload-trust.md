@@ -58,7 +58,7 @@ the named HTTP client disables redirects. Test refresh and rollover
 independently in the target environment.
 
 Under the owner-approved [environment-neutral client correction (#36)](https://github.com/niobium-nz/Niobium.Identity/issues/36#issuecomment-8143497733),
-the held [named discovery registration](../../src/Niobium.Identity.API.Core/DependencyModule.Discovery.cs)
+the current [named discovery registration](../../src/Niobium.Identity.API.Core/DependencyModule.Discovery.cs)
 keeps the current hosted standard resilience pipeline regardless of the
 deployment name and explicitly disables automatic retry for unsafe HTTP
 methods. The previous registered source selected resilience by development
@@ -70,7 +70,7 @@ checks remain unchanged. It is not the interactive credential POST client;
 this change must not enable retry for such requests.
 
 The [isolated named registration tests](../../src/Niobium.Identity.API.Core.Tests/DiscoveryHttpClientRegistrationTests.cs)
-compose the actual held registration and signed resilience dependency with
+compose the actual registration and signed resilience dependency with
 five fictional environment names. They inspect the genuine primary without
 calling it and retain its redirect prohibition. A test-only in-memory
 handler inside resilience never forwards; an invented metadata GET has two
@@ -82,9 +82,14 @@ assemblies. All 124 restored public archive signatures were verified;
 the exact resolved current Core/Abstractions graphs and selected assets
 matched the previously verified unchanged local build. No network,
 true discovery, assertion, real token or provider was accessed by the
-fictional cases. The held source still requires full native review and
-qualification and does not change the deployed runtime, configured Table
-or Service Bus authority, or the [remaining host configuration migration](../development/repository-contracts.md#coordinated-host-configuration-and-typed-adoption-gate).
+fictional cases. The current [#54 delivery](https://github.com/niobium-nz/Niobium.Identity/pull/54)
+passed both native Verify runs (99 Python, 165 Core, no failures/skips)
+including the named-client tests, and the ordinary
+[main TEST and PROD release](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52409464985)
+succeeded. This is source, fixture and normal release evidence, not a
+live OIDC refresh/rollover test or a change to configured Table or Service
+Bus authority. The [remaining host configuration migration](../development/repository-contracts.md#coordinated-host-configuration-and-typed-adoption-gate)
+is separate.
 
 ### Consumer adapter checks
 

@@ -71,6 +71,104 @@ and [provider and consumer responsibilities](https://github.com/niobium-nz/Niobi
 for the design history. The [current policy](identity-profile-environments.md#profile-grants)
 supersedes earlier proposals to store client-to-partition pairs.
 
+## Legacy registration marker evidence - before the coordinated migration
+
+The owner-approved [#47 recovery design](https://github.com/niobium-nz/Niobium.Identity/issues/47#issuecomment-8143626339)
+and [#48 model design](https://github.com/niobium-nz/Niobium.Identity/issues/48#issuecomment-8143627554)
+retain completed Login-to-User links and require separate classification of
+old pending, partially created and unresolved rows before retiring the
+marker-aware writers/readers. The existing implementation is unchanged: a
+nonempty `Login.User` on a pending row can be a *reservation*, not a
+completed link. The current nonnullable `RegistrationPending` model alone
+cannot distinguish an absent stored flag from explicit false; the
+[actual shared mapper](https://github.com/niobium-nz/Niobium/blob/398a6c511eaf6dfcf256d30ff4d2c5cb75c51fb5/Niobium.Database.StorageTable/DBEntityHelper.cs)
+assigns observed stored properties and does not reconstruct missing markers.
+
+The internal [legacy registration evidence classifier](../src/Niobium.Identity.API.Core/LegacyRegistrationEvidence.cs)
+takes explicit field presence and supplied User read evidence only. It
+returns a fixed evidence shape, not a new link, an authorization or a
+migration action. A known missing field is distinct from a malformed or unobserved field and
+from the default value. An intentionally inapplicable User read is also
+explicitly supplied; a confirmed absence is not an uncertain or unobserved read. Both positive and
+absent User observations must name the exact requested User ID.
+
+| Evidence shape | Interpretation for a future inventory |
+| --- | --- |
+| Explicit empty Login.User, no marker, missing/false flag | Unlinked-shaped evidence only; no account decision or new ID. |
+| Missing flag and marker, nonempty Login.User with matching User read | Pre-marker-shaped reference; preserve it, without inferring actual chronology. |
+| Explicit false, nonempty Login.User with matching User read | Nonpending-shaped reference; preserve it. Retain a present Login marker that differs from or is absent on the User separately; several Logins may reference one User. |
+| Explicit true, valid marker, empty Login.User and no User observation | Pending without reservation, not a committed link. |
+| Explicit true, valid marker and nonempty reservation, confirmed User absence or exact User/marker agreement | Two separate pending evidence shapes; neither is a committed link. |
+| Missing/invalid or contradictory required evidence, mismatched/unknown User | Unresolved; preserve the evidence and existing reference, never infer absence, replacement or completion. |
+
+[Fictional tests](../src/Niobium.Identity.API.Core.Tests/LegacyRegistrationEvidenceTests.cs)
+exercise these distinctions and never access storage. A future actual
+inventory must separately prove row/key provenance, complete projections,
+read outcome and consistency, preserve unresolved evidence, and use the
+actual adapter for compatibility and interruption checks. The classifier
+does not validate an active account, credentials or authority. It neither
+reads nor changes a Login/User, and does not change the current marker-aware
+recovery, model, runtime registration or migration state.
+
+## Versioned delivered-credential representation - pending coordinated adoption
+
+Under [#48](https://github.com/niobium-nz/Niobium.Identity/issues/48#issuecomment-8143627554),
+the owning delivered-code lifecycle must preserve its already established
+private operation identity, original UTC issuance instant and send budget in
+the existing `Login.Credentials` string, alongside only its protected verifier
+when one is usable. The current model and all readers/writers remain
+unchanged. Username and other kinds retain their own representations; the
+codec cannot establish the owning Login kind, application or identity.
+
+The internal [versioned representation](../src/Niobium.Identity.API.Core/DeliveredCredentialRepresentation.cs)
+uses an explicit JSON format discriminator and version, with immutable
+supplied operation/issuance/window/count and explicit nullable resend-not-before metadata. The stored instants must
+explicitly specify UTC and fit the timestamp precision without truncation.
+Version 1 checks the
+canonical opaque 64-hex-digit shape used by the current protected verifier,
+not its cryptographic protection or provenance. A raw code is not that
+shape. The current accepted issuance window/count must be internally
+consistent; the representation does not read a clock, derive or renew an
+expiry, establish an issuance or apply rate/attempt policy. The actual
+owning lifecycle must establish the protected value independently.
+
+A known representation without a usable verifier serializes a **non-null**
+outer string retaining the same metadata and an explicit null inner verifier.
+A no-usable representation may retain the resend delay (for example, after
+exhaustion) or explicitly omit it in the successful-proof write candidate.
+Only the owning verified conditional write establishes success; neither
+shape infers that outcome. It has no success flag or attempts property; `AttemptsLeft` remains the
+separate intended model field. A supplied null outer value, supplied empty outer value, unrecognized/legacy
+value, unsupported version and malformed known format are distinct read
+shapes; none is converted, adopted or treated as proof. Supplied null or
+empty text does not establish physical storage absence or provenance.
+A valid known representation is only structural evidence, never a
+verification result or migration action. Do not log or expose the value,
+identity, timestamps or verifier.
+
+The [fictional representation tests](../src/Niobium.Identity.API.Core.Tests/DeliveredCredentialRepresentationTests.cs)
+cover exact shape, round trip, absence and malformed/foreign/unknown cases.
+No actual credential is generated, verified, read, persisted or transmitted;
+current registered callers, credential verification, account linkage and
+legacy recovery are unchanged. The additional
+[local repository adapter compatibility fixture](../src/Niobium.Identity.API.Core.Tests/DeliveredCredentialTableCompatibilityTests.cs)
+uses only invented rows in the explicitly enabled disposable loopback Table
+emulator and the existing shared adapter in legacy default mode. It checks
+the actual null-merge control versus explicit non-null representation
+overwrite, stale ETag rejection, preserved other fields, and raw missing
+marker versus explicit false despite the typed default. A pending reserved
+User remains pending-shaped evidence. This does not test real credentials,
+actual account/authorization decisions or a data migration. The [held owning lifecycle and strict fictional concurrency/interruption tests](email-registration.md#held-delivered-code-lifecycle-not-the-current-registered-path)
+consume the representation through explicit read/write outcomes. The
+[additional isolated semantic generic dictionary fixture](development/repository-contracts.md#isolated-semantic-dictionary-qualification-for-held-delivered-lifecycle)
+qualifies exact raw field-presence preservation, distinct row/table
+absence outcomes and sparse conditional merge in the disposable local
+emulator without materializing omitted legacy flags. Neither fixture
+establishes a registered outcome-port binding, production read authority
+or real business/credential state. Actual owning policy/audit, whole-host semantic qualification,
+legacy inventory and consumer migration remain separate gates before
+changing the model or activating any new path.
+
 Any future rename of legacy public members requires its own compatibility
 rollout preserving lookup ranges, normalization, serialized values and
 the consumed Profile and OpenID APIs. Exercise old and new keys using the
