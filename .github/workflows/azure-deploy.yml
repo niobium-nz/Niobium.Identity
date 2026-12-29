@@ -102,7 +102,7 @@ jobs:
             if [[ -n "$setting" ]]; then export "$setting"; fi
           done <<< "$registration"
           case "$IDENTITY_SELECTED_PACKAGE_MODE" in
-            test-required)
+            test-required|prod-required)
               export IDENTITY_SELECTED_PACKAGE_DIR
               IDENTITY_SELECTED_PACKAGE_DIR="$(mktemp -d "${RUNNER_TEMP:?}/identity-selected.XXXXXXXX")"
               export IDENTITY_SELECTED_PACKAGE_AZD
@@ -111,10 +111,6 @@ jobs:
               python3 scripts/identity_selected_package.py prepare
               "$IDENTITY_SELECTED_PACKAGE_AZD" package niobiumidentity --output-path "$IDENTITY_SELECTED_PACKAGE_DIR/identity.zip" --no-prompt
               python3 scripts/identity_selected_package.py select
-              ;;
-            prod-legacy)
-              [[ "$AZURE_ENV_NAME" == "prod" ]] || { echo "Identity package qualification mode is invalid." >&2; exit 1; }
-              azd package --no-prompt
               ;;
             *)
               echo "Identity package qualification mode is invalid." >&2
@@ -131,14 +127,10 @@ jobs:
           python3 scripts/email_registration.py --ensure-key
           python3 scripts/email_registration.py --verify
           case "$IDENTITY_SELECTED_PACKAGE_MODE" in
-            test-required)
+            test-required|prod-required)
               python3 scripts/identity_selected_package.py workflow-predeploy
               "$IDENTITY_SELECTED_PACKAGE_AZD" deploy niobiumidentity --from-package "$IDENTITY_SELECTED_PACKAGE_DIR/identity.zip" --no-prompt
               python3 scripts/identity_selected_package.py complete
-              ;;
-            prod-legacy)
-              [[ "$AZURE_ENV_NAME" == "prod" ]] || { echo "Identity package qualification mode is invalid." >&2; exit 1; }
-              azd deploy --no-prompt
               ;;
             *)
               echo "Identity package qualification mode is invalid." >&2
@@ -202,7 +194,7 @@ jobs:
           AZURE_LOCATION: 'westus2'
           AZURE_RESOURCE_GROUP: 'rg-niobium-identity-prod'
           AZURE_ENV_NAME: 'prod'
-          IDENTITY_SELECTED_PACKAGE_MODE: 'prod-legacy'
+          IDENTITY_SELECTED_PACKAGE_MODE: 'prod-required'
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID || secrets.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID || secrets.AZURE_SUBSCRIPTION_ID }}
           CUSTOM_DOMAIN_NAME: ${{ secrets.CUSTOM_DOMAIN_NAME }}

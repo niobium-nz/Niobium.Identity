@@ -87,7 +87,7 @@ class IdentityEnvironmentTests(unittest.TestCase):
             self.assertNotIn("TRUSTEDPROFILECLIENTS__", job)
             self.assertNotRegex(job, r"(?:vars|secrets)\.\w+_PROFILE_")
         self.assertIn("run: *publish", prod)
-        self.assertLess(test.index("grants=$(python3 scripts/profile_grants.py)"), test.index("azd package"))
+        self.assertLess(test.index("grants=$(python3 scripts/profile_grants.py)"), test.index('"$IDENTITY_SELECTED_PACKAGE_AZD" package niobiumidentity'))
         self.assertIn('export "$setting"', test)
 
     def test_normal_pipelines_use_mandatory_azd_hooks(self):
@@ -95,7 +95,7 @@ class IdentityEnvironmentTests(unittest.TestCase):
         self.assertEqual(len(jobs), 2)
         publish = jobs[0].split("run: &publish |", 1)[1]
         self.assertEqual(1, jobs[1].count("run: *publish"))
-        for stage, mode, job in zip(("test", "prod"), ("test-required", "prod-legacy"), jobs):
+        for stage, mode, job in zip(("test", "prod"), ("test-required", "prod-required"), jobs):
             lines = [s.strip() for s in job.splitlines()]
             self.assertTrue(f"AZURE_ENV_NAME: '{stage}'" in lines, "Publish step must pin its tier.")
             self.assertTrue(f"AZURE_RESOURCE_GROUP: '{self.policy[stage]['resourceGroup']}'" in lines, "Publish step must pin its resource group.")
@@ -110,23 +110,27 @@ class IdentityEnvironmentTests(unittest.TestCase):
         self.assertTrue(package_case < package_end < provision < deploy_case < deploy_end)
         named_package = lines.index('"$IDENTITY_SELECTED_PACKAGE_AZD" package niobiumidentity '
                                     '--output-path "$IDENTITY_SELECTED_PACKAGE_DIR/identity.zip" --no-prompt')
-        legacy_package = lines.index("azd package --no-prompt")
-        self.assertTrue(package_case < named_package < legacy_package < package_end)
+        self.assertNotIn("azd package --no-prompt", lines)
+        self.assertTrue(package_case < named_package < package_end)
+        self.assertEqual("python3 scripts/identity_selected_package.py prepare", lines[named_package - 1])
+        self.assertEqual("python3 scripts/identity_selected_package.py select", lines[named_package + 1])
         self.assertEqual(["python3 scripts/profile_grants.py --reconcile", "else"], lines[provision+1:provision+3])
         self.assertEqual(["python3 scripts/profile_grants.py --verify", "fi",
                           "python3 scripts/email_registration.py --ensure-key", "python3 scripts/email_registration.py --verify"],
                          lines[deploy_case-4:deploy_case])
         named_deploy = lines.index('"$IDENTITY_SELECTED_PACKAGE_AZD" deploy niobiumidentity '
                                    '--from-package "$IDENTITY_SELECTED_PACKAGE_DIR/identity.zip" --no-prompt')
-        legacy_deploy = lines.index("azd deploy --no-prompt")
-        self.assertTrue(deploy_case < named_deploy < legacy_deploy < deploy_end)
-        for start, first, second, end in ((package_case, named_package, legacy_package, package_end),
-                                         (deploy_case, named_deploy, legacy_deploy, deploy_end)):
-            self.assertEqual("test-required)", lines[start+1])
-            self.assertIn("prod-legacy)", lines[first+1:second])
-            self.assertIn('[[ "$AZURE_ENV_NAME" == "prod" ]] || { echo "Identity package qualification mode is invalid." >&2; exit 1; }',
-                          lines[first+1:second])
-            self.assertIn("exit 1", lines[second+1:end])
+        self.assertNotIn("azd deploy --no-prompt", lines)
+        self.assertTrue(deploy_case < named_deploy < deploy_end)
+        self.assertEqual("python3 scripts/identity_selected_package.py workflow-predeploy", lines[named_deploy-1])
+        self.assertEqual("python3 scripts/identity_selected_package.py complete", lines[named_deploy+1])
+        for start, command, end in ((package_case, named_package, package_end),
+                                    (deploy_case, named_deploy, deploy_end)):
+            self.assertEqual("test-required|prod-required)", lines[start+1])
+            refusal = lines.index("*)", command + 1, end)
+            self.assertIn("exit 1", lines[refusal+1:end])
+            self.assertNotIn("prod-legacy)", lines[start:end])
+        self.assertIn("if: github.ref == 'refs/heads/main'", jobs[1])
         cfg = (self.root / "azure.yaml").read_text().split("\ninfra:",1)[0]
         self.assertNotIn("continueOnError", cfg)
         pre = re.search(r"  preprovision:\n    - shell: sh\n      run: ([^\n]+)\n    - shell: pwsh\n      run: ./infra/scripts/SetAppSettings.ps1", cfg)

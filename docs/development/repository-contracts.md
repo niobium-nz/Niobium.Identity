@@ -454,13 +454,13 @@ repository fixtures remain separate evidence.
    [isolated positive Profile comparison](#isolated-positive-profile-endpoint-comparison)
    and [current typed-model comparison](#isolated-current-typed-loginuser-model-comparison)
    are concrete local and current-source native evidence, not whole-host
-   acceptance. The separate raw storage/credential lifecycle evidence is
-   included only as unregistered held source and isolated fixtures in
-   this reconciliation, not a real store binding or authorization decision.
+   acceptance. The separate raw storage/credential lifecycle evidence was merged in
+   #55 as unregistered source and isolated fixtures, not a real store
+   binding or authorization decision.
    Prove the actual effective semantic/retry setting in the
    reviewed host and native tests before removing the legacy Profile lookup;
    do not enable a global/library option or infer acceptance from local
    adapter success. Actual configuration, role, provider, runtime activation,
    deployment and real account operations are outside this held source.
 
-Current #54 delivered the independent named-client correction and selected-artifact TEST qualification; normal main TEST and PROD both succeeded. The separately held lifecycle source here remains unregistered. Actual standard authority/binding migration under #37, configured host semantic adoption under #40/#61, broader login lifecycle and consumer acceptance remain open. No active semantic-mode or authority change.
+Released #54 delivered the independent named-client correction and selected-artifact TEST qualification. The succeeding #55 [normal main release](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52419067777) also passed both TEST and PROD with actual provision skipped, preserving the current TEST selected path, legacy PROD path and registered default-off semantics. Its merged lifecycle groundwork remains unregistered. The corresponding held #38 PROD selected-artifact proposal retains all existing mandatory checks but will select the ordinary workflow-change provisioning detector in a future main release; separate exact acceptance is required. Actual standard authority/binding migration under #37, configured host semantic adoption under #40/#61, broader login lifecycle and consumer acceptance remain open. No active semantic-mode or authority change.

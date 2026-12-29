@@ -1,4 +1,4 @@
-"""Held TEST-only selected package evidence. Never deploys, provisions or authenticates."""
+"""Tier-bound selected package evidence. Never deploys, provisions or authenticates."""
 import hashlib
 import json
 import os
@@ -27,6 +27,7 @@ COMMIT = "d277f37ccfe19749cae4b21bd72fc0fbf19c4f5c"
 BINARY_SHA256 = "47280b59b6d3b34436f42b426ab1001e65244cca216be3f48248fba2013310ce"
 SERVICE = "niobiumidentity"
 MODE = "IDENTITY_SELECTED_PACKAGE_MODE"
+REQUIRED_MODES = {"test-required": "test", "prod-required": "prod"}
 DIRECTORY = "IDENTITY_SELECTED_PACKAGE_DIR"
 BINARY = "IDENTITY_SELECTED_PACKAGE_AZD"
 RECORD_LIMIT = 8192
@@ -201,22 +202,24 @@ def probe_cli(binary, state):
 def required_mode(root, env, action):
     mode = env.get(MODE, "")
     marker = root / MARKER
-    if mode == "test-required":
-        check(env.get("AZURE_ENV_NAME") == "test")
-        return True
-    if mode == "prod-legacy":
-        check(env.get("AZURE_ENV_NAME") == "prod")
-    else:
-        check(mode == "")
-    # A missing hook environment must not turn an owned selected-package
-    # run into an unqualified developer/legacy path.
+    tier = REQUIRED_MODES.get(mode)
+    if tier is not None:
+        check(env.get("AZURE_ENV_NAME") == tier and env.get("GITHUB_JOB") == tier)
+        check(tier != "prod" or env.get("GITHUB_REF") == "refs/heads/main")
+        return tier
+    check(mode == "")
+    # Only an ordinary unqualified developer hook with no selected-package
+    # or GitHub run context may skip this evidence. Neither hosted tier may
+    # silently use a legacy mode, even if its hook lost every marker field.
     check(absent(marker) and not env.get(DIRECTORY) and not env.get(BINARY))
+    check(not any(env.get(key) for key in ("GITHUB_ACTIONS", "GITHUB_RUN_ID", "GITHUB_JOB", "GITHUB_RUN_ATTEMPT")))
     check(action in ("project-predeploy", "service-predeploy"))
-    return False
+    return None
 
 
 def prepare(root, env, *, binding=run_binding, probe=probe_cli):
-    check(required_mode(root, env, "prepare"))
+    tier = required_mode(root, env, "prepare")
+    check(tier is not None)
     state, directory = private_state(env)
     marker = root / MARKER
     check(absent(marker) and not any(state.iterdir()))
@@ -228,27 +231,43 @@ def prepare(root, env, *, binding=run_binding, probe=probe_cli):
     probe(binary, state)
     check(identity(binary, BINARY_LIMIT) == before and private_directory(state) == directory
           and absent(state / PACKAGE) and absent(state / "prepared.json"))
-    context = {"binding": binding(root, env), "directory": directory, "state": str(state),
+    context = {"binding": binding(root, env), "tier": tier, "directory": directory, "state": str(state),
                "binary": str(binary), "binaryIdentity": before, "version": VERSION, "commit": COMMIT}
     write_record(state / "prepared.json", context)
     write_record(marker, context)
     print(f"Identity selected package CLI {VERSION} commit {COMMIT}, SHA256 {before['sha256']}; required flags verified.")
     run = context["binding"]
     print(f"Identity selected package source {run['source']}, run {run['run']}, attempt {run['attempt']}, "
-          f"job {run['job']}, service {run['service']}.")
+          f"job {run['job']}, service {run['service']}, tier {tier}.")
 
 
 def context_for(root, env, *, binding=run_binding):
+    tier = required_mode(root, env, "context")
+    check(tier is not None)
     state, directory = private_state(env)
     context = read_record(root / MARKER)
     check(context == read_record(state / "prepared.json")
-          and set(context) == {"binding", "directory", "state", "binary", "binaryIdentity", "version", "commit"})
-    check(context["binding"] == binding(root, env) and context["directory"] == directory
+          and set(context) == {"binding", "tier", "directory", "state", "binary", "binaryIdentity", "version", "commit"})
+    check(context["tier"] == tier and context["binding"] == binding(root, env) and context["directory"] == directory
           and context["state"] == str(state) and context["version"] == VERSION and context["commit"] == COMMIT)
     binary = exact_path(env[BINARY])
     check(context["binary"] == str(binary) and context["binaryIdentity"]["sha256"] == BINARY_SHA256
           and identity(binary, BINARY_LIMIT) == context["binaryIdentity"])
     return state, context
+
+
+def projection_tier(path, expected, tier):
+    # The ordinary projection hook still owns the descriptor's full schema,
+    # resource and workload validation. Independently bind only its exact
+    # existing tier field to the selected bytes/epoch and private job context.
+    with held_regular(path, MAX_DESCRIPTOR_BYTES, DESCRIPTOR_MODE) as (file, size):
+        info = os.fstat(file.fileno())
+        check(info.st_uid == os.getuid() and list(file_epoch(info)) == expected["epoch"])
+        raw = file.read(MAX_DESCRIPTOR_BYTES + 1)
+        check(len(raw) == size and hashlib.sha256(raw).hexdigest() == expected["sha256"])
+        value = decode_json(raw, MAX_DESCRIPTOR_BYTES)
+        check(type(value) is dict and value.get("stage") == tier
+              and all(key == "stage" or key.casefold() != "stage" for key in value))
 
 
 def selection_for(root, state, context, existing=None):
@@ -262,6 +281,7 @@ def selection_for(root, state, context, existing=None):
     check(not stat.S_IMODE(selected["package"]["epoch"][2]) & 0o022)
     if existing is not None:
         check(selected == existing)
+    projection_tier(projection, selected["projection"], context["tier"])
     verify_package(package, projection, selected["package"]["sha256"])
     check(identity(package, MAX_PACKAGE_BYTES, owner=True) == selected["package"]
           and identity(projection, MAX_DESCRIPTOR_BYTES, DESCRIPTOR_MODE, owner=True) == selected["projection"])
