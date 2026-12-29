@@ -885,9 +885,1919 @@ public sealed class DeliveredLoginRepositoryOutcomeAdapterTests
         fixture.CheckCalls(1, 0, missingResponses: 1);
     }
 
+    // Ordinary absent delivery row only. The existing lifecycle selects
+    // one key and receives predetermined invented scope and opaque values.
+    // No User allocation, verification, account creation, binding or provider.
+    private sealed class MissingDeliveryComposition : IDisposable
+    {
+        internal static readonly Guid Application = ExistingDeliveryComposition.Application;
+        internal const string Mailbox = ExistingDeliveryComposition.Mailbox;
+        internal static readonly DeliveredLoginKey SelectedKey = ExistingDeliveryComposition.SelectedKey;
+        internal static readonly DateTimeOffset Start = ExistingDeliveryComposition.Start;
+        internal static readonly DateTimeOffset Created = Start.AddSeconds(1);
+        internal static readonly SuppliedDeliveredProof Supplied = ExistingDeliveryComposition.Supplied;
+        internal static readonly string Replacement = DeliveredCredentialRepresentation.FromEstablished(
+            Supplied.OperationId, Start, Start, 1, Start.AddMinutes(1), Supplied.ProtectedVerifier).Serialize();
+
+        internal readonly Fixture Repository = new(SelectedKey);
+        internal readonly Mock<IDeliveredLoginLifecycleStore> Store = new(MockBehavior.Strict);
+        internal readonly Mock<IDeliveredLoginProofPolicy> Policy = new(MockBehavior.Strict);
+        internal readonly Mock<IMessagingBroker<NotifyCommand>> Broker = new(MockBehavior.Strict);
+        internal readonly CancellationTokenSource Cancellation = new();
+        internal readonly ExistingDeliveryComposition.CompositionClock Clock = new();
+        internal TOTPLoginLifecycle Flow { get; }
+        internal CancellationToken Token => Cancellation.Token;
+        private DeliveredLoginRead? first;
+
+        internal MissingDeliveryComposition()
+        {
+            Store.Setup(x => x.ReadLoginAsync(SelectedKey, Token))
+                .Returns(async () =>
+                {
+                    var observed = await Repository.Adapter.ReadLoginAsync(SelectedKey, Token);
+                    first ??= observed;
+                    return observed;
+                });
+            Store.Setup(x => x.CreateLoginAsync(SelectedKey, Replacement, 5, Created, Token))
+                .Returns(() => Repository.Adapter.CreateLoginAsync(SelectedKey, first, Replacement, 5, Created, Token));
+            Policy.Setup(x => x.ObserveExistingScope(Application)).Returns(LoginLifecycleScope.Admitted);
+            Policy.Setup(x => x.AcquireIssuancePermit()).Returns(LoginLifecyclePermit.Granted);
+            Policy.Setup(x => x.Establish(SelectedKey, Start))
+                .Callback(() => Clock.Now = Created).Returns(Supplied);
+            Flow = new(Store.Object, Policy.Object, new DeliveredNotificationChannel(Broker.Object, Clock),
+                Clock, () => throw new InvalidOperationException("Ordinary delivery cannot allocate a User."));
+        }
+
+        internal void ExpectOriginal(string error = "EntityNotFound") =>
+            Repository.ExpectRead(nameof(Login), SelectedKey, () => Failure(HttpStatusCode.NotFound, error));
+
+        internal void ExpectCreate(HttpStatusCode status = HttpStatusCode.NoContent, string? error = null,
+            bool lostResponse = false, Action? during = null) =>
+            Repository.ExpectCreate(Replacement, 5, Created, status, error, lostResponse, during);
+
+        internal static Dictionary<string, object> LoginRow()
+        {
+            var row = Row(SelectedKey);
+            row["odata.etag"] = After;
+            row["User@odata.type"] = "Edm.Guid"; row["User"] = Guid.Empty;
+            row["Created@odata.type"] = "Edm.DateTime"; row["Created"] = Created;
+            row["Credentials"] = Replacement; row["AttemptsLeft"] = 5;
+            return row;
+        }
+
+        internal void ExpectRetained(Action<Dictionary<string, object>>? change = null, Action? during = null) =>
+            Repository.ExpectRead(nameof(Login), SelectedKey, () =>
+            {
+                var row = LoginRow();
+                change?.Invoke(row);
+                during?.Invoke();
+                return Success(row);
+            });
+
+        internal Task<AppLoginLifecycleResult> Request() => Flow.RequestEmailAsync(Application, Mailbox, Token);
+
+        internal void VerifyCalls(int sdkCalls, int reads, int creates, int supplied, int sends, int lostResponses = 0)
+        {
+            Repository.AssertCalls(sdkCalls, lostResponses);
+            Repository.Factory.Verify(f => f.CreateClientAsync(It.Is<IEnumerable<DatabasePermissions>>(
+                p => p.SequenceEqual(new[] { DatabasePermissions.Add })), nameof(Login), null, Token), Times.Exactly(creates));
+            Repository.Factory.Verify(f => f.CreateClientAsync(It.Is<IEnumerable<DatabasePermissions>>(
+                p => p.SequenceEqual(new[] { DatabasePermissions.Query })), nameof(Login), SelectedKey.Partition, Token),
+                Times.Exactly(sdkCalls - creates));
+            Store.Verify(x => x.ReadLoginAsync(SelectedKey, Token), Times.Exactly(reads));
+            Store.Verify(x => x.CreateLoginAsync(SelectedKey, Replacement, 5, Created, Token), Times.Exactly(creates));
+            Store.VerifyNoOtherCalls();
+            Policy.Verify(x => x.ObserveExistingScope(Application), Times.Once);
+            Policy.Verify(x => x.AcquireIssuancePermit(), Times.Once);
+            Policy.Verify(x => x.Establish(SelectedKey, Start), Times.Exactly(supplied));
+            Policy.VerifyNoOtherCalls();
+            Broker.Verify(x => x.EnqueueAsync(It.IsAny<IEnumerable<MessagingEntry<NotifyCommand>>>(), Token), Times.Exactly(sends));
+            Broker.VerifyNoOtherCalls();
+        }
+
+        public void Dispose()
+        {
+            Cancellation.Dispose();
+            Repository.Dispose();
+        }
+    }
+
+    [TestMethod]
+    public async Task OrdinaryCreateFacetRequiresExactPositiveMissingObservationAndSuppliedCreation()
+    {
+        using Fixture fixture = new(MissingDeliveryComposition.SelectedKey);
+        var key = MissingDeliveryComposition.SelectedKey;
+        var created = MissingDeliveryComposition.Created;
+        fixture.ExpectRead(nameof(Login), key, () => Failure(HttpStatusCode.NotFound, "EntityNotFound"));
+        var missing = await fixture.Adapter.ReadLoginAsync(key, default);
+        Assert.AreEqual(LoginLifecycleReadOutcome.Missing, missing.Outcome);
+        var invalid = new (DeliveredLoginRead? Absence, string Opaque, int Attempts, DateTimeOffset Created)[]
+        {
+            (null, Opaque, 5, created),
+            (missing with { Requested = new(key.Partition, "other-fictional-row") }, Opaque, 5, created),
+            (missing with { Outcome = LoginLifecycleReadOutcome.Unknown }, Opaque, 5, created),
+            (missing with { Outcome = LoginLifecycleReadOutcome.Present }, Opaque, 5, created),
+            (missing with { Snapshot = new(key, Before, LegacyGuidField.Present(Guid.Empty),
+                LegacyPendingField.Missing, LegacyGuidField.Missing, true, Opaque, 5, ObservedCreatedAt: created) },
+                Opaque, 5, created),
+            (missing with { LegacySendObservation = new(LegacySendMetadataShape.Unresolved) }, Opaque, 5, created),
+            (missing, "", 5, created), (missing, Opaque, 0, created),
+            (missing, Opaque, 5, default), (missing, Opaque, 5, created.ToOffset(TimeSpan.FromHours(1))),
+        };
+        foreach (var item in invalid)
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Adapter.CreateLoginAsync(key,
+                item.Absence, item.Opaque, item.Attempts, item.Created, default));
+        fixture.Mode = false;
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Adapter.CreateLoginAsync(key, missing, Opaque, 5, created, default));
+        fixture.Mode = true; fixture.Single = false;
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Adapter.CreateLoginAsync(key, missing, Opaque, 5, created, default));
+        fixture.Single = true;
+        using CancellationTokenSource cancelled = new();
+        cancelled.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => fixture.Adapter.CreateLoginAsync(key, missing, Opaque, 5, created, cancelled.Token));
+        fixture.AssertCalls(1);
+        fixture.Factory.Verify(f => f.CreateClientAsync(It.Is<IEnumerable<DatabasePermissions>>(
+            p => p.SequenceEqual(new[] { DatabasePermissions.Add })), nameof(Login), null, It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task OrdinaryMissingDeliveryComposesActualSignedCreateReadbackAndOneCapturingChannel()
+    {
+        using MissingDeliveryComposition fixture = new();
+        fixture.ExpectOriginal();
+        fixture.ExpectCreate();
+        fixture.ExpectRetained();
+        fixture.ExpectRetained(during: () => fixture.Clock.Now = MissingDeliveryComposition.Start.AddMinutes(2));
+        fixture.Broker.Setup(x => x.EnqueueAsync(It.IsAny<IEnumerable<MessagingEntry<NotifyCommand>>>(), fixture.Token))
+            .Callback<IEnumerable<MessagingEntry<NotifyCommand>>, CancellationToken>((entries, token) =>
+            {
+                var entry = entries.Single();
+                Assert.AreEqual(MissingDeliveryComposition.Supplied.OperationId, entry.ID);
+                Assert.AreEqual(TimeSpan.FromMinutes(8), entry.TimeToLive);
+                Assert.AreEqual(fixture.Token, token);
+                Assert.IsNull(entry.Schedule);
+                fixture.Repository.AssertCalls(4);
+            }).Returns(Task.CompletedTask);
+        var result = await fixture.Request();
+        Assert.AreEqual(LoginLifecycleStatus.DeliveryAccepted, result.Status);
+        Assert.IsNull(result.User);
+        fixture.VerifyCalls(4, 2, 1, 1, 1);
+    }
+
+    [TestMethod]
+    public async Task OrdinaryMissingDeliveryNeverCreatesFromUnknownOrAdoptsDuplicateOrUncertainInsert()
+    {
+        using (MissingDeliveryComposition fixture = new())
+        {
+            fixture.ExpectOriginal("TableNotFound");
+            Assert.AreEqual(LoginLifecycleStatus.Unavailable, (await fixture.Request()).Status);
+            fixture.VerifyCalls(1, 1, 0, 0, 0);
+        }
+        foreach (var (status, error, expected) in new[]
+        {
+            (HttpStatusCode.Conflict, "EntityAlreadyExists", LoginLifecycleStatus.Limited),
+            (HttpStatusCode.ServiceUnavailable, "ServerBusy", LoginLifecycleStatus.Unavailable),
+        })
+        {
+            using MissingDeliveryComposition fixture = new();
+            fixture.ExpectOriginal();
+            fixture.ExpectCreate(status, error);
+            Assert.AreEqual(expected, (await fixture.Request()).Status);
+            fixture.VerifyCalls(2, 1, 1, 1, 0);
+        }
+        using (MissingDeliveryComposition fixture = new())
+        {
+            fixture.ExpectOriginal();
+            fixture.ExpectCreate(lostResponse: true);
+            Assert.AreEqual(LoginLifecycleStatus.Unavailable, (await fixture.Request()).Status);
+            fixture.VerifyCalls(2, 1, 1, 1, 0, lostResponses: 1);
+        }
+    }
+
+    [TestMethod]
+    public async Task OrdinaryMissingDeliveryRefusesIncompleteOrContradictoryCreateReadbackWithoutSending()
+    {
+        Action<Dictionary<string, object>>[] changes =
+        [
+            row => { row.Remove("User"); row.Remove("User@odata.type"); },
+            row => row["User"] = FictionalUser,
+            row => row["RegistrationPending"] = false,
+            row => row["registrationPending"] = false,
+            row => { row["RegistrationID"] = FictionalMarker; row["RegistrationID@odata.type"] = "Edm.Guid"; },
+            row => { row.Remove("Created"); row.Remove("Created@odata.type"); },
+            row => row["Created"] = MissingDeliveryComposition.Created.AddSeconds(1),
+            row => row["Credentials"] = Opaque,
+            row => row["AttemptsLeft"] = 4,
+            row => row["Sends"] = 1,
+            row => row["odata.etag"] = "*",
+            row => row["RowKey"] = "other-fictional-row",
+        ];
+        foreach (var change in changes)
+        {
+            using MissingDeliveryComposition fixture = new();
+            fixture.ExpectOriginal();
+            fixture.ExpectCreate();
+            fixture.ExpectRetained(change);
+            Assert.AreEqual(LoginLifecycleStatus.Unavailable, (await fixture.Request()).Status);
+            fixture.VerifyCalls(3, 1, 1, 1, 0);
+        }
+        using (MissingDeliveryComposition fixture = new())
+        {
+            fixture.ExpectOriginal();
+            fixture.ExpectCreate();
+            fixture.ExpectRetained();
+            fixture.ExpectRetained(row => row["Created"] = MissingDeliveryComposition.Created.AddSeconds(1));
+            Assert.AreEqual(LoginLifecycleStatus.Unavailable, (await fixture.Request()).Status);
+            fixture.VerifyCalls(4, 2, 1, 1, 0);
+        }
+    }
+
+    [TestMethod]
+    public async Task OrdinaryMissingDeliveryCannotSendAfterExpiryOrQualificationDrift()
+    {
+        using (MissingDeliveryComposition fixture = new())
+        {
+            fixture.ExpectOriginal();
+            fixture.ExpectCreate();
+            fixture.ExpectRetained();
+            fixture.ExpectRetained(during: () => fixture.Clock.Now = MissingDeliveryComposition.Start.AddMinutes(10));
+            Assert.AreEqual(LoginLifecycleStatus.Unavailable, (await fixture.Request()).Status);
+            fixture.VerifyCalls(4, 2, 1, 1, 0);
+        }
+        using (MissingDeliveryComposition fixture = new())
+        {
+            fixture.ExpectOriginal();
+            fixture.ExpectCreate(during: () => fixture.Repository.Single = false);
+            Assert.AreEqual(LoginLifecycleStatus.Unavailable, (await fixture.Request()).Status);
+            fixture.VerifyCalls(2, 1, 1, 1, 0);
+        }
+    }
+
+    [TestMethod]
+    public async Task OrdinaryMissingDeliveryCallerCancellationAfterCreateNeverRepeatsOrSends()
+    {
+        using MissingDeliveryComposition fixture = new();
+        fixture.ExpectOriginal();
+        fixture.ExpectCreate();
+        fixture.ExpectRetained(during: () => fixture.Cancellation.Cancel());
+        var canceled = await Assert.ThrowsAsync<OperationCanceledException>(() => fixture.Request());
+        Assert.AreEqual(fixture.Token, canceled.CancellationToken);
+        fixture.VerifyCalls(3, 1, 1, 1, 0);
+    }
+
+    // Ordinary persistence pair only. The invented Login observation is
+    // supplied as the already qualified consumed snapshot for these tests;
+    // no lifecycle proof method, verifier, issuer or account authority runs.
+    private sealed class OrdinaryUserLinkComposition : IDisposable
+    {
+        internal static readonly DeliveredLoginKey SelectedKey = MissingDeliveryComposition.SelectedKey;
+        internal static readonly DeliveredLoginKey CandidateKey = new(
+            User.BuildPartitionKey(FictionalUser), User.BuildRowKey(FictionalUser));
+        internal static readonly DateTimeOffset LoginCreated = MissingDeliveryComposition.Start.AddDays(-1);
+        internal static readonly DateTimeOffset UserCreated = MissingDeliveryComposition.Created;
+        internal readonly Fixture Repository = new(SelectedKey);
+        internal readonly CancellationTokenSource Cancellation = new();
+        internal CancellationToken Token => Cancellation.Token;
+        internal bool ExplicitFalse { get; init; }
+
+        internal Dictionary<string, object> LoginRow(bool linked)
+        {
+            var row = Row(SelectedKey);
+            row["odata.etag"] = linked ? After : Before;
+            row["User@odata.type"] = "Edm.Guid"; row["User"] = linked ? FictionalUser : Guid.Empty;
+            row["Created@odata.type"] = "Edm.DateTime"; row["Created"] = LoginCreated;
+            row["Credentials"] = Opaque; row["AttemptsLeft"] = 0;
+            if (ExplicitFalse) row["RegistrationPending"] = false;
+            return row;
+        }
+
+        internal static Dictionary<string, object> UserRow()
+        {
+            var row = Row(CandidateKey);
+            row["Disabled"] = false;
+            row["Created@odata.type"] = "Edm.DateTime"; row["Created"] = UserCreated;
+            return row;
+        }
+
+        internal async Task<DeliveredLoginSnapshot> ObserveOriginal()
+        {
+            Repository.ExpectRead(nameof(Login), SelectedKey, () => Success(LoginRow(linked: false)));
+            var observed = await Repository.Adapter.ReadLoginAsync(SelectedKey, Token);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Present, observed.Outcome);
+            Assert.IsNotNull(observed.Snapshot);
+            return observed.Snapshot;
+        }
+
+        internal void ExpectUserCreate(HttpStatusCode status = HttpStatusCode.NoContent, string? error = null,
+            bool lostResponse = false, Action? during = null) =>
+            Repository.ExpectUserCreate(CandidateKey, UserCreated, status, error, lostResponse, during);
+
+        internal void ExpectUserRead(Action<Dictionary<string, object>>? change = null, Action? during = null) =>
+            Repository.ExpectRead(nameof(User), CandidateKey, () =>
+            {
+                var row = UserRow(); change?.Invoke(row); during?.Invoke(); return Success(row);
+            });
+
+        internal Task<LoginLifecycleWriteOutcome> Create(DeliveredLoginSnapshot expected) =>
+            Repository.Adapter.CreateUserAsync(expected, FictionalUser, null, UserCreated, Token);
+
+        internal async Task<(LoginLifecycleWriteOutcome Outcome, DeliveredUserRead User)> ConfirmedCreate(DeliveredLoginSnapshot expected)
+        {
+            ExpectUserCreate();
+            ExpectUserRead();
+            var result = await Create(expected);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed, result);
+            ExpectUserRead();
+            var candidate = await Repository.Adapter.ReadUserAsync(FictionalUser, Token);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Present, candidate.Outcome);
+            return (result, candidate);
+        }
+
+        internal void ExpectLink(HttpStatusCode status = HttpStatusCode.NoContent, string? error = null,
+            bool lostResponse = false, Action? during = null) =>
+            Repository.ExpectLink(FictionalUser, status, error, lostResponse, during);
+
+        internal void ExpectLinkedRead(Action<Dictionary<string, object>>? change = null, Action? during = null) =>
+            Repository.ExpectRead(nameof(Login), SelectedKey, () =>
+            {
+                var row = LoginRow(linked: true); change?.Invoke(row); during?.Invoke(); return Success(row);
+            });
+
+        internal Task<LoginLifecycleWriteOutcome> Link(DeliveredLoginSnapshot expected,
+            LoginLifecycleWriteOutcome createOutcome, DeliveredUserRead observed) =>
+            Repository.Adapter.LinkUserAsync(expected, FictionalUser, null, createOutcome, observed, UserCreated, Token);
+
+        internal void VerifyCalls(int readsLogin, int createsUser, int readsUser, int links, int lostResponses = 0)
+        {
+            Repository.AssertCalls(readsLogin + createsUser + readsUser + links, lostResponses);
+            Repository.Factory.Verify(f => f.CreateClientAsync(It.Is<IEnumerable<DatabasePermissions>>(
+                p => p.SequenceEqual(new[] { DatabasePermissions.Add })), nameof(User), null, Token), Times.Exactly(createsUser));
+            Repository.Factory.Verify(f => f.CreateClientAsync(It.Is<IEnumerable<DatabasePermissions>>(
+                p => p.SequenceEqual(new[] { DatabasePermissions.Query })), nameof(User), CandidateKey.Partition, Token), Times.Exactly(readsUser));
+            Repository.Factory.Verify(f => f.CreateClientAsync(It.Is<IEnumerable<DatabasePermissions>>(
+                p => p.SequenceEqual(new[] { DatabasePermissions.Query })), nameof(Login), SelectedKey.Partition, Token), Times.Exactly(readsLogin));
+            Repository.Factory.Verify(f => f.CreateClientAsync(It.Is<IEnumerable<DatabasePermissions>>(
+                p => p.SequenceEqual(new[] { DatabasePermissions.Update })), nameof(Login), null, Token), Times.Exactly(links));
+        }
+
+        public void Dispose()
+        {
+            Cancellation.Dispose();
+            Repository.Dispose();
+        }
+    }
+
+    [TestMethod]
+    public async Task OrdinaryUserLinkPairUsesCreateOnlyAndOriginalConditionalVersionWithSeparateReadbacks()
+    {
+        foreach (bool explicitFalse in new[] { false, true })
+        {
+            using OrdinaryUserLinkComposition fixture = new() { ExplicitFalse = explicitFalse };
+            var original = await fixture.ObserveOriginal();
+            var (creation, candidate) = await fixture.ConfirmedCreate(original);
+            fixture.ExpectLink();
+            fixture.ExpectLinkedRead();
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed, await fixture.Link(original, creation, candidate));
+            // Separate owning observation only, not an authentication result.
+            fixture.ExpectLinkedRead();
+            var retained = await fixture.Repository.Adapter.ReadLoginAsync(OrdinaryUserLinkComposition.SelectedKey, fixture.Token);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Present, retained.Outcome);
+            Assert.IsNotNull(retained.Snapshot);
+            Assert.AreEqual(After, retained.Snapshot.Version);
+            Assert.AreEqual(LegacyGuidField.Present(FictionalUser), retained.Snapshot.User);
+            Assert.AreEqual(original.Pending, retained.Snapshot.Pending);
+            Assert.AreEqual(original.Registration, retained.Snapshot.Registration);
+            Assert.AreEqual(original.Credentials, retained.Snapshot.Credentials);
+            Assert.AreEqual(original.AttemptsLeft, retained.Snapshot.AttemptsLeft);
+            Assert.IsTrue(retained.Snapshot.ObservedCreatedAt!.Value.EqualsExact(OrdinaryUserLinkComposition.LoginCreated));
+            fixture.ExpectUserRead();
+            var finalUser = await fixture.Repository.Adapter.ReadUserAsync(FictionalUser, fixture.Token);
+            Assert.AreEqual(FictionalUser, finalUser.UserId);
+            Assert.IsFalse(finalUser.Disabled!.Value);
+            Assert.IsTrue(finalUser.ObservedCreatedAt!.Value.EqualsExact(OrdinaryUserLinkComposition.UserCreated));
+            fixture.VerifyCalls(3, 1, 3, 1);
+        }
+    }
+
+    [TestMethod]
+    public async Task OrdinaryUserCreateRefusesUnqualifiedOrLegacyShapeBeforeObtainingAdditionalClient()
+    {
+        using OrdinaryUserLinkComposition fixture = new();
+        var original = await fixture.ObserveOriginal();
+        var created = OrdinaryUserLinkComposition.UserCreated;
+        DeliveredLoginSnapshot?[] invalid =
+        [
+            null, original with { Version = "*" },
+            original with { User = LegacyGuidField.Missing },
+            original with { User = LegacyGuidField.Present(FictionalMarker) },
+            original with { Pending = LegacyPendingField.True },
+            original with { Pending = LegacyPendingField.Unobserved },
+            original with { Registration = LegacyGuidField.Present(FictionalMarker) },
+            original with { CredentialsObserved = false },
+            original with { Credentials = null }, original with { AttemptsLeft = 1 },
+            original with { ObservedCreatedAt = default(DateTimeOffset) },
+        ];
+        foreach (var input in invalid)
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown,
+                await fixture.Repository.Adapter.CreateUserAsync(input, FictionalUser, null, created, fixture.Token));
+        foreach (var (id, marker, creation) in new (Guid, Guid?, DateTimeOffset)[]
+        {
+            (Guid.Empty, null, created), (FictionalUser, FictionalMarker, created),
+            (FictionalUser, Guid.Empty, created), (FictionalUser, null, default),
+            (FictionalUser, null, created.ToOffset(TimeSpan.FromHours(1))),
+        })
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown,
+                await fixture.Repository.Adapter.CreateUserAsync(original, id, marker, creation, fixture.Token));
+        fixture.Repository.Single = false;
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Create(original));
+        fixture.VerifyCalls(1, 0, 0, 0);
+    }
+
+    [TestMethod]
+    public async Task OrdinaryUserCreateNeverAdoptsDuplicateOrUncertainInsert()
+    {
+        foreach (var (status, error, expected) in new[]
+        {
+            (HttpStatusCode.Conflict, "EntityAlreadyExists", LoginLifecycleWriteOutcome.Rejected),
+            (HttpStatusCode.ServiceUnavailable, "ServerBusy", LoginLifecycleWriteOutcome.Unknown),
+        })
+        {
+            using OrdinaryUserLinkComposition fixture = new();
+            var original = await fixture.ObserveOriginal();
+            fixture.ExpectUserCreate(status, error);
+            Assert.AreEqual(expected, await fixture.Create(original));
+            fixture.VerifyCalls(1, 1, 0, 0);
+        }
+        using (OrdinaryUserLinkComposition fixture = new())
+        {
+            var original = await fixture.ObserveOriginal();
+            fixture.ExpectUserCreate(lostResponse: true);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Create(original));
+            fixture.VerifyCalls(1, 1, 0, 0, lostResponses: 1);
+        }
+    }
+
+    [TestMethod]
+    public async Task OrdinaryUserCreateNeedsPositiveExactCandidateReadback()
+    {
+        Action<Dictionary<string, object>>[] changes =
+        [
+            row => row.Remove("Disabled"), row => row["Disabled"] = true,
+            row => row["RowKey"] = User.BuildRowKey(FictionalMarker),
+            row => { row["RegistrationID@odata.type"] = "Edm.Guid"; row["RegistrationID"] = FictionalMarker; },
+            row => { row.Remove("Created"); row.Remove("Created@odata.type"); },
+            row => row["Created"] = OrdinaryUserLinkComposition.UserCreated.AddSeconds(1),
+            row => row["odata.etag"] = "*",
+        ];
+        foreach (var change in changes)
+        {
+            using OrdinaryUserLinkComposition fixture = new();
+            var original = await fixture.ObserveOriginal();
+            fixture.ExpectUserCreate(); fixture.ExpectUserRead(change);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Create(original));
+            fixture.VerifyCalls(1, 1, 1, 0);
+        }
+    }
+
+    [TestMethod]
+    public async Task OrdinaryLinkRefusesUnconfirmedCreationWrongCandidateOrInvalidOriginalBeforeUpdate()
+    {
+        using OrdinaryUserLinkComposition fixture = new();
+        var original = await fixture.ObserveOriginal();
+        var (creation, candidate) = await fixture.ConfirmedCreate(original);
+        foreach (var failed in new[] { LoginLifecycleWriteOutcome.Unknown, LoginLifecycleWriteOutcome.Rejected })
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Link(original, failed, candidate));
+        DeliveredUserRead[] invalid =
+        [
+            candidate with { Requested = FictionalMarker },
+            candidate with { UserId = FictionalMarker },
+            candidate with { Outcome = LoginLifecycleReadOutcome.Unknown },
+            candidate with { Disabled = null }, candidate with { Disabled = true },
+            candidate with { Registration = LegacyGuidField.Present(FictionalMarker) },
+            candidate with { ObservedCreatedAt = null },
+            candidate with { ObservedCreatedAt = OrdinaryUserLinkComposition.UserCreated.AddSeconds(1) },
+        ];
+        foreach (var input in invalid)
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Link(original, creation, input));
+        foreach (var input in new[]
+        {
+            original with { Version = "*" }, original with { User = LegacyGuidField.Present(FictionalMarker) },
+            original with { Pending = LegacyPendingField.True }, original with { Registration = LegacyGuidField.Present(FictionalMarker) },
+        })
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Link(input, creation, candidate));
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown,
+            await fixture.Repository.Adapter.LinkUserAsync(original, FictionalUser, FictionalMarker, creation,
+                candidate, OrdinaryUserLinkComposition.UserCreated, fixture.Token));
+        fixture.Repository.Mode = false;
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Link(original, creation, candidate));
+        fixture.VerifyCalls(1, 1, 2, 0);
+    }
+
+    [TestMethod]
+    public async Task OrdinaryLinkNeverReappliesOriginalTransitionAfterStaleOrUncertainWrite()
+    {
+        foreach (var (status, error, expected) in new[]
+        {
+            (HttpStatusCode.PreconditionFailed, "UpdateConditionNotSatisfied", LoginLifecycleWriteOutcome.Rejected),
+            (HttpStatusCode.ServiceUnavailable, "ServerBusy", LoginLifecycleWriteOutcome.Unknown),
+        })
+        {
+            using OrdinaryUserLinkComposition fixture = new();
+            var original = await fixture.ObserveOriginal();
+            var (creation, candidate) = await fixture.ConfirmedCreate(original);
+            fixture.ExpectLink(status, error);
+            Assert.AreEqual(expected, await fixture.Link(original, creation, candidate));
+            fixture.VerifyCalls(1, 1, 2, 1);
+        }
+        using (OrdinaryUserLinkComposition fixture = new())
+        {
+            var original = await fixture.ObserveOriginal();
+            var (creation, candidate) = await fixture.ConfirmedCreate(original);
+            fixture.ExpectLink(lostResponse: true);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Link(original, creation, candidate));
+            fixture.VerifyCalls(1, 1, 2, 1, lostResponses: 1);
+        }
+    }
+
+    [TestMethod]
+    public async Task OrdinaryLinkRequiresChangedVersionAndPreservesExactOriginalObservedState()
+    {
+        Action<Dictionary<string, object>>[] changes =
+        [
+            row => row["odata.etag"] = Before, row => row["User"] = FictionalMarker,
+            row => row["RegistrationPending"] = false,
+            row => { row["RegistrationID@odata.type"] = "Edm.Guid"; row["RegistrationID"] = FictionalMarker; },
+            row => row["Credentials"] = "other-fictional-opaque", row => row["AttemptsLeft"] = 1,
+            row => row["Created"] = OrdinaryUserLinkComposition.LoginCreated.AddSeconds(1),
+            row => { row.Remove("Created"); row.Remove("Created@odata.type"); },
+        ];
+        foreach (var change in changes)
+        {
+            using OrdinaryUserLinkComposition fixture = new();
+            var original = await fixture.ObserveOriginal();
+            var (creation, candidate) = await fixture.ConfirmedCreate(original);
+            fixture.ExpectLink(); fixture.ExpectLinkedRead(change);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Link(original, creation, candidate));
+            fixture.VerifyCalls(2, 1, 2, 1);
+        }
+    }
+
+    [TestMethod]
+    public async Task OrdinaryUserLinkCallerCancellationOrFactoryDriftNeverConfirmsFurtherOperation()
+    {
+        using (OrdinaryUserLinkComposition fixture = new())
+        {
+            var original = await fixture.ObserveOriginal();
+            fixture.ExpectUserCreate();
+            fixture.ExpectUserRead(during: () => fixture.Cancellation.Cancel());
+            var canceled = await Assert.ThrowsAsync<OperationCanceledException>(() => fixture.Create(original));
+            Assert.AreEqual(fixture.Token, canceled.CancellationToken);
+            fixture.VerifyCalls(1, 1, 1, 0);
+        }
+        using (OrdinaryUserLinkComposition fixture = new())
+        {
+            var original = await fixture.ObserveOriginal();
+            var (creation, candidate) = await fixture.ConfirmedCreate(original);
+            fixture.ExpectLink(during: () => fixture.Repository.Single = false);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Link(original, creation, candidate));
+            fixture.VerifyCalls(1, 1, 2, 1);
+        }
+        using (OrdinaryUserLinkComposition fixture = new())
+        {
+            var original = await fixture.ObserveOriginal();
+            var (creation, candidate) = await fixture.ConfirmedCreate(original);
+            fixture.ExpectLink();
+            fixture.ExpectLinkedRead(during: () => fixture.Cancellation.Cancel());
+            var canceled = await Assert.ThrowsAsync<OperationCanceledException>(() => fixture.Link(original, creation, candidate));
+            Assert.AreEqual(fixture.Token, canceled.CancellationToken);
+            fixture.VerifyCalls(2, 1, 2, 1);
+        }
+    }
+
+    // The caller-supplied invented snapshot is the separately prequalified
+    // fresh post-migration consumed observation, not an old credential or
+    // legacy budget. This tests reservation persistence only; no proof,
+    // migration preparation, User operation, link completion or authority.
+    private sealed class LegacyReservationComposition : IDisposable
+    {
+        internal static readonly DeliveredLoginKey SelectedKey = MissingDeliveryComposition.SelectedKey;
+        internal static readonly DateTimeOffset LoginCreated = OrdinaryUserLinkComposition.LoginCreated;
+        internal readonly Fixture Repository = new(SelectedKey);
+        internal readonly CancellationTokenSource Cancellation = new();
+        internal CancellationToken Token => Cancellation.Token;
+
+        internal static Dictionary<string, object> LoginRow(bool reserved)
+        {
+            var row = Row(SelectedKey);
+            row["odata.etag"] = reserved ? After : Before;
+            row["User@odata.type"] = "Edm.Guid"; row["User"] = reserved ? FictionalUser : Guid.Empty;
+            row["RegistrationPending"] = true;
+            row["RegistrationID@odata.type"] = "Edm.Guid"; row["RegistrationID"] = FictionalMarker;
+            row["Created@odata.type"] = "Edm.DateTime"; row["Created"] = LoginCreated;
+            row["Credentials"] = Opaque; row["AttemptsLeft"] = 0;
+            return row;
+        }
+
+        internal async Task<DeliveredLoginSnapshot> ObserveOriginal()
+        {
+            Repository.ExpectRead(nameof(Login), SelectedKey, () => Success(LoginRow(reserved: false)));
+            var observed = await Repository.Adapter.ReadLoginAsync(SelectedKey, Token);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Present, observed.Outcome);
+            Assert.IsNotNull(observed.Snapshot);
+            return observed.Snapshot;
+        }
+
+        internal void ExpectReserve(HttpStatusCode status = HttpStatusCode.NoContent, string? error = null,
+            bool lostResponse = false, Action? during = null) =>
+            Repository.ExpectLink(FictionalUser, status, error, lostResponse, during);
+
+        internal void ExpectReservedRead(Action<Dictionary<string, object>>? change = null, Action? during = null) =>
+            Repository.ExpectRead(nameof(Login), SelectedKey, () =>
+            {
+                var row = LoginRow(reserved: true);
+                change?.Invoke(row); during?.Invoke(); return Success(row);
+            });
+
+        internal Task<LoginLifecycleWriteOutcome> Reserve(DeliveredLoginSnapshot? expected) =>
+            Repository.Adapter.ReserveLegacyAsync(expected, FictionalUser, FictionalMarker, Token);
+
+        internal void VerifyCalls(int reads, int reserves, int lostResponses = 0)
+        {
+            Repository.AssertCalls(reads + reserves, lostResponses);
+            Repository.Factory.Verify(f => f.CreateClientAsync(It.Is<IEnumerable<DatabasePermissions>>(
+                p => p.SequenceEqual(new[] { DatabasePermissions.Query })), nameof(Login), SelectedKey.Partition, Token), Times.Exactly(reads));
+            Repository.Factory.Verify(f => f.CreateClientAsync(It.Is<IEnumerable<DatabasePermissions>>(
+                p => p.SequenceEqual(new[] { DatabasePermissions.Update })), nameof(Login), null, Token), Times.Exactly(reserves));
+        }
+
+        public void Dispose()
+        {
+            Cancellation.Dispose();
+            Repository.Dispose();
+        }
+    }
+
+    [TestMethod]
+    public async Task LegacyReservationUsesOriginalVersionUserOnlyMergeAndPreservesPendingMarker()
+    {
+        using LegacyReservationComposition fixture = new();
+        var original = await fixture.ObserveOriginal();
+        fixture.ExpectReserve();
+        fixture.ExpectReservedRead();
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed, await fixture.Reserve(original));
+        // Separate owning observation still describes a reservation, not
+        // completed linkage, a User observation or a verified response.
+        fixture.ExpectReservedRead();
+        var retained = await fixture.Repository.Adapter.ReadLoginAsync(LegacyReservationComposition.SelectedKey, fixture.Token);
+        Assert.AreEqual(LoginLifecycleReadOutcome.Present, retained.Outcome);
+        Assert.IsNotNull(retained.Snapshot);
+        Assert.AreEqual(After, retained.Snapshot.Version);
+        Assert.AreEqual(LegacyGuidField.Present(FictionalUser), retained.Snapshot.User);
+        Assert.AreEqual(LegacyPendingField.True, retained.Snapshot.Pending);
+        Assert.AreEqual(LegacyGuidField.Present(FictionalMarker), retained.Snapshot.Registration);
+        Assert.AreEqual(original.Credentials, retained.Snapshot.Credentials);
+        Assert.AreEqual(0, retained.Snapshot.AttemptsLeft);
+        Assert.IsTrue(retained.Snapshot.ObservedCreatedAt!.Value.EqualsExact(LegacyReservationComposition.LoginCreated));
+        fixture.VerifyCalls(3, 1);
+    }
+
+    [TestMethod]
+    public async Task LegacyReservationRefusesUnqualifiedWrongMarkerOrEarlierPreparationBeforeWrite()
+    {
+        using LegacyReservationComposition fixture = new();
+        var original = await fixture.ObserveOriginal();
+        DeliveredLoginSnapshot?[] invalid =
+        [
+            null, original with { Version = "*" },
+            original with { User = LegacyGuidField.Missing }, original with { User = LegacyGuidField.Present(FictionalUser) },
+            original with { Pending = LegacyPendingField.Missing }, original with { Pending = LegacyPendingField.False },
+            original with { Pending = LegacyPendingField.Unobserved },
+            original with { Registration = LegacyGuidField.Missing }, original with { Registration = LegacyGuidField.Present(Guid.Empty) },
+            original with { Registration = LegacyGuidField.Present(FictionalUser) },
+            original with { CredentialsObserved = false }, original with { Credentials = null },
+            original with { AttemptsLeft = 1 }, original with { ObservedCreatedAt = default(DateTimeOffset) },
+            original with { LegacyPreparation = new(original.Key, Before, LegacyBudgetEvidence.Unknown, null, 0, null) },
+            original with { LegacyPreparation = new(original.Key, After, LegacyBudgetEvidence.Unknown, null, 0, null) },
+        ];
+        foreach (var input in invalid)
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Reserve(input));
+        foreach (var (user, marker) in new[] { (Guid.Empty, FictionalMarker), (FictionalUser, Guid.Empty), (FictionalUser, FictionalUser) })
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Repository.Adapter.ReserveLegacyAsync(
+                original, user, marker, fixture.Token));
+        fixture.Repository.Mode = false;
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Reserve(original));
+        fixture.Repository.Mode = true; fixture.Repository.Single = false;
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Reserve(original));
+        fixture.VerifyCalls(1, 0);
+    }
+
+    [TestMethod]
+    public async Task LegacyReservationNeverRepeatsOrUsesLaterVersionAfterStaleOrUncertainWrite()
+    {
+        foreach (var (status, error, expected) in new[]
+        {
+            (HttpStatusCode.PreconditionFailed, "UpdateConditionNotSatisfied", LoginLifecycleWriteOutcome.Rejected),
+            (HttpStatusCode.ServiceUnavailable, "ServerBusy", LoginLifecycleWriteOutcome.Unknown),
+        })
+        {
+            using LegacyReservationComposition fixture = new();
+            var original = await fixture.ObserveOriginal();
+            fixture.ExpectReserve(status, error);
+            Assert.AreEqual(expected, await fixture.Reserve(original));
+            fixture.VerifyCalls(1, 1);
+        }
+        using (LegacyReservationComposition fixture = new())
+        {
+            var original = await fixture.ObserveOriginal();
+            fixture.ExpectReserve(lostResponse: true);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Reserve(original));
+            fixture.VerifyCalls(1, 1, lostResponses: 1);
+        }
+    }
+
+    [TestMethod]
+    public async Task LegacyReservationRequiresChangedVersionAndUnchangedExactPendingState()
+    {
+        Action<Dictionary<string, object>>[] changes =
+        [
+            row => row["odata.etag"] = Before, row => row["User"] = Guid.Empty,
+            row => row["User"] = FictionalMarker, row => row["RegistrationPending"] = false,
+            row => row.Remove("RegistrationPending"),
+            row => { row.Remove("RegistrationID"); row.Remove("RegistrationID@odata.type"); },
+            row => row["RegistrationID"] = FictionalUser,
+            row => row["Credentials"] = "other-fictional-opaque", row => row["AttemptsLeft"] = 1,
+            row => row["Created"] = LegacyReservationComposition.LoginCreated.AddSeconds(1),
+            row => { row.Remove("Created"); row.Remove("Created@odata.type"); },
+        ];
+        foreach (var change in changes)
+        {
+            using LegacyReservationComposition fixture = new();
+            var original = await fixture.ObserveOriginal();
+            fixture.ExpectReserve(); fixture.ExpectReservedRead(change);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Reserve(original));
+            fixture.VerifyCalls(2, 1);
+        }
+    }
+
+    [TestMethod]
+    public async Task LegacyReservationCallerCancellationOrFactoryDriftNeverConfirms()
+    {
+        using (LegacyReservationComposition fixture = new())
+        {
+            var original = await fixture.ObserveOriginal();
+            fixture.ExpectReserve(during: () => fixture.Repository.Single = false);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Reserve(original));
+            fixture.VerifyCalls(1, 1);
+        }
+        using (LegacyReservationComposition fixture = new())
+        {
+            var original = await fixture.ObserveOriginal();
+            fixture.ExpectReserve();
+            fixture.ExpectReservedRead(during: () => fixture.Cancellation.Cancel());
+            var canceled = await Assert.ThrowsAsync<OperationCanceledException>(() => fixture.Reserve(original));
+            Assert.AreEqual(fixture.Token, canceled.CancellationToken);
+            fixture.VerifyCalls(2, 1);
+        }
+    }
+
+    // The actual unregistered per-operation port, against the strict
+    // nonforwarding signed fixture. All supplied values and prior
+    // qualification are invented. No proof, account authority, issuer or
+    // real provider is invoked by the persistence-sequence tests.
+    private sealed class OperationStoreComposition : IDisposable
+    {
+        internal static readonly DeliveredLoginKey SelectedKey = MissingDeliveryComposition.SelectedKey;
+        internal static readonly DeliveredLoginKey CandidateKey = OrdinaryUserLinkComposition.CandidateKey;
+        internal static readonly DateTimeOffset Created = OrdinaryUserLinkComposition.LoginCreated;
+        internal static readonly DateTimeOffset CandidateCreated = OrdinaryUserLinkComposition.UserCreated;
+        internal const string Consumed = "fictional-supplied-post-write-opaque";
+        internal const string Third = "W/\"fictional-third\"";
+        internal const string Fourth = "W/\"fictional-fourth\"";
+        internal readonly Fixture Repository = new(SelectedKey);
+        internal readonly CancellationTokenSource Cancellation = new();
+        internal CancellationToken Token => Cancellation.Token;
+        internal IDeliveredLoginLifecycleStore Store { get; }
+
+        internal OperationStoreComposition(LegacyIssuancePreparation? preparation = null) =>
+            Store = new DeliveredLoginRepositoryStore(Repository.Adapter, Token, preparation);
+
+        internal static Dictionary<string, object> LoginRow(string version, string opaque, int attempts,
+            Guid user, LegacyPendingField pending, Guid? marker)
+        {
+            var row = Row(SelectedKey);
+            row["odata.etag"] = version;
+            row["User@odata.type"] = "Edm.Guid"; row["User"] = user;
+            row["Created@odata.type"] = "Edm.DateTime"; row["Created"] = Created;
+            row["Credentials"] = opaque; row["AttemptsLeft"] = attempts;
+            if (pending == LegacyPendingField.True || pending == LegacyPendingField.False)
+                row["RegistrationPending"] = pending == LegacyPendingField.True;
+            if (marker is Guid registration)
+            {
+                row["RegistrationID@odata.type"] = "Edm.Guid"; row["RegistrationID"] = registration;
+            }
+            return row;
+        }
+
+        internal static Dictionary<string, object> UserRow(Guid? marker)
+        {
+            var row = Row(CandidateKey);
+            row["Disabled"] = false;
+            row["Created@odata.type"] = "Edm.DateTime"; row["Created"] = CandidateCreated;
+            if (marker is Guid registration)
+            {
+                row["RegistrationID@odata.type"] = "Edm.Guid"; row["RegistrationID"] = registration;
+            }
+            return row;
+        }
+
+        internal void ExpectLogin(string version, string opaque, int attempts, Guid user,
+            LegacyPendingField pending = LegacyPendingField.Missing, Guid? marker = null,
+            Action<Dictionary<string, object>>? change = null) =>
+            Repository.ExpectRead(nameof(Login), SelectedKey, () =>
+            {
+                var row = LoginRow(version, opaque, attempts, user, pending, marker);
+                change?.Invoke(row); return Success(row);
+            });
+
+        internal void ExpectUser(Guid? marker = null, Action<Dictionary<string, object>>? change = null) =>
+            Repository.ExpectRead(nameof(User), CandidateKey, () =>
+            {
+                var row = UserRow(marker); change?.Invoke(row); return Success(row);
+            });
+
+        internal void ExpectUserMissing(string code = "EntityNotFound") =>
+            Repository.ExpectRead(nameof(User), CandidateKey, () => Failure(HttpStatusCode.NotFound, code));
+
+        internal async Task<DeliveredLoginSnapshot> ConfirmedConsumedObservation(
+            Guid user = default, LegacyPendingField pending = LegacyPendingField.Missing, Guid? marker = null)
+        {
+            ExpectLogin(Before, Opaque, 1, user, pending, marker);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Present, (await Store.ReadLoginAsync(SelectedKey, Token)).Outcome);
+            Repository.ExpectWrite(HttpStatusCode.NoContent, After, expectedOpaque: Consumed, expectedAttempts: 0);
+            ExpectLogin(After, Consumed, 0, user, pending, marker);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed, await Store.WriteCredentialAsync(SelectedKey, Before, Consumed, 0, Token));
+            ExpectLogin(After, Consumed, 0, user, pending, marker);
+            var observed = await Store.ReadLoginAsync(SelectedKey, Token);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Present, observed.Outcome);
+            Assert.IsNotNull(observed.Snapshot);
+            return observed.Snapshot;
+        }
+
+        internal async Task ConfirmedCreate(DeliveredLoginSnapshot expected, Guid? marker)
+        {
+            Repository.ExpectUserCreate(CandidateKey, CandidateCreated, HttpStatusCode.NoContent, null, false, null, marker);
+            ExpectUser(marker);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed,
+                await Store.CreateUserAsync(expected, FictionalUser, marker, CandidateCreated, Token));
+        }
+
+        internal async Task<DeliveredLoginSnapshot> ConfirmedReserve(DeliveredLoginSnapshot expected)
+        {
+            Repository.ExpectLink(FictionalUser, HttpStatusCode.NoContent, null, false, null, After, Third);
+            ExpectLogin(Third, Consumed, 0, FictionalUser, LegacyPendingField.True, FictionalMarker);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed, await Store.ReserveLegacyAsync(expected, FictionalUser, FictionalMarker, Token));
+            ExpectLogin(Third, Consumed, 0, FictionalUser, LegacyPendingField.True, FictionalMarker);
+            var observed = await Store.ReadLoginAsync(SelectedKey, Token);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Present, observed.Outcome);
+            Assert.IsNotNull(observed.Snapshot);
+            return observed.Snapshot;
+        }
+
+        internal void VerifyCalls(int count, int lost = 0) => Repository.AssertCalls(count, lost);
+        public void Dispose() { Cancellation.Dispose(); Repository.Dispose(); }
+    }
+
+    [TestMethod]
+    public async Task OperationStoreExistingOrdinaryMissingDeliveryFlowUsesCompletePortAndCapturingChannel()
+    {
+        using OperationStoreComposition fixture = new();
+        var clock = new ExistingDeliveryComposition.CompositionClock();
+        Mock<IDeliveredLoginProofPolicy> policy = new(MockBehavior.Strict);
+        Mock<IMessagingBroker<NotifyCommand>> broker = new(MockBehavior.Strict);
+        policy.Setup(x => x.ObserveExistingScope(MissingDeliveryComposition.Application)).Returns(LoginLifecycleScope.Admitted);
+        policy.Setup(x => x.AcquireIssuancePermit()).Returns(LoginLifecyclePermit.Granted);
+        policy.Setup(x => x.Establish(MissingDeliveryComposition.SelectedKey, MissingDeliveryComposition.Start))
+            .Callback(() => clock.Now = MissingDeliveryComposition.Created).Returns(MissingDeliveryComposition.Supplied);
+        var flow = new TOTPLoginLifecycle(fixture.Store, policy.Object, new DeliveredNotificationChannel(broker.Object, clock),
+            clock, () => throw new InvalidOperationException("An invented delivery cannot allocate a User."));
+        fixture.Repository.ExpectRead(nameof(Login), OperationStoreComposition.SelectedKey,
+            () => Failure(HttpStatusCode.NotFound, "EntityNotFound"));
+        fixture.Repository.ExpectCreate(MissingDeliveryComposition.Replacement, 5, MissingDeliveryComposition.Created,
+            HttpStatusCode.NoContent, null, false, null);
+        fixture.Repository.ExpectRead(nameof(Login), OperationStoreComposition.SelectedKey,
+            () => Success(MissingDeliveryComposition.LoginRow()));
+        fixture.Repository.ExpectRead(nameof(Login), OperationStoreComposition.SelectedKey,
+            () => Success(MissingDeliveryComposition.LoginRow()));
+        broker.Setup(x => x.EnqueueAsync(It.IsAny<IEnumerable<MessagingEntry<NotifyCommand>>>(), fixture.Token))
+            .Callback<IEnumerable<MessagingEntry<NotifyCommand>>, CancellationToken>((entries, token) =>
+            {
+                Assert.AreEqual(MissingDeliveryComposition.Supplied.OperationId, entries.Single().ID);
+                Assert.AreEqual(fixture.Token, token);
+                fixture.VerifyCalls(4);
+            }).Returns(Task.CompletedTask);
+        var result = await flow.RequestEmailAsync(MissingDeliveryComposition.Application, MissingDeliveryComposition.Mailbox, fixture.Token);
+        Assert.AreEqual(LoginLifecycleStatus.DeliveryAccepted, result.Status);
+        Assert.IsNull(result.User);
+        broker.Verify(x => x.EnqueueAsync(It.IsAny<IEnumerable<MessagingEntry<NotifyCommand>>>(), fixture.Token), Times.Once);
+        broker.VerifyNoOtherCalls();
+        policy.VerifyAll(); policy.VerifyNoOtherCalls();
+        Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Outcome);
+        fixture.VerifyCalls(4);
+    }
+
+    [TestMethod]
+    public async Task OperationStoreOrdinaryCandidateCreateAndLinkRetainSameOperationEvidenceThroughFinalReads()
+    {
+        using OperationStoreComposition fixture = new();
+        var original = await fixture.ConfirmedConsumedObservation();
+        await fixture.ConfirmedCreate(original, null);
+        fixture.ExpectUser();
+        Assert.AreEqual(LoginLifecycleReadOutcome.Present, (await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token)).Outcome);
+        fixture.Repository.ExpectLink(FictionalUser, HttpStatusCode.NoContent, null, false, null, After, OperationStoreComposition.Third);
+        fixture.ExpectLogin(OperationStoreComposition.Third, OperationStoreComposition.Consumed, 0, FictionalUser);
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed, await fixture.Store.LinkUserAsync(original, FictionalUser, null, fixture.Token));
+        fixture.ExpectLogin(OperationStoreComposition.Third, OperationStoreComposition.Consumed, 0, FictionalUser);
+        var retained = await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token);
+        Assert.AreEqual(LegacyGuidField.Present(FictionalUser), retained.Snapshot!.User);
+        Assert.AreEqual(OperationStoreComposition.Third, retained.Snapshot.Version);
+        fixture.ExpectUser();
+        Assert.AreEqual(LoginLifecycleReadOutcome.Present, (await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token)).Outcome);
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Store.LinkUserAsync(original, FictionalUser, null, fixture.Token));
+        fixture.VerifyCalls(11);
+    }
+
+    [TestMethod]
+    public async Task OperationStoreReturningRowKeepsExactOriginalLinkedUserAndVersionWithoutMutationBeyondConsume()
+    {
+        using OperationStoreComposition fixture = new();
+        var original = await fixture.ConfirmedConsumedObservation(FictionalUser);
+        fixture.ExpectUser();
+        Assert.AreEqual(LoginLifecycleReadOutcome.Present, (await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token)).Outcome);
+        fixture.ExpectLogin(After, OperationStoreComposition.Consumed, 0, FictionalUser);
+        var retained = await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token);
+        Assert.AreEqual(original.Version, retained.Snapshot!.Version);
+        Assert.AreEqual(original.User, retained.Snapshot.User);
+        fixture.VerifyCalls(6);
+    }
+
+    [TestMethod]
+    public async Task OperationStoreLegacyReservationMissingCandidateAndCompletionPreserveOriginalEvidence()
+    {
+        using OperationStoreComposition fixture = new();
+        var consumed = await fixture.ConfirmedConsumedObservation(Guid.Empty, LegacyPendingField.True, FictionalMarker);
+        var reserved = await fixture.ConfirmedReserve(consumed);
+        fixture.ExpectUserMissing();
+        Assert.AreEqual(LoginLifecycleReadOutcome.Missing, (await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token)).Outcome);
+        await fixture.ConfirmedCreate(reserved, FictionalMarker);
+        fixture.ExpectUser(FictionalMarker);
+        Assert.AreEqual(LoginLifecycleReadOutcome.Present, (await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token)).Outcome);
+        fixture.Repository.ExpectLegacyCompletion(OperationStoreComposition.Third, OperationStoreComposition.Fourth);
+        fixture.ExpectLogin(OperationStoreComposition.Fourth, OperationStoreComposition.Consumed, 0, FictionalUser,
+            LegacyPendingField.False, FictionalMarker);
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed, await fixture.Store.LinkUserAsync(reserved, FictionalUser, FictionalMarker, fixture.Token));
+        fixture.ExpectLogin(OperationStoreComposition.Fourth, OperationStoreComposition.Consumed, 0, FictionalUser,
+            LegacyPendingField.False, FictionalMarker);
+        var final = await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token);
+        Assert.AreEqual(LegacyPendingField.False, final.Snapshot!.Pending);
+        Assert.AreEqual(LegacyGuidField.Present(FictionalMarker), final.Snapshot.Registration);
+        Assert.AreEqual(LegacyGuidField.Present(FictionalUser), final.Snapshot.User);
+        fixture.ExpectUser(FictionalMarker);
+        Assert.AreEqual(LoginLifecycleReadOutcome.Present, (await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token)).Outcome);
+        fixture.VerifyCalls(15);
+    }
+
+    [TestMethod]
+    public async Task OperationStoreAlreadyReservedMatchingUserCompletesPendingWithoutCreatingAnotherUser()
+    {
+        using OperationStoreComposition fixture = new();
+        var reserved = await fixture.ConfirmedConsumedObservation(FictionalUser, LegacyPendingField.True, FictionalMarker);
+        fixture.ExpectUser(FictionalMarker);
+        Assert.AreEqual(LoginLifecycleReadOutcome.Present, (await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token)).Outcome);
+        fixture.Repository.ExpectLegacyCompletion(After, OperationStoreComposition.Third);
+        fixture.ExpectLogin(OperationStoreComposition.Third, OperationStoreComposition.Consumed, 0, FictionalUser,
+            LegacyPendingField.False, FictionalMarker);
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed, await fixture.Store.LinkUserAsync(reserved, FictionalUser, FictionalMarker, fixture.Token));
+        fixture.ExpectLogin(OperationStoreComposition.Third, OperationStoreComposition.Consumed, 0, FictionalUser,
+            LegacyPendingField.False, FictionalMarker);
+        Assert.AreEqual(LegacyPendingField.False, (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Snapshot!.Pending);
+        fixture.ExpectUser(FictionalMarker);
+        Assert.AreEqual(LoginLifecycleReadOutcome.Present, (await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token)).Outcome);
+        fixture.VerifyCalls(9);
+    }
+
+    [TestMethod]
+    public async Task OperationStoreRefusesOrdinaryLinkWithoutSameOperationCandidateReadOrExactOriginal()
+    {
+        using (OperationStoreComposition fixture = new())
+        {
+            var original = await fixture.ConfirmedConsumedObservation();
+            await fixture.ConfirmedCreate(original, null);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Store.LinkUserAsync(original, FictionalUser, null, fixture.Token));
+            fixture.VerifyCalls(6);
+        }
+        foreach (int alteration in new[] { 0, 1, 2 })
+        {
+            using OperationStoreComposition fixture = new();
+            var original = await fixture.ConfirmedConsumedObservation();
+            await fixture.ConfirmedCreate(original, null);
+            fixture.ExpectUser();
+            Assert.AreEqual(LoginLifecycleReadOutcome.Present, (await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token)).Outcome);
+            var supplied = alteration switch
+            {
+                0 => original with { Version = OperationStoreComposition.Third },
+                1 => original with { ObservedCreatedAt = original.ObservedCreatedAt!.Value.ToOffset(TimeSpan.FromHours(1)) },
+                _ => original,
+            };
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown,
+                await fixture.Store.LinkUserAsync(supplied, alteration == 2 ? FictionalMarker : FictionalUser, null, fixture.Token));
+            fixture.VerifyCalls(7);
+        }
+    }
+
+    [TestMethod]
+    public async Task OperationStoreFailedCreationDoesNotAdoptExistingUserOrAllowAnyAdditionalMutation()
+    {
+        using OperationStoreComposition fixture = new();
+        var original = await fixture.ConfirmedConsumedObservation();
+        fixture.Repository.ExpectUserCreate(OperationStoreComposition.CandidateKey, OperationStoreComposition.CandidateCreated,
+            HttpStatusCode.Conflict, "EntityAlreadyExists", false, null);
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Rejected,
+            await fixture.Store.CreateUserAsync(original, FictionalUser, null, OperationStoreComposition.CandidateCreated, fixture.Token));
+        Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token)).Outcome);
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Store.LinkUserAsync(original, FictionalUser, null, fixture.Token));
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown,
+            await fixture.Store.CreateUserAsync(original, FictionalMarker, null, OperationStoreComposition.CandidateCreated, fixture.Token));
+        fixture.VerifyCalls(5);
+    }
+
+    [TestMethod]
+    public async Task OperationStoreLegacyWrongMarkerUnknownUserOrStaleCompletionStopsWithoutAdoption()
+    {
+        using (OperationStoreComposition fixture = new())
+        {
+            var reserved = await fixture.ConfirmedConsumedObservation(FictionalUser, LegacyPendingField.True, FictionalMarker);
+            fixture.ExpectUser(FictionalUser);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token)).Outcome);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Store.LinkUserAsync(reserved, FictionalUser, FictionalMarker, fixture.Token));
+            fixture.VerifyCalls(5);
+        }
+        using (OperationStoreComposition fixture = new())
+        {
+            var reserved = await fixture.ConfirmedConsumedObservation(FictionalUser, LegacyPendingField.True, FictionalMarker);
+            fixture.ExpectUserMissing("TableNotFound");
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token)).Outcome);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown,
+                await fixture.Store.CreateUserAsync(reserved, FictionalUser, FictionalMarker, OperationStoreComposition.CandidateCreated, fixture.Token));
+            fixture.VerifyCalls(5);
+        }
+        using (OperationStoreComposition fixture = new())
+        {
+            var reserved = await fixture.ConfirmedConsumedObservation(FictionalUser, LegacyPendingField.True, FictionalMarker);
+            fixture.ExpectUser(FictionalMarker);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Present, (await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token)).Outcome);
+            fixture.Repository.ExpectLegacyCompletion(After, OperationStoreComposition.Third, HttpStatusCode.PreconditionFailed, "UpdateConditionNotSatisfied");
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Rejected, await fixture.Store.LinkUserAsync(reserved, FictionalUser, FictionalMarker, fixture.Token));
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Store.LinkUserAsync(reserved, FictionalUser, FictionalMarker, fixture.Token));
+            fixture.VerifyCalls(6);
+        }
+    }
+
+    [TestMethod]
+    public async Task OperationStoreOneCallerChosenFallbackOnlyAfterPositiveMissingAndNoCrossTokenUse()
+    {
+        using (OperationStoreComposition fixture = new())
+        {
+            using CancellationTokenSource other = new();
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, other.Token)).Outcome);
+            DeliveredLoginKey originalSpelling = new(OperationStoreComposition.SelectedKey.Partition, "invented@Example.INVALID");
+            fixture.Repository.ExpectRead(nameof(Login), originalSpelling, () => Failure(HttpStatusCode.NotFound, "EntityNotFound"));
+            Assert.AreEqual(LoginLifecycleReadOutcome.Missing, (await fixture.Store.ReadLoginAsync(originalSpelling, fixture.Token)).Outcome);
+            fixture.Repository.ExpectRead(nameof(Login), OperationStoreComposition.SelectedKey, () => Failure(HttpStatusCode.NotFound, "EntityNotFound"));
+            Assert.AreEqual(LoginLifecycleReadOutcome.Missing, (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Outcome);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadLoginAsync(originalSpelling, fixture.Token)).Outcome);
+            fixture.VerifyCalls(2);
+        }
+        using (OperationStoreComposition fixture = new())
+        {
+            fixture.Repository.ExpectRead(nameof(Login), OperationStoreComposition.SelectedKey,
+                () => Failure(HttpStatusCode.NotFound, "EntityNotFound"));
+            Assert.AreEqual(LoginLifecycleReadOutcome.Missing, (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Outcome);
+            DeliveredLoginKey differentMailbox = new(OperationStoreComposition.SelectedKey.Partition, "other@example.invalid");
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadLoginAsync(differentMailbox, fixture.Token)).Outcome);
+            fixture.VerifyCalls(1);
+        }
+        using (OperationStoreComposition fixture = new())
+        {
+            fixture.Repository.ExpectRead(nameof(Login), OperationStoreComposition.SelectedKey,
+                () => Failure(HttpStatusCode.NotFound, "TableNotFound"));
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Outcome);
+            DeliveredLoginKey alternate = new(OperationStoreComposition.SelectedKey.Partition, "other-invented-row");
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadLoginAsync(alternate, fixture.Token)).Outcome);
+            fixture.VerifyCalls(1);
+        }
+    }
+
+    [TestMethod]
+    public async Task OperationStoreSuppliedPositiveLegacyPreparationOnlyMatchesEarlierExactCompleteObservation()
+    {
+        DateTimeOffset start = MissingDeliveryComposition.Start.AddMinutes(-20);
+        DateTimeOffset sent = start.AddMinutes(3);
+        var preparation = new LegacyIssuancePreparation(OperationStoreComposition.SelectedKey, Before,
+            LegacyBudgetEvidence.PreservedWindow, start, 2, sent.AddMinutes(1));
+        void ExpectOld(OperationStoreComposition fixture, Action<Dictionary<string, object>>? change = null) =>
+            fixture.ExpectLogin(Before, "fictional-opaque-old-representation", 0, Guid.Empty, LegacyPendingField.True, FictionalMarker,
+                row =>
+                {
+                    row["WindowStart@odata.type"] = "Edm.DateTime"; row["WindowStart"] = start;
+                    row["SentAt@odata.type"] = "Edm.DateTime"; row["SentAt"] = sent;
+                    row["Sends"] = 2; row["EmailChallengeConsumed"] = false;
+                    change?.Invoke(row);
+                });
+
+        using (OperationStoreComposition fixture = new(preparation))
+        {
+            ExpectOld(fixture);
+            var old = await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Present, old.Outcome);
+            Assert.AreSame(preparation, old.Snapshot!.LegacyPreparation);
+            fixture.Repository.ExpectWrite(HttpStatusCode.NoContent, After, expectedOpaque: Opaque, expectedAttempts: 5);
+            fixture.ExpectLogin(After, Opaque, 5, Guid.Empty, LegacyPendingField.True, FictionalMarker);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed,
+                await fixture.Store.WriteCredentialAsync(OperationStoreComposition.SelectedKey, Before, Opaque, 5, fixture.Token));
+            fixture.ExpectLogin(After, Opaque, 5, Guid.Empty, LegacyPendingField.True, FictionalMarker);
+            var fresh = await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Present, fresh.Outcome);
+            Assert.IsNull(fresh.Snapshot!.LegacyPreparation);
+            fixture.VerifyCalls(4);
+        }
+        foreach (var input in new[]
+        {
+            preparation with { Version = After }, preparation with { SendCount = 1 },
+            preparation with { Key = new(OperationStoreComposition.SelectedKey.Partition, "other-invented-row") },
+            preparation with { WindowStart = start.ToOffset(TimeSpan.FromHours(1)) },
+            preparation with { ResendNotBefore = null },
+            preparation with { Budget = LegacyBudgetEvidence.NoPriorSend, SendCount = 0, WindowStart = null, ResendNotBefore = null },
+        })
+        {
+            using OperationStoreComposition fixture = new(input);
+            ExpectOld(fixture);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Outcome);
+            fixture.VerifyCalls(1);
+        }
+        using (OperationStoreComposition fixture = new(preparation))
+        {
+            fixture.Repository.ExpectRead(nameof(Login), OperationStoreComposition.SelectedKey,
+                () => Failure(HttpStatusCode.NotFound, "EntityNotFound"));
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Outcome);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Store.CreateLoginAsync(
+                OperationStoreComposition.SelectedKey, Opaque, 5, OperationStoreComposition.Created, fixture.Token));
+            fixture.VerifyCalls(1);
+        }
+        foreach (Action<Dictionary<string, object>> change in new Action<Dictionary<string, object>>[]
+        { row => row.Remove("Credentials"), row => row.Remove("Sends") })
+        {
+            using OperationStoreComposition fixture = new(preparation);
+            ExpectOld(fixture, change);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Outcome);
+            fixture.VerifyCalls(1);
+        }
+    }
+
+    [TestMethod]
+    public async Task OperationStoreExistingOrdinaryDeliveryRetainsExactSelectedRowAndStopsAfterFinalRead()
+    {
+        using OperationStoreComposition fixture = new();
+        var clock = new ExistingDeliveryComposition.CompositionClock();
+        Mock<IDeliveredLoginProofPolicy> policy = new(MockBehavior.Strict);
+        Mock<IMessagingBroker<NotifyCommand>> broker = new(MockBehavior.Strict);
+        policy.Setup(x => x.ObserveExistingScope(ExistingDeliveryComposition.Application)).Returns(LoginLifecycleScope.Admitted);
+        policy.Setup(x => x.AcquireIssuancePermit()).Returns(LoginLifecyclePermit.Granted);
+        policy.Setup(x => x.Establish(ExistingDeliveryComposition.SelectedKey, ExistingDeliveryComposition.Start))
+            .Returns(ExistingDeliveryComposition.Supplied);
+        var flow = new TOTPLoginLifecycle(fixture.Store, policy.Object, new DeliveredNotificationChannel(broker.Object, clock),
+            clock, () => throw new InvalidOperationException("An invented resend cannot allocate a User."));
+        fixture.ExpectLogin(Before, ExistingDeliveryComposition.Prior, 3, FictionalUser, LegacyPendingField.False);
+        fixture.Repository.ExpectWrite(HttpStatusCode.NoContent, After,
+            expectedOpaque: ExistingDeliveryComposition.Replacement, expectedAttempts: 5);
+        fixture.ExpectLogin(After, ExistingDeliveryComposition.Replacement, 5, FictionalUser, LegacyPendingField.False);
+        fixture.ExpectLogin(After, ExistingDeliveryComposition.Replacement, 5, FictionalUser, LegacyPendingField.False);
+        broker.Setup(x => x.EnqueueAsync(It.IsAny<IEnumerable<MessagingEntry<NotifyCommand>>>(), fixture.Token))
+            .Callback<IEnumerable<MessagingEntry<NotifyCommand>>, CancellationToken>((entries, token) =>
+            {
+                Assert.AreEqual(ExistingDeliveryComposition.Supplied.OperationId, entries.Single().ID);
+                fixture.VerifyCalls(4);
+            }).Returns(Task.CompletedTask);
+        var result = await flow.RequestEmailAsync(ExistingDeliveryComposition.Application, ExistingDeliveryComposition.Mailbox, fixture.Token);
+        Assert.AreEqual(LoginLifecycleStatus.DeliveryAccepted, result.Status);
+        Assert.IsNull(result.User);
+        broker.Verify(x => x.EnqueueAsync(It.IsAny<IEnumerable<MessagingEntry<NotifyCommand>>>(), fixture.Token), Times.Once);
+        broker.VerifyNoOtherCalls(); policy.VerifyAll(); policy.VerifyNoOtherCalls();
+        Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Outcome);
+        fixture.VerifyCalls(4);
+    }
+
+    [TestMethod]
+    public async Task OperationStoreLegacyCandidateConflictsAndUncertainCreationNeverAdoptOrComplete()
+    {
+        foreach (var (status, code, lost, outcome) in new[]
+        {
+            (HttpStatusCode.Conflict, "EntityAlreadyExists", false, LoginLifecycleWriteOutcome.Rejected),
+            (HttpStatusCode.ServiceUnavailable, "ServerBusy", false, LoginLifecycleWriteOutcome.Unknown),
+            (HttpStatusCode.NoContent, "", true, LoginLifecycleWriteOutcome.Unknown),
+        })
+        {
+            using OperationStoreComposition fixture = new();
+            var reserved = await fixture.ConfirmedConsumedObservation(FictionalUser, LegacyPendingField.True, FictionalMarker);
+            fixture.ExpectUserMissing();
+            Assert.AreEqual(LoginLifecycleReadOutcome.Missing, (await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token)).Outcome);
+            fixture.Repository.ExpectUserCreate(OperationStoreComposition.CandidateKey, OperationStoreComposition.CandidateCreated,
+                status, lost ? null : code, lost, null, FictionalMarker);
+            Assert.AreEqual(outcome, await fixture.Store.CreateUserAsync(reserved, FictionalUser, FictionalMarker,
+                OperationStoreComposition.CandidateCreated, fixture.Token));
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token)).Outcome);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Store.LinkUserAsync(reserved, FictionalUser, FictionalMarker, fixture.Token));
+            fixture.VerifyCalls(6, lost ? 1 : 0);
+        }
+    }
+
+    [TestMethod]
+    public async Task OperationStoreLegacyCompletionRefusesUncertainOrContradictoryReadbackAndStops()
+    {
+        using (OperationStoreComposition fixture = new())
+        {
+            var reserved = await fixture.ConfirmedConsumedObservation(FictionalUser, LegacyPendingField.True, FictionalMarker);
+            fixture.ExpectUser(FictionalMarker);
+            await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token);
+            fixture.Repository.ExpectLegacyCompletion(After, OperationStoreComposition.Third, lostResponse: true);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Store.LinkUserAsync(reserved, FictionalUser, FictionalMarker, fixture.Token));
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Outcome);
+            fixture.VerifyCalls(6, 1);
+        }
+        foreach (Action<Dictionary<string, object>> change in new Action<Dictionary<string, object>>[]
+        {
+            row => row["RegistrationPending"] = true, row => row["RegistrationID"] = FictionalUser,
+            row => row["User"] = FictionalMarker, row => row["odata.etag"] = After,
+            row => row["Created"] = OperationStoreComposition.Created.AddSeconds(1),
+        })
+        {
+            using OperationStoreComposition fixture = new();
+            var reserved = await fixture.ConfirmedConsumedObservation(FictionalUser, LegacyPendingField.True, FictionalMarker);
+            fixture.ExpectUser(FictionalMarker);
+            await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token);
+            fixture.Repository.ExpectLegacyCompletion(After, OperationStoreComposition.Third);
+            fixture.ExpectLogin(OperationStoreComposition.Third, OperationStoreComposition.Consumed, 0, FictionalUser,
+                LegacyPendingField.False, FictionalMarker, change);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Store.LinkUserAsync(reserved, FictionalUser, FictionalMarker, fixture.Token));
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token)).Outcome);
+            fixture.VerifyCalls(7);
+        }
+    }
+
+    [TestMethod]
+    public async Task OperationStoreFinalObservationsCannotBorrowLaterLoginVersionOrChangedUserCreation()
+    {
+        foreach (bool laterVersion in new[] { true, false })
+        {
+            using OperationStoreComposition fixture = new();
+            await fixture.ConfirmedConsumedObservation(FictionalUser);
+            fixture.ExpectUser();
+            await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token);
+            fixture.ExpectLogin(laterVersion ? OperationStoreComposition.Third : After, OperationStoreComposition.Consumed, 0, FictionalUser,
+                change: row => { if (!laterVersion) row["Sends"] = 1; });
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Outcome);
+            fixture.VerifyCalls(6);
+        }
+        using (OperationStoreComposition fixture = new())
+        {
+            var original = await fixture.ConfirmedConsumedObservation();
+            await fixture.ConfirmedCreate(original, null);
+            fixture.ExpectUser();
+            await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token);
+            fixture.Repository.ExpectLink(FictionalUser, HttpStatusCode.NoContent, null, false, null, After, OperationStoreComposition.Third);
+            fixture.ExpectLogin(OperationStoreComposition.Third, OperationStoreComposition.Consumed, 0, FictionalUser);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed, await fixture.Store.LinkUserAsync(original, FictionalUser, null, fixture.Token));
+            fixture.ExpectLogin(OperationStoreComposition.Third, OperationStoreComposition.Consumed, 0, FictionalUser);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Present, (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Outcome);
+            fixture.ExpectUser(change: row => row["Created"] = OperationStoreComposition.CandidateCreated.AddSeconds(1));
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token)).Outcome);
+            fixture.VerifyCalls(11);
+        }
+    }
+
+    [TestMethod]
+    public async Task OperationStoreConcurrentOrCanceledCallCannotReuseOperationEvidence()
+    {
+        using (OperationStoreComposition fixture = new())
+        {
+            TaskCompletionSource<bool> entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource<bool> release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            fixture.Repository.Handler.Expect(async (request, token) =>
+            {
+                Assert.AreEqual(HttpMethod.Get, request.Method);
+                Assert.AreEqual("fixture.invalid", request.RequestUri!.Host);
+                Assert.IsNull(request.Headers.Authorization);
+                entered.SetResult(true);
+                await release.Task.WaitAsync(TimeSpan.FromSeconds(3), token);
+                return Failure(HttpStatusCode.NotFound, "EntityNotFound");
+            });
+            var first = fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token);
+            try
+            {
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Outcome);
+            }
+            finally { release.TrySetResult(true); }
+            Assert.AreEqual(LoginLifecycleReadOutcome.Missing, (await first).Outcome);
+            fixture.VerifyCalls(1);
+        }
+        using (OperationStoreComposition fixture = new())
+        {
+            fixture.ExpectLogin(Before, Opaque, 1, Guid.Empty);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Present, (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Outcome);
+            fixture.Repository.ExpectWrite(HttpStatusCode.NoContent, After, during: () => fixture.Cancellation.Cancel(),
+                expectedOpaque: OperationStoreComposition.Consumed, expectedAttempts: 0);
+            var canceled = await Assert.ThrowsAsync<OperationCanceledException>(() => fixture.Store.WriteCredentialAsync(
+                OperationStoreComposition.SelectedKey, Before, OperationStoreComposition.Consumed, 0, fixture.Token));
+            Assert.AreEqual(fixture.Token, canceled.CancellationToken);
+            using CancellationTokenSource other = new();
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown,
+                (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, other.Token)).Outcome);
+            fixture.VerifyCalls(2);
+        }
+    }
+
+    [TestMethod]
+    public async Task OperationStoreCreateRefusesLaterVersionEvenWhenAllNewRowFieldsMatch()
+    {
+        using OperationStoreComposition fixture = new();
+        fixture.Repository.ExpectRead(nameof(Login), OperationStoreComposition.SelectedKey,
+            () => Failure(HttpStatusCode.NotFound, "EntityNotFound"));
+        Assert.AreEqual(LoginLifecycleReadOutcome.Missing,
+            (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Outcome);
+        fixture.Repository.ExpectCreate(MissingDeliveryComposition.Replacement, 5, MissingDeliveryComposition.Created,
+            HttpStatusCode.NoContent, null, false, null);
+        fixture.Repository.ExpectRead(nameof(Login), OperationStoreComposition.SelectedKey, () => Success(MissingDeliveryComposition.LoginRow()));
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed, await fixture.Store.CreateLoginAsync(
+            OperationStoreComposition.SelectedKey, MissingDeliveryComposition.Replacement, 5, MissingDeliveryComposition.Created, fixture.Token));
+        fixture.Repository.ExpectRead(nameof(Login), OperationStoreComposition.SelectedKey, () =>
+        {
+            var later = MissingDeliveryComposition.LoginRow();
+            later["odata.etag"] = OperationStoreComposition.Third;
+            return Success(later);
+        });
+        Assert.AreEqual(LoginLifecycleReadOutcome.Unknown,
+            (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Outcome);
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Store.CreateLoginAsync(
+            OperationStoreComposition.SelectedKey, MissingDeliveryComposition.Replacement, 5, MissingDeliveryComposition.Created, fixture.Token));
+        fixture.VerifyCalls(4);
+    }
+
+    [TestMethod]
+    public async Task OperationStoreCredentialMutationRequiresFirstExactReadbackVersionAndMetadata()
+    {
+        foreach (bool laterVersion in new[] { true, false })
+        {
+            using OperationStoreComposition fixture = new();
+            fixture.ExpectLogin(Before, Opaque, 1, Guid.Empty);
+            var initial = await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token);
+            fixture.Repository.ExpectWrite(HttpStatusCode.NoContent, After, expectedOpaque: OperationStoreComposition.Consumed, expectedAttempts: 0);
+            fixture.ExpectLogin(After, OperationStoreComposition.Consumed, 0, Guid.Empty);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed, await fixture.Store.WriteCredentialAsync(
+                OperationStoreComposition.SelectedKey, Before, OperationStoreComposition.Consumed, 0, fixture.Token));
+            fixture.ExpectLogin(laterVersion ? OperationStoreComposition.Third : After, OperationStoreComposition.Consumed, 0, Guid.Empty,
+                change: row => { if (!laterVersion) row["Sends"] = 1; });
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown,
+                (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Outcome);
+            var supplied = initial.Snapshot! with
+            {
+                Version = OperationStoreComposition.Third, Credentials = OperationStoreComposition.Consumed, AttemptsLeft = 0,
+            };
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await fixture.Store.CreateUserAsync(supplied,
+                FictionalUser, null, OperationStoreComposition.CandidateCreated, fixture.Token));
+            fixture.VerifyCalls(4);
+        }
+    }
+
+    [TestMethod]
+    public async Task OperationStoreReservationRefusesLaterSameFieldVersionBeforeCandidateOperation()
+    {
+        using OperationStoreComposition fixture = new();
+        var consumed = await fixture.ConfirmedConsumedObservation(Guid.Empty, LegacyPendingField.True, FictionalMarker);
+        fixture.Repository.ExpectLink(FictionalUser, HttpStatusCode.NoContent, null, false, null, After, OperationStoreComposition.Third);
+        fixture.ExpectLogin(OperationStoreComposition.Third, OperationStoreComposition.Consumed, 0, FictionalUser,
+            LegacyPendingField.True, FictionalMarker);
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed, await fixture.Store.ReserveLegacyAsync(
+            consumed, FictionalUser, FictionalMarker, fixture.Token));
+        fixture.ExpectLogin(OperationStoreComposition.Fourth, OperationStoreComposition.Consumed, 0, FictionalUser,
+            LegacyPendingField.True, FictionalMarker);
+        Assert.AreEqual(LoginLifecycleReadOutcome.Unknown,
+            (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Outcome);
+        Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token)).Outcome);
+        fixture.VerifyCalls(7);
+    }
+
+    [TestMethod]
+    public async Task OperationStoreOrdinaryAndLegacyCompletionRefuseLaterSameFieldVersion()
+    {
+        using (OperationStoreComposition fixture = new())
+        {
+            var original = await fixture.ConfirmedConsumedObservation();
+            await fixture.ConfirmedCreate(original, null);
+            fixture.ExpectUser();
+            await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token);
+            fixture.Repository.ExpectLink(FictionalUser, HttpStatusCode.NoContent, null, false, null, After, OperationStoreComposition.Third);
+            fixture.ExpectLogin(OperationStoreComposition.Third, OperationStoreComposition.Consumed, 0, FictionalUser);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed, await fixture.Store.LinkUserAsync(original, FictionalUser, null, fixture.Token));
+            fixture.ExpectLogin(OperationStoreComposition.Fourth, OperationStoreComposition.Consumed, 0, FictionalUser);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown,
+                (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Outcome);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token)).Outcome);
+            fixture.VerifyCalls(10);
+        }
+        using (OperationStoreComposition fixture = new())
+        {
+            var reserved = await fixture.ConfirmedConsumedObservation(FictionalUser, LegacyPendingField.True, FictionalMarker);
+            fixture.ExpectUser(FictionalMarker);
+            await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token);
+            fixture.Repository.ExpectLegacyCompletion(After, OperationStoreComposition.Third);
+            fixture.ExpectLogin(OperationStoreComposition.Third, OperationStoreComposition.Consumed, 0, FictionalUser,
+                LegacyPendingField.False, FictionalMarker);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed,
+                await fixture.Store.LinkUserAsync(reserved, FictionalUser, FictionalMarker, fixture.Token));
+            fixture.ExpectLogin(OperationStoreComposition.Fourth, OperationStoreComposition.Consumed, 0, FictionalUser,
+                LegacyPendingField.False, FictionalMarker);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown,
+                (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Outcome);
+            Assert.AreEqual(LoginLifecycleReadOutcome.Unknown, (await fixture.Store.ReadUserAsync(FictionalUser, fixture.Token)).Outcome);
+            fixture.VerifyCalls(8);
+        }
+    }
+
+    // Test-only nullness check for the strictly invented operation object.
+    // No values are logged, returned, compared or exported by this helper.
+    private static bool HasInventedOperationEvidence(IDeliveredLoginLifecycleStore store)
+    {
+        string[] fields = ["initial", "selected", "original", "retained", "retainedObservation", "confirmedMutationRead",
+            "preparation", "writtenOpaque", "userObservation", "creation"];
+        foreach (var field in fields)
+        {
+            var member = typeof(DeliveredLoginRepositoryStore).GetField(field,
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            Assert.IsNotNull(member);
+            if (member.GetValue(store) is not null) return true;
+        }
+        return false;
+    }
+
+    [TestMethod]
+    public async Task OperationStoreCanceledIdleEntryRetiresEvidenceBeforeReturningCallerCancellation()
+    {
+        using OperationStoreComposition fixture = new();
+        fixture.ExpectLogin(Before, Opaque, 1, Guid.Empty);
+        Assert.AreEqual(LoginLifecycleReadOutcome.Present,
+            (await fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token)).Outcome);
+        Assert.IsTrue(HasInventedOperationEvidence(fixture.Store));
+        fixture.Cancellation.Cancel();
+        var canceled = await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token));
+        Assert.AreEqual(fixture.Token, canceled.CancellationToken);
+        Assert.IsFalse(HasInventedOperationEvidence(fixture.Store));
+        fixture.VerifyCalls(1);
+    }
+
+    [TestMethod]
+    public async Task OperationStoreCanceledConcurrentEntryNeverClearsEvidenceOwnedByInFlightCall()
+    {
+        using OperationStoreComposition fixture = new();
+        DeliveredLoginKey spelling = new(OperationStoreComposition.SelectedKey.Partition, "invented@Example.INVALID");
+        fixture.Repository.ExpectRead(nameof(Login), spelling, () => Failure(HttpStatusCode.NotFound, "EntityNotFound"));
+        Assert.AreEqual(LoginLifecycleReadOutcome.Missing, (await fixture.Store.ReadLoginAsync(spelling, fixture.Token)).Outcome);
+        TaskCompletionSource<bool> entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Repository.Handler.Expect(async (request, _) =>
+        {
+            Assert.AreEqual(HttpMethod.Get, request.Method);
+            Assert.AreEqual("fixture.invalid", request.RequestUri!.Host);
+            Assert.IsNull(request.Headers.Authorization);
+            entered.SetResult(true);
+            // Deliberately hold only this nonforwarding local fixture; the
+            // in-flight owner retains its evidence until its own finally.
+            await release.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            return Failure(HttpStatusCode.NotFound, "EntityNotFound");
+        });
+        var first = fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.IsTrue(HasInventedOperationEvidence(fixture.Store));
+            fixture.Cancellation.Cancel();
+            var refused = await Assert.ThrowsAsync<OperationCanceledException>(() =>
+                fixture.Store.ReadLoginAsync(OperationStoreComposition.SelectedKey, fixture.Token));
+            Assert.AreEqual(fixture.Token, refused.CancellationToken);
+            Assert.IsFalse(first.IsCompleted);
+            Assert.IsTrue(HasInventedOperationEvidence(fixture.Store));
+        }
+        finally { release.TrySetResult(true); }
+        var canceled = await Assert.ThrowsAsync<OperationCanceledException>(() => first);
+        Assert.AreEqual(fixture.Token, canceled.CancellationToken);
+        Assert.IsFalse(HasInventedOperationEvidence(fixture.Store));
+        fixture.VerifyCalls(2);
+    }
+
     // Already-linked ordinary row only. All proof/check dispositions are
     // predetermined invented observations; there is no verifier, issuer,
     // real account, actual audit, delivery, registration or provider.
+    // Actual unregistered lifecycle + concrete operation-local port; only
+    // predetermined invented dispositions and non-forwarding SDK responses.
+    // The strict channel has no expected call, and no authority is established.
+    private sealed class OwningPortSequence : IDisposable
+    {
+        internal static readonly Guid Application = ExistingDeliveryComposition.Application;
+        internal static readonly DateTimeOffset Start = ExistingDeliveryComposition.Start;
+        private const string Operation = "fictional-prior-operation";
+        private const string InventedInput = "012345";
+        private static readonly string InventedVerifier = new('A', 64);
+        private static readonly string Prior = ExistingDeliveryComposition.Prior;
+        private static readonly string Consumed = DeliveredCredentialRepresentation.FromEstablished(
+            Operation, Start.AddMinutes(-3), ExistingDeliveryComposition.Window, 2, null, null).Serialize();
+
+        internal readonly OperationStoreComposition Port = new();
+        internal readonly Mock<IDeliveredLoginProofPolicy> Proof = new(MockBehavior.Strict);
+        internal readonly Mock<IDeliveredLoginChannel> Channel = new(MockBehavior.Strict);
+        internal readonly Mock<IExistingAppLoginChecks> Checks = new(MockBehavior.Strict);
+        internal readonly ExistingDeliveryComposition.CompositionClock Clock = new();
+        internal readonly List<string> CheckOrder = [];
+        private readonly TOTPLoginLifecycle lifecycle;
+        internal int Allocations { get; private set; }
+        private int proofCalls;
+        internal CancellationToken Token => Port.Token;
+
+        internal OwningPortSequence(bool allocate = false)
+        {
+            Clock.Now = OperationStoreComposition.CandidateCreated;
+            Proof.Setup(x => x.ObserveExistingScope(Application)).Returns(LoginLifecycleScope.Admitted);
+            lifecycle = new(Port.Store, Proof.Object, Channel.Object, Clock, () =>
+            {
+                Assert.IsTrue(allocate, "The invented case must not allocate another candidate.");
+                Allocations++;
+                Assert.AreEqual(1, Allocations);
+                return FictionalUser;
+            });
+        }
+
+        internal void ExpectDisposition(LoginLifecycleProof disposition, Action? during = null)
+        {
+            Proof.Setup(x => x.Check(OperationStoreComposition.SelectedKey, Operation, InventedInput, InventedVerifier))
+                .Returns(() =>
+                {
+                    Assert.AreEqual(1, Port.Repository.Handler.Calls);
+                    proofCalls++;
+                    during?.Invoke();
+                    return disposition;
+                });
+        }
+
+        internal void ExpectPrior(Guid user = default, LegacyPendingField pending = LegacyPendingField.Missing,
+            Guid? marker = null) => Port.ExpectLogin(Before, Prior, 3, user, pending, marker);
+
+        internal void ExpectConsumed(Guid user = default, LegacyPendingField pending = LegacyPendingField.Missing,
+            Guid? marker = null, string version = After, Action<Dictionary<string, object>>? change = null) =>
+            Port.ExpectLogin(version, Consumed, 0, user, pending, marker, change);
+
+        internal void ExpectConfirmedConsume(Guid user = default, LegacyPendingField pending = LegacyPendingField.Missing,
+            Guid? marker = null)
+        {
+            ExpectPrior(user, pending, marker);
+            ExpectConsumeMerge();
+            ExpectConsumed(user, pending, marker);
+            ExpectConsumed(user, pending, marker);
+        }
+
+        internal void ExpectConsumeMerge() =>
+            Port.Repository.ExpectWrite(HttpStatusCode.NoContent, After, expectedOpaque: Consumed, expectedAttempts: 0);
+
+        internal void ExpectCandidateCreation(Guid? marker = null)
+        {
+            Port.Repository.ExpectUserCreate(OperationStoreComposition.CandidateKey,
+                OperationStoreComposition.CandidateCreated, HttpStatusCode.NoContent, null, false, null, marker);
+            Port.ExpectUser(marker);
+            Port.ExpectUser(marker);
+        }
+
+        internal void ExpectOrdinaryFirstUse()
+        {
+            ExpectConfirmedConsume();
+            ExpectCandidateCreation();
+            Port.Repository.ExpectLink(FictionalUser, HttpStatusCode.NoContent, null, false, null,
+                After, OperationStoreComposition.Third);
+            ExpectConsumed(FictionalUser, version: OperationStoreComposition.Third);
+            ExpectConsumed(FictionalUser, version: OperationStoreComposition.Third);
+            Port.ExpectUser();
+        }
+
+        internal void ExpectOrdinaryReturning()
+        {
+            ExpectConfirmedConsume(FictionalUser);
+            Port.ExpectUser();
+            ExpectConsumed(FictionalUser);
+        }
+
+        internal void ExpectAlreadyReserved(bool missingUser)
+        {
+            ExpectConfirmedConsume(FictionalUser, LegacyPendingField.True, FictionalMarker);
+            if (missingUser)
+            {
+                Port.ExpectUserMissing();
+                ExpectCandidateCreation(FictionalMarker);
+            }
+            else
+                Port.ExpectUser(FictionalMarker);
+            Port.Repository.ExpectLegacyCompletion(After, OperationStoreComposition.Third);
+            ExpectConsumed(FictionalUser, LegacyPendingField.False, FictionalMarker, OperationStoreComposition.Third);
+            ExpectConsumed(FictionalUser, LegacyPendingField.False, FictionalMarker, OperationStoreComposition.Third);
+            Port.ExpectUser(FictionalMarker);
+        }
+
+        internal Task<AppLoginLifecycleResult> Verify() =>
+            lifecycle.VerifyEmailAsync(Application, ExistingDeliveryComposition.Mailbox, InventedInput, Token);
+
+        internal async Task<AppLoginCandidateResult> Evaluate(int sdkCalls, AppLoginAuditOutcome audit)
+        {
+            Checks.Setup(x => x.ObserveAppAsync(Application, Token)).Returns(() =>
+            {
+                Assert.AreEqual(0, Port.Repository.Handler.Calls);
+                CheckOrder.Add("app");
+                return Task.FromResult(new AppLoginScopeObservation(Application, AppLoginCheckOutcome.Confirmed));
+            });
+            Checks.Setup(x => x.ObserveActiveUserAsync(Application, FictionalUser, Token)).Returns(() =>
+            {
+                Port.VerifyCalls(sdkCalls);
+                CheckOrder.Add("active");
+                return Task.FromResult(new AppLoginSubjectObservation(Application, FictionalUser, AppLoginCheckOutcome.Confirmed));
+            });
+            Checks.Setup(x => x.ObserveCurrentPolicyAsync(Application, FictionalUser, Token)).Returns(() =>
+            {
+                CheckOrder.Add("policy");
+                return Task.FromResult(new AppLoginPolicyObservation(Application, FictionalUser,
+                    AppLoginPolicyOutcome.PrimaryPermitted, AppLoginEnrollmentEvidence.UnsupportedOrNotEnrolled));
+            });
+            Checks.Setup(x => x.CompleteExistingAuditAsync(Application, FictionalUser, Token)).Returns(() =>
+            {
+                CheckOrder.Add("audit");
+                return Task.FromResult(new AppLoginAuditObservation(Application, FictionalUser, audit));
+            });
+            using var body = JsonDocument.Parse(JsonSerializer.Serialize(new
+            {
+                logins = new[] { new { loginKind = "email", identity = ExistingDeliveryComposition.Mailbox, credential = InventedInput } },
+            }));
+            return await new AppLoginCoordinator(lifecycle, Checks.Object).EvaluateInteractiveAsync(Application, body.RootElement, Token);
+        }
+
+        internal static void AssertLifecycle(AppLoginLifecycleResult result, LoginLifecycleStatus status)
+        {
+            Assert.AreEqual(status, result.Status);
+            if (status == LoginLifecycleStatus.VerifiedUserCandidate)
+            {
+                Assert.AreEqual(FictionalUser, result.User);
+                Assert.IsNotNull(result.EstablishedWindow);
+                Assert.AreEqual(Operation, result.EstablishedWindow.OperationId);
+                Assert.AreEqual(Start.AddMinutes(-3), result.EstablishedWindow.OriginalIssuedAt);
+                Assert.AreEqual(Start.AddMinutes(7), result.EstablishedWindow.Deadline);
+            }
+            else
+            {
+                Assert.IsNull(result.User);
+                Assert.IsNull(result.EstablishedWindow);
+            }
+        }
+
+        internal void AssertCalls(int sdkCalls, int suppliedProof, int allocations, bool coordinator = false)
+        {
+            Port.VerifyCalls(sdkCalls);
+            Assert.AreEqual(suppliedProof, proofCalls);
+            Assert.AreEqual(allocations, Allocations);
+            Proof.Verify(x => x.ObserveExistingScope(Application), Times.Once);
+            Proof.Verify(x => x.Check(OperationStoreComposition.SelectedKey, Operation, InventedInput, InventedVerifier),
+                Times.Exactly(suppliedProof));
+            Proof.VerifyNoOtherCalls();
+            Channel.VerifyNoOtherCalls();
+            if (coordinator)
+            {
+                CollectionAssert.AreEqual(new[] { "app", "active", "policy", "audit" }, CheckOrder.ToArray());
+                Checks.VerifyAll();
+            }
+            Checks.VerifyNoOtherCalls();
+        }
+
+        internal void ExpectReplay(Guid user = default) => ExpectConsumed(user, version: Before);
+        internal void ExpectMismatchMerge()
+        {
+            Port.Repository.ExpectWrite(HttpStatusCode.NoContent, After, expectedOpaque: Prior, expectedAttempts: 2);
+            Port.ExpectLogin(After, Prior, 2, Guid.Empty);
+        }
+        internal void ExpectFailedConsume(HttpStatusCode status, string error) =>
+            Port.Repository.ExpectWrite(status, After, error, expectedOpaque: Consumed, expectedAttempts: 0);
+
+        // The operation-local instance is never reused after the owning call,
+        // including an early negative with no terminal port method.
+        public void Dispose() => Port.Dispose();
+    }
+
+    [TestMethod]
+    public async Task OwningPortSequenceOrdinaryFirstUseRequiresAllElevenExactPersistenceObservations()
+    {
+        using OwningPortSequence fixture = new(allocate: true);
+        fixture.ExpectDisposition(LoginLifecycleProof.Match);
+        fixture.ExpectOrdinaryFirstUse();
+        OwningPortSequence.AssertLifecycle(await fixture.Verify(), LoginLifecycleStatus.VerifiedUserCandidate);
+        fixture.AssertCalls(11, 1, 1);
+    }
+
+    [TestMethod]
+    public async Task OwningPortSequenceReturningCandidateNeverAllocatesOrChangesItsLink()
+    {
+        using OwningPortSequence fixture = new();
+        fixture.ExpectDisposition(LoginLifecycleProof.Match);
+        fixture.ExpectOrdinaryReturning();
+        OwningPortSequence.AssertLifecycle(await fixture.Verify(), LoginLifecycleStatus.VerifiedUserCandidate);
+        fixture.AssertCalls(6, 1, 0);
+    }
+
+    [TestMethod]
+    public async Task OwningPortSequenceFreshReservedLegacyRowCompletesOnlyAfterMatchingUserEvidence()
+    {
+        foreach (bool missingUser in new[] { false, true })
+        {
+            using OwningPortSequence fixture = new();
+            // A synthetic already-current opaque representation; not old proof
+            // interpretation, historical eligibility or a migration preparation.
+            fixture.ExpectDisposition(LoginLifecycleProof.Match);
+            fixture.ExpectAlreadyReserved(missingUser);
+            OwningPortSequence.AssertLifecycle(await fixture.Verify(), LoginLifecycleStatus.VerifiedUserCandidate);
+            fixture.AssertCalls(missingUser ? 12 : 9, 1, 0);
+        }
+    }
+
+    [TestMethod]
+    public async Task OwningPortSequenceFreshUnreservedLegacyRowRetainsMarkerAndFinishesOriginalReservation()
+    {
+        using OwningPortSequence fixture = new(allocate: true);
+        fixture.ExpectDisposition(LoginLifecycleProof.Match);
+        fixture.ExpectConfirmedConsume(pending: LegacyPendingField.True, marker: FictionalMarker);
+        fixture.Port.Repository.ExpectLink(FictionalUser, HttpStatusCode.NoContent, null, false, null,
+            After, OperationStoreComposition.Third);
+        fixture.ExpectConsumed(FictionalUser, LegacyPendingField.True, FictionalMarker, OperationStoreComposition.Third);
+        fixture.ExpectConsumed(FictionalUser, LegacyPendingField.True, FictionalMarker, OperationStoreComposition.Third);
+        fixture.Port.ExpectUserMissing();
+        fixture.ExpectCandidateCreation(FictionalMarker);
+        fixture.Port.Repository.ExpectLegacyCompletion(OperationStoreComposition.Third, OperationStoreComposition.Fourth);
+        fixture.ExpectConsumed(FictionalUser, LegacyPendingField.False, FictionalMarker, OperationStoreComposition.Fourth);
+        fixture.ExpectConsumed(FictionalUser, LegacyPendingField.False, FictionalMarker, OperationStoreComposition.Fourth);
+        fixture.Port.ExpectUser(FictionalMarker);
+        OwningPortSequence.AssertLifecycle(await fixture.Verify(), LoginLifecycleStatus.VerifiedUserCandidate);
+        fixture.AssertCalls(15, 1, 1);
+    }
+
+    [TestMethod]
+    public async Task OwningPortSequenceReplayExpiryOrUnknownDispositionNeverStartsPersistence()
+    {
+        using (OwningPortSequence replay = new())
+        {
+            replay.ExpectReplay(FictionalUser);
+            OwningPortSequence.AssertLifecycle(await replay.Verify(), LoginLifecycleStatus.Denied);
+            replay.AssertCalls(1, 0, 0);
+        }
+        using (OwningPortSequence expired = new())
+        {
+            expired.Clock.Now = OwningPortSequence.Start.AddMinutes(7);
+            expired.ExpectPrior(FictionalUser);
+            OwningPortSequence.AssertLifecycle(await expired.Verify(), LoginLifecycleStatus.Denied);
+            expired.AssertCalls(1, 0, 0);
+        }
+        using (OwningPortSequence unknown = new())
+        {
+            unknown.ExpectPrior();
+            unknown.ExpectDisposition(LoginLifecycleProof.Unknown);
+            OwningPortSequence.AssertLifecycle(await unknown.Verify(), LoginLifecycleStatus.Unavailable);
+            unknown.AssertCalls(1, 1, 0);
+        }
+    }
+
+    [TestMethod]
+    public async Task OwningPortSequenceInventedMismatchOnlyRecordsOneConditionalDecrement()
+    {
+        using OwningPortSequence fixture = new();
+        fixture.ExpectPrior();
+        fixture.ExpectDisposition(LoginLifecycleProof.Mismatch);
+        fixture.ExpectMismatchMerge();
+        OwningPortSequence.AssertLifecycle(await fixture.Verify(), LoginLifecycleStatus.Denied);
+        fixture.AssertCalls(3, 1, 0);
+    }
+
+    [TestMethod]
+    public async Task OwningPortSequenceStaleOrUnknownConsumeStopsWithoutCandidateOrRetry()
+    {
+        foreach (var (status, error, outcome) in new[]
+        {
+            (HttpStatusCode.PreconditionFailed, "UpdateConditionNotSatisfied", LoginLifecycleStatus.Denied),
+            (HttpStatusCode.ServiceUnavailable, "ServerBusy", LoginLifecycleStatus.Unavailable)
+        })
+        {
+            using OwningPortSequence fixture = new();
+            fixture.ExpectDisposition(LoginLifecycleProof.Match);
+            fixture.ExpectPrior();
+            fixture.ExpectFailedConsume(status, error);
+            OwningPortSequence.AssertLifecycle(await fixture.Verify(), outcome);
+            fixture.AssertCalls(2, 1, 0);
+        }
+    }
+
+    [TestMethod]
+    public async Task OwningPortSequenceRefusesLaterVersionAndMissingOrWrongUserWithoutAdoption()
+    {
+        using (OwningPortSequence later = new())
+        {
+            later.ExpectPrior();
+            later.ExpectDisposition(LoginLifecycleProof.Match);
+            // The first positive readback is not replaceable by a later version.
+            // Use the same fixture's exact consume expectation up to that read.
+            later.ExpectConsumeMerge();
+            later.ExpectConsumed();
+            later.ExpectConsumed(version: OperationStoreComposition.Third);
+            OwningPortSequence.AssertLifecycle(await later.Verify(), LoginLifecycleStatus.Unavailable);
+            later.AssertCalls(4, 1, 0);
+        }
+        using (OwningPortSequence missing = new())
+        {
+            missing.ExpectDisposition(LoginLifecycleProof.Match);
+            missing.ExpectConfirmedConsume(FictionalUser);
+            missing.Port.ExpectUserMissing();
+            OwningPortSequence.AssertLifecycle(await missing.Verify(), LoginLifecycleStatus.Denied);
+            missing.AssertCalls(5, 1, 0);
+        }
+        using (OwningPortSequence wrongMarker = new())
+        {
+            wrongMarker.ExpectDisposition(LoginLifecycleProof.Match);
+            wrongMarker.ExpectConfirmedConsume(FictionalUser, LegacyPendingField.True, FictionalMarker);
+            wrongMarker.Port.ExpectUser();
+            OwningPortSequence.AssertLifecycle(await wrongMarker.Verify(), LoginLifecycleStatus.Unavailable);
+            wrongMarker.AssertCalls(5, 1, 0);
+        }
+    }
+
+    [TestMethod]
+    public async Task OwningPortSequenceFinalLinkOrUserEvidenceAndDeadlineCannotBeBorrowed()
+    {
+        foreach (int failure in new[] { 0, 1, 2 })
+        {
+            using OwningPortSequence fixture = new(allocate: true);
+            fixture.ExpectDisposition(LoginLifecycleProof.Match);
+            fixture.ExpectConfirmedConsume();
+            fixture.ExpectCandidateCreation();
+            fixture.Port.Repository.ExpectLink(FictionalUser, HttpStatusCode.NoContent, null, false, null,
+                After, OperationStoreComposition.Third);
+            fixture.ExpectConsumed(FictionalUser, version: OperationStoreComposition.Third);
+            fixture.ExpectConsumed(FictionalUser,
+                version: failure == 0 ? OperationStoreComposition.Fourth : OperationStoreComposition.Third);
+            if (failure != 0)
+            {
+                fixture.Port.ExpectUser(change: row =>
+                {
+                    if (failure == 1) row["Created"] = OperationStoreComposition.CandidateCreated.AddSeconds(1);
+                    else fixture.Clock.Now = OwningPortSequence.Start.AddMinutes(7);
+                });
+            }
+            OwningPortSequence.AssertLifecycle(await fixture.Verify(), LoginLifecycleStatus.Unavailable);
+            fixture.AssertCalls(failure == 0 ? 10 : 11, 1, 1);
+        }
+    }
+
+    [TestMethod]
+    public async Task OwningPortSequenceCancellationAfterInventedDispositionPreventsAnyWrite()
+    {
+        using OwningPortSequence fixture = new();
+        fixture.ExpectPrior();
+        fixture.ExpectDisposition(LoginLifecycleProof.Match, fixture.Port.Cancellation.Cancel);
+        var canceled = await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => fixture.Verify());
+        Assert.AreEqual(fixture.Token, canceled.CancellationToken);
+        fixture.AssertCalls(1, 1, 0);
+    }
+
+    [TestMethod]
+    public async Task OwningPortSequenceCoordinatorChecksAppBeforeStoreAndLaterExistingChecksBeforeInternalCandidate()
+    {
+        foreach (var audit in new[] { AppLoginAuditOutcome.RequiredWriteConfirmed, AppLoginAuditOutcome.Refused })
+        {
+            using OwningPortSequence fixture = new(allocate: true);
+            fixture.ExpectDisposition(LoginLifecycleProof.Match);
+            fixture.ExpectOrdinaryFirstUse();
+            var result = await fixture.Evaluate(11, audit);
+            ReturningCandidateComposition.AssertCandidate(result, audit == AppLoginAuditOutcome.RequiredWriteConfirmed
+                ? AppLoginCandidateOutcome.InteractiveCandidate : AppLoginCandidateOutcome.Unavailable);
+            fixture.AssertCalls(11, 1, 1, coordinator: true);
+        }
+    }
+
     private sealed class ReturningCandidateComposition : IDisposable
     {
         private const string PriorOperation = "fictional-prior-operation";
@@ -1212,6 +3122,10 @@ public sealed class DeliveredLoginRepositoryOutcomeAdapterTests
                 nameof(User), User.BuildPartitionKey(FictionalUser), It.IsAny<CancellationToken>())).ReturnsAsync(storage);
             Factory.Setup(f => f.CreateClientAsync(It.Is<IEnumerable<DatabasePermissions>>(p => p.SequenceEqual(new[] { DatabasePermissions.Update })),
                 nameof(Login), null, It.IsAny<CancellationToken>())).ReturnsAsync(storage);
+            Factory.Setup(f => f.CreateClientAsync(It.Is<IEnumerable<DatabasePermissions>>(p => p.SequenceEqual(new[] { DatabasePermissions.Add })),
+                nameof(Login), null, It.IsAny<CancellationToken>())).ReturnsAsync(storage);
+            Factory.Setup(f => f.CreateClientAsync(It.Is<IEnumerable<DatabasePermissions>>(p => p.SequenceEqual(new[] { DatabasePermissions.Add })),
+                nameof(User), null, It.IsAny<CancellationToken>())).ReturnsAsync(storage);
             Adapter = new(Factory.Object);
         }
 
@@ -1249,6 +3163,121 @@ public sealed class DeliveredLoginRepositoryOutcomeAdapterTests
                 return response;
             });
 
+        internal void ExpectCreate(string opaque, int attempts, DateTimeOffset created, HttpStatusCode status,
+            string? error, bool lostResponse, Action? during) =>
+            Handler.Expect(async (request, token) =>
+            {
+                Assert.AreEqual(HttpMethod.Post, request.Method);
+                Assert.IsNotNull(request.RequestUri);
+                Assert.AreEqual("fixture.invalid", request.RequestUri.Host);
+                Assert.AreEqual("/" + nameof(Login), request.RequestUri.AbsolutePath);
+                Assert.IsNull(request.Headers.Authorization);
+                Assert.IsFalse(request.Headers.Contains("If-Match"));
+                Assert.IsNotNull(request.Content);
+                using JsonDocument document = JsonDocument.Parse(await request.Content.ReadAsStringAsync(token));
+                var body = document.RootElement;
+                CollectionAssert.AreEquivalent(new[] { "PartitionKey", "RowKey", "User@odata.type", "User",
+                    "Created@odata.type", "Created", "Credentials", "AttemptsLeft" },
+                    body.EnumerateObject().Select(p => p.Name).ToArray());
+                Assert.AreEqual(loginKey.Partition, body.GetProperty("PartitionKey").GetString());
+                Assert.AreEqual(loginKey.Row, body.GetProperty("RowKey").GetString());
+                Assert.AreEqual("Edm.Guid", body.GetProperty("User@odata.type").GetString());
+                Assert.AreEqual(Guid.Empty, body.GetProperty("User").GetGuid());
+                Assert.AreEqual("Edm.DateTime", body.GetProperty("Created@odata.type").GetString());
+                Assert.IsTrue(body.GetProperty("Created").GetDateTimeOffset().EqualsExact(created));
+                Assert.AreEqual(opaque, body.GetProperty("Credentials").GetString());
+                Assert.AreEqual(attempts, body.GetProperty("AttemptsLeft").GetInt32());
+                during?.Invoke();
+                if (lostResponse) throw new HttpRequestException("Invented missing ordinary delivery create response.");
+                if (error is not null) return Failure(status, error);
+                HttpResponseMessage response = new(status);
+                response.Headers.TryAddWithoutValidation("ETag", After);
+                return response;
+            });
+
+        internal void ExpectUserCreate(DeliveredLoginKey key, DateTimeOffset created, HttpStatusCode status,
+            string? error, bool lostResponse, Action? during, Guid? marker = null) =>
+            Handler.Expect(async (request, token) =>
+            {
+                Assert.AreEqual(HttpMethod.Post, request.Method);
+                Assert.IsNotNull(request.RequestUri);
+                Assert.AreEqual("fixture.invalid", request.RequestUri.Host);
+                Assert.AreEqual("/" + nameof(User), request.RequestUri.AbsolutePath);
+                Assert.IsNull(request.Headers.Authorization);
+                Assert.IsFalse(request.Headers.Contains("If-Match"));
+                Assert.IsNotNull(request.Content);
+                using JsonDocument document = JsonDocument.Parse(await request.Content.ReadAsStringAsync(token));
+                var body = document.RootElement;
+                string[] expectedFields = marker is null
+                    ? ["PartitionKey", "RowKey", "Disabled", "Created@odata.type", "Created"]
+                    : ["PartitionKey", "RowKey", "Disabled", "Created@odata.type", "Created", "RegistrationID@odata.type", "RegistrationID"];
+                CollectionAssert.AreEquivalent(expectedFields, body.EnumerateObject().Select(p => p.Name).ToArray());
+                if (marker is Guid registration)
+                {
+                    Assert.AreEqual("Edm.Guid", body.GetProperty("RegistrationID@odata.type").GetString());
+                    Assert.AreEqual(registration, body.GetProperty("RegistrationID").GetGuid());
+                }
+                Assert.AreEqual(key.Partition, body.GetProperty("PartitionKey").GetString());
+                Assert.AreEqual(key.Row, body.GetProperty("RowKey").GetString());
+                Assert.IsFalse(body.GetProperty("Disabled").GetBoolean());
+                Assert.AreEqual("Edm.DateTime", body.GetProperty("Created@odata.type").GetString());
+                Assert.IsTrue(body.GetProperty("Created").GetDateTimeOffset().EqualsExact(created));
+                during?.Invoke();
+                if (lostResponse) throw new HttpRequestException("Invented missing ordinary candidate create response.");
+                if (error is not null) return Failure(status, error);
+                HttpResponseMessage response = new(status);
+                response.Headers.TryAddWithoutValidation("ETag", After);
+                return response;
+            });
+
+        internal void ExpectLink(Guid user, HttpStatusCode status, string? error, bool lostResponse, Action? during,
+            string expectedBefore = Before, string returnedVersion = After) =>
+            Handler.Expect(async (request, token) =>
+            {
+                Assert.AreEqual("PATCH", request.Method.Method);
+                AssertKey(request, nameof(Login), loginKey);
+                Assert.IsNull(request.Headers.Authorization);
+                Assert.AreEqual(expectedBefore, request.Headers.GetValues("If-Match").Single());
+                Assert.IsNotNull(request.Content);
+                using JsonDocument document = JsonDocument.Parse(await request.Content.ReadAsStringAsync(token));
+                var body = document.RootElement;
+                CollectionAssert.AreEquivalent(new[] { "PartitionKey", "RowKey", "User@odata.type", "User" },
+                    body.EnumerateObject().Select(p => p.Name).ToArray());
+                Assert.AreEqual(loginKey.Partition, body.GetProperty("PartitionKey").GetString());
+                Assert.AreEqual(loginKey.Row, body.GetProperty("RowKey").GetString());
+                Assert.AreEqual("Edm.Guid", body.GetProperty("User@odata.type").GetString());
+                Assert.AreEqual(user, body.GetProperty("User").GetGuid());
+                during?.Invoke();
+                if (lostResponse) throw new HttpRequestException("Invented missing ordinary link response.");
+                if (error is not null) return Failure(status, error);
+                HttpResponseMessage response = new(status);
+                response.Headers.TryAddWithoutValidation("ETag", returnedVersion);
+                return response;
+            });
+
+        internal void ExpectLegacyCompletion(string expectedBefore, string returnedVersion,
+            HttpStatusCode status = HttpStatusCode.NoContent, string? error = null, bool lostResponse = false) =>
+            Handler.Expect(async (request, token) =>
+            {
+                Assert.AreEqual("PATCH", request.Method.Method);
+                AssertKey(request, nameof(Login), loginKey);
+                Assert.IsNull(request.Headers.Authorization);
+                Assert.AreEqual(expectedBefore, request.Headers.GetValues("If-Match").Single());
+                Assert.IsNotNull(request.Content);
+                using JsonDocument document = JsonDocument.Parse(await request.Content.ReadAsStringAsync(token));
+                var body = document.RootElement;
+                CollectionAssert.AreEquivalent(new[] { "PartitionKey", "RowKey", "RegistrationPending" },
+                    body.EnumerateObject().Select(p => p.Name).ToArray());
+                Assert.AreEqual(loginKey.Partition, body.GetProperty("PartitionKey").GetString());
+                Assert.AreEqual(loginKey.Row, body.GetProperty("RowKey").GetString());
+                Assert.IsFalse(body.GetProperty("RegistrationPending").GetBoolean());
+                if (lostResponse) throw new HttpRequestException("Invented missing legacy completion response.");
+                if (error is not null) return Failure(status, error);
+                HttpResponseMessage response = new(status);
+                response.Headers.TryAddWithoutValidation("ETag", returnedVersion);
+                return response;
+            });
+
         private static void AssertKey(HttpRequestMessage request, string table, DeliveredLoginKey key)
         {
             Assert.IsNotNull(request.RequestUri);
@@ -1257,10 +3286,10 @@ public sealed class DeliveredLoginRepositoryOutcomeAdapterTests
             Assert.AreEqual($"/{table}(PartitionKey='{key.Partition}',RowKey='{key.Row}')", path);
         }
 
-        internal void AssertCalls(int expected)
+        internal void AssertCalls(int expected, int lostResponses = 0)
         {
             Assert.AreEqual(expected, Handler.Calls);
-            Assert.AreEqual(expected, Handler.ValidatedCalls);
+            Assert.AreEqual(expected - lostResponses, Handler.ValidatedCalls);
             Assert.IsFalse(Handler.Pending);
             Factory.Verify(f => f.CreateClientAsync(It.IsAny<IEnumerable<DatabasePermissions>>(),
                 It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Exactly(expected));
