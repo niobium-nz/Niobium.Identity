@@ -72,12 +72,14 @@ publish directory or a second build. The current
 still validates the publish descriptor existence and hash and runs the
 existing Python directory verifier at Publish. The
 [ordinary Azure workflow](../../.github/workflows/azure-deploy.yml) on
-current main after #54 and #55 uses the explicit selected ZIP path in TEST and the
-legacy package/deploy sequence in PROD. Its [service hooks](../../azure.yaml)
-still project the non-secret descriptor, execute tests and perform mandatory
-deployment resource/descriptor checks. The proposed successor below extends
-the explicit path to the separate PROD job while retaining all current
-mandatory checks. It is held source only, not an active change.
+current main uses the explicit selected ZIP path independently in TEST and
+PROD since #56. Its [service hooks](../../azure.yaml) still project the
+non-secret descriptor, execute tests and perform mandatory deployment
+resource/descriptor checks. The historical #54 and #55 releases selected an
+explicit ZIP only in TEST. The dated evidence below distinguishes that
+history, the deployed #56 change, and the remaining #38 work. Neither the
+existing startup behavior nor the mandatory Python Publish check has been
+retired.
 
 The historical #53 merged-main [native TEST packaging evidence](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52360544298)
 records successful installation using `Azure/setup-azd@v2` with `latest`.
@@ -126,7 +128,7 @@ or authority migration, or removal of the existing mandatory checks.
 ### Actual #55 normal main release
 
 The independently reviewed [main release 52419067777](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52419067777)
-on current main `52089d84c60426e39d77cf5a4bfd9c55501bfd3a` succeeded
+on then-current main `52089d84c60426e39d77cf5a4bfd9c55501bfd3a` succeeded
 in both TEST and PROD on its first attempt. It delivered the unregistered
 lifecycle groundwork without changing active login, authority, semantic
 mode or the deployment workflow. Both tiers explicitly skipped
@@ -148,9 +150,58 @@ PROD job 162150076077 retained its ordinary legacy package/deploy path,
 including the second publish/compression before one upload; the existing
 direct Notification sender assignment check passed. No corresponding
 native selected PROD ZIP, actual email delivery or broader authority
-acceptance is asserted. The proposed both-tier packaging change below is
-still held and would change the current workflow, selecting the existing
-provision/reconcile detector in a later normal main release.
+acceptance is asserted for #55. Its unchanged workflow still used the
+legacy PROD route; #56 separately delivered the both-tier change below.
+
+### Actual #56 both-tier selected-package release
+
+The approved [#56 PR](https://github.com/niobium-nz/Niobium.Identity/pull/56)
+merged as `8a298722bf1b92374adb0e6fd494d70de78c6474`.
+The [normal main Azure release 52422471514](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52422471514)
+succeeded in both tiers on attempt 1 on 29 December 2026 (UTC).
+Each job verified the installed 1.41.0 executable and flags, performed one
+.NET publish/compression and one upload, and recorded the same selected
+artifact and selection receipt at selection, workflow-predeploy and complete.
+
+| Tier | Native job | ZIP bytes | ZIP SHA256 | Selection receipt SHA256 |
+| --- | --- | ---: | --- | --- |
+| TEST | 162161557045 | 12858448 | `6d2bf84ffff91ab24f8b2838afd62830f063607cba87790e1182e0e6c599d6ac` | `0f3e6e507d660309aeac8a2dcb5b890709f88f622e63892e12be5676deede0b7` |
+| PROD | 162161557577 | 12858456 | `6965fc07709455ebc28ecfbb6a6e7ae96a867645dc791eb0c97eee96505fd932` | `6952a5ca404fe5fb2fc6be98be84fb372e6b6f2661954053485f0886e4a690f2` |
+
+The workflow change triggered normal inherited provisioning in both tiers;
+the logged target-scope role-assignment permission warning remained. The
+existing configured Profile permission and key-readiness checks passed, as
+did the TEST no-code readiness and PROD sender assignment checks. No actual
+email delivery or complete effective-grant audit is asserted. Source,
+run/attempt, tier and receipt are separately bound in both jobs. Successful
+completion requires positive matching ordered project/service hook records
+in the current helper; the separate raw hook files and stdout were not
+collected here. No provider-side ZIP digest is asserted.
+
+### Actual subsequent releases through #59
+
+Later ordinary main Azure releases after [#57](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52485980368)
+and [#58](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52495385851)
+also completed TEST and PROD successfully on attempt 1. At the audited
+[#59 main release 52509004495](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52509004495),
+source `0f5657264a4900fbae5ffc5a5df6160178d70f5d`, both native jobs
+succeeded on attempt 1 without provisioning. Each recorded one package,
+one publish/compression and one upload, with matching selection,
+workflow-predeploy and complete receipts:
+
+| Tier | Native job | ZIP bytes | ZIP SHA256 | Selection receipt SHA256 |
+| --- | --- | ---: | --- | --- |
+| TEST | 162449683596 | 12927431 | `615d5cbcbefd9515fc5393670eb2b58a9d08b5032604b88241fcffc03322a054` | `fe137d12afb6e6fbe8e54428660cc2092fa86f787aa406c52cab7ce7e252113a` |
+| PROD | 162449683044 | 12927439 | `1d64403202724ddaa5829c61a9342fe1044fd849185f11de7c48b202379e0506` | `fbeead16fa63c74d3d8d183105c0ab2b49c317dc4a72bd754283eb9a14dca0fa` |
+
+The normal existing configured Profile permissions, key resolution and
+tier-specific readiness checks passed. The package and selection receipts
+are separate for the two tiers; the evidence is not that one artifact is
+environment-neutral or that either provider attested the uploaded digest.
+These native checkpoints are packaging/ordinary release evidence, not
+positive proof of changed credentials, login, authority or repository
+failure-reporting mode. They do not accept runtime startup retirement
+or removal of mandatory Python validation.
 
 The [official azd command reference](https://learn.microsoft.com/en-us/azure/developer/azure-developer-cli/reference)
 documents the named service argument, explicit package file output and
@@ -169,10 +220,11 @@ The reviewed [deploy graph](https://github.com/Azure/azure-dev/blob/20a390287411
 uses the supplied package artifact without invoking the packager.
 The [Function target](https://github.com/Azure/azure-dev/blob/20a390287411ee0d807f006915abce1cbe540e6f/cli/azd/pkg/project/service_target_functionapp.go#L327-L405)
 opens that local archive for normal ZIP deployment. This source and the
-documented flags support the proposed single-artifact workflow; TEST
-has now established the actual installed executable and selected route.
-The current proposed PROD route and each exact new native comparison must
-independently qualify actual installed flags, hook order and outcome.
+documented flags support the single-artifact workflow per job; #54
+established the actual installed executable and selected route in TEST,
+and #56 separately qualified the corresponding route in PROD. Each exact
+new native comparison must independently qualify the installed flags, hook
+order and outcome.
 
 The current [publish verifier](../../scripts/verify_identity_publish.py)
 retains the ordinary one-directory interface and all its current descriptor,
@@ -207,7 +259,7 @@ unrelated payloads. Its fixed input bounds (512 MiB archive, 1 GiB indexed
 expanded size, 8 MiB central directory, 10,000 entries, 512 UTF-8 bytes per
 path, 255 per component and 16 components, 64 KiB metadata, 1 KiB
 non-secret descriptor, and at most twice those respective limits for
-the compressed bytes of each inspected entry) are held verifier limits. They and the ordinary
+the compressed bytes of each inspected entry) are verifier limits. They and the ordinary
 ZIP layout must be qualified against the actual selected native package;
 there is no claim that a historical artifact has this exact size or shape.
 The digest is evidence of the same inspected bytes, not a code signature,
@@ -221,10 +273,10 @@ binding, missing/malformed routes, bounded inputs, file/path ambiguity,
 and fixed refusal/receipt output. They perform no actual deployment or
 provider operation.
 
-The separate, local build-only qualification of unchanged current source
+The separate, local build-only qualification of unchanged then-current source
 `b4b80779c963bdb65c7f06ab43a8b95b529a88c0` used SDK 10.0.405,
 41 exact native build-input blobs, an invented non-secret projection and
-the normal current Publish target. The current mandatory Python check and
+the normal then-current Publish target. The current mandatory Python check and
 the held corrected directory check both passed the actual generated four
 required HTTP trigger entries, host and worker metadata and identical
 119-byte descriptor with mode 0644. The ordinary local output has 96
@@ -236,7 +288,7 @@ selected dependency assets matched the archives. This establishes
 compatibility with actual local generated metadata, not the historical
 or next selected native package.
 
-### Held corresponding both-tier selected-package qualification (not active)
+### Current corresponding both-tier selected-package qualification
 
 1. In the existing reviewed Publish job, record the actual installed
    executable identity before read-only version and help probes; require
@@ -275,9 +327,10 @@ or next selected native package.
    behavioral checks on both branches and execute the actual mocked
    projection/resource fixtures. The corrected #54 Verify passed 99
    Python and 165 Core tests in both native Verify runs; its actual TEST
-   and later merged-main TEST/PROD results are recorded above. The
-   corresponding new PROD native selected-artifact gates remain
-   outstanding; do not extrapolate from the TEST runner.
+   and historical merged-main TEST/PROD results are recorded above.
+   #56 subsequently qualified the corresponding PROD route using its own
+   native evidence; do not extrapolate from the TEST runner to another
+   job or release.
 2. The current service is `niobiumidentity` (non-container Function).
    Create one fresh private per-run/attempt directory and choose one
    ordinary, absent absolute path ending in `.zip`. The intended
@@ -300,21 +353,20 @@ or next selected native package.
    registration readiness checks and project predeploy descriptor and
    resource verification. The current **Detect infra changes** steps for
    both TEST and PROD explicitly include the Azure workflow path, so
-   this workflow change can select the existing provisioning and grant
-   reconciliation branch in a normal release, including both tiers for
-   this proposed workflow change. Preserve that detector and all
-   existing readiness/authorization gates. The already approved #54
-   normal PROD release used legacy packaging; this new selected PROD
-   path requires its own exact normal release-impact decision. TEST
-   package qualification is not consent for the changed PROD operation. If the current
+   #56 workflow change selected the existing provisioning and grant
+   reconciliation branch in both normal jobs. Preserve that detector and
+   all existing readiness/authorization gates. The #54 and #55 normal
+   PROD releases used legacy packaging; #56's corresponding selected PROD
+   route had a separate exact normal release-impact decision. TEST
+   package qualification alone is not consent for a changed PROD operation. If the current
    selected descriptor no longer matches after the existing checks,
    refuse this candidate rather than silently rebuilding or renewing
    the selected artifact.
 4. The intended ordinary consumption is
    `azd deploy niobiumidentity --from-package <same-explicit-zip> --no-prompt`.
-   The future reviewed workflow must enforce explicit package-evidence
-   mode for that invocation: supply the exact private path and digests
-   to the [held evidence helper](../../scripts/identity_selected_package.py).
+   The reviewed workflow enforces explicit package-evidence mode for
+   that invocation with the exact private path and digests bound by the
+   [current evidence helper](../../scripts/identity_selected_package.py).
    Its workflow gate, existing project predeploy commands followed by
    a project evidence gate, and service predeploy gate require positive
    same-run/source/attempt/job/tier records in that exact order.
@@ -348,14 +400,15 @@ or next selected native package.
    metadata, hook ordering, custody or native outcome fail, retain the
    refusal and diagnose the actual evidence; do not use an implicit
    package/deploy fallback. Independently qualify both ordinary native
-   selected-artifact paths before considering relocation of the existing
-   Publish-time Python validation; the mandatory check stays in this
-   source. Coordinate the descriptor/startup retirement and eventual
+   selected-artifact paths for every new material comparison. Any
+   consideration of relocating the existing Publish-time Python
+   validation is separate from the released #56 path; the mandatory
+   check stays in this source. Coordinate descriptor/startup retirement and eventual
    environment-neutral artifact with #36/#37/#43 and route changes
    with #45, preserving existing authorization and readiness. Two exact
    per-tier selected ZIPs are not yet one reusable cross-tier package.
 
-The [held evidence tests](../../scripts/test_identity_selected_package.py)
+The [evidence tests](../../scripts/test_identity_selected_package.py)
 use only invented CLI output, files and package metadata. They exercise
 exact phase ordering and tier/source/attempt binding, independent
 projection-stage matching, cross-tier refusal, missing/legacy/unknown
@@ -370,19 +423,17 @@ ephemeral hosted runner; cleanup removes only the matching checkout
 marker, not an arbitrary path or unrelated file. No raw package or
 descriptor contents are uploaded.
 
-This successor remains a held source candidate, not an active workflow
-change. Current released #55 (after #54) TEST uses the selected ZIP; PROD still
-uses the previous path until a separately reviewed normal release.
-The candidate preserves the existing Server.csproj mandatory Python
-check, service prepackage tests/projection, project predeploy
+The deployed #56 workflow preserves the existing Server.csproj mandatory
+Python check, service prepackage tests/projection, project predeploy
 resource/descriptor checks, workflow-change provisioning detector,
 registration/grant ordering and distinct TEST no-code and PROD sender
-readiness. Its future normal main release still requires exact
-TEST/PROD effects and ordinary acceptance review. No native PROD
-selected ZIP, actual installed PROD CLI/flags or hook order, provider
-digest, changed deployment, broader credential/authority or actual
-runtime acceptance is established by the held implementation or its
-invented tests.
+readiness. The historical evidence above establishes separate selected
+ZIPs, installed CLI/flags and ordinary successful native releases in both
+tiers. Do not infer provider-side digest attestation, actual email
+delivery, effective per-instance runtime mode or broader credential and
+authority acceptance. The remaining #38 startup/descriptor and mandatory
+Publish-check changes remain separate and unaccepted; this factual audit
+reconciliation authorizes no change to them.
 
 ## Upgrade framework dependencies
 
