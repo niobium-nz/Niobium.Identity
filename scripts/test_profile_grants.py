@@ -157,6 +157,8 @@ class GrantProjectionTests(unittest.TestCase):
         self.assertTrue(before_package.rstrip().endswith('done <<< "$registration"'))
         self.assertNotIn("azd package", before_package)
         self.assertNotIn("azd deploy", before_package)
+        self.assertNotIn('"$IDENTITY_SELECTED_PACKAGE_AZD" package', before_package)
+        self.assertNotIn('"$IDENTITY_SELECTED_PACKAGE_AZD" deploy', before_package)
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp) / "main.bicepparam"
             shutil.copy(ROOT / "infra/main.bicepparam", target)
