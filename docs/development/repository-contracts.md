@@ -106,6 +106,21 @@ handoff.
 
 ## Active caller preparation before semantic mode adoption
 
+The [current signed audit composition fixture](../../src/Niobium.Identity.API.Core.Tests/CurrentAuditRepositoryModeTests.cs)
+qualifies the existing `Authenticator` and `AuthenticationDomain` audit with
+actual signed StorageTable repository/SDK behavior in ordinary off and isolated
+semantic-on modes. Both local fixture clients deliberately use zero SDK retries;
+this does not claim the configured legacy client has that retry setting. It uses only invented non-forwarding HTTP responses, a strict
+mock login handler and a fixed nonusable token placeholder, with no actual
+credential validation, assertion issuance, host registration, provider, or
+external network. In these separate fixtures the existing selected User is
+read twice, the audit sends one exact conditional update preserving the
+selected User data and changing the audit IP, and the response placeholder is
+not exposed before the write outcome. Confirmed stale or uncertain writes
+and cancellation do not produce an assertion response or repeat the write.
+The local proof does not activate semantic mode, qualify the configured
+normal host, alter authorization, or establish whole-caller #40/#61 closure.
+
 The signed 5.0.182 adapter is available at the compatibility baseline.
 `ReportSemanticFailures` remains **off** for the registered application.
 Only isolated fictional factory fixtures select its typed behavior. Do
@@ -279,9 +294,20 @@ wrong key or invalid version does not establish absence. Exact raw
 field names and types preserve explicit false/true, missing flags,
 empty/nonempty GUIDs and malformed values; a missing or malformed
 credential remains unobserved at this facet rather than authorizing a
-fresh budget. No legacy preparation is synthesized. The User projection
+fresh budget. No legacy preparation is synthesized. Historical rate-limit
+metadata now has a separate inert observation on the same exact Login read,
+not on the conditional snapshot or its preparation. The User projection
 only represents the exact selected row and observed disabled/marker
 fields; neither presence nor missing disabled establishes an active User.
+The held creation-observation correction additionally projects `Created`
+from the same qualified exact Login or User point read only when the SDK
+supplies a nondefault UTC `DateTimeOffset`. It does not use Table `Timestamp`,
+a local clock, or a textual conversion. Missing or supplied null remains
+unobserved, not physical absence; a conflicting field spelling or a malformed
+observed creation value makes the read unknown. The signed SDK response
+fixture demonstrates the actual mapped `Edm.DateTime` representation, not
+the original physical wire timezone if the SDK has normalized it. No actual
+stored row or credential is inspected.
 
 For the existing conditional update, the facet projects only the selected
 key, one exact canonical nonempty quoted ASCII entity tag (standard
@@ -308,21 +334,88 @@ uses the actual signed .182 generic repository and SDK, zero local SDK
 retries, a fixed non-forwarding in-memory response handler at an invented
 .invalid endpoint and an inert literal required by the SDK constructor.
 No signed or usable access credential, real row, external network,
-provider, normal host, or real login is used. It observes 8 selected tests
+provider, normal host, or real login is used. It preserves the 8 existing selected tests
 of factory refusal, raw presence, exact read key, missing vs unavailable,
 wrong/malformed evidence, sparse conditional request, acknowledgement
-readback, stale/uncertain outcome, cancellation, single-tag refusal before client acquisition and observed mode drift.
-It does not establish the deployed factory's stability, permissions, or
-whole-host semantic acceptance.
+readback, stale/uncertain outcome, cancellation, single-tag refusal before client acquisition and observed mode drift. Three additional held tests
+cover positive exact UTC creation on both Login and User, no modified-time
+fallback, malformed/aliased creation refusal, and unknown acknowledgement
+readback after an existing single conditional merge without repeating it.
+The fixture passes only invented response values through the signed SDK;
+it does not establish deployed factory stability, permissions, physical
+row contents, or whole-host semantic acceptance.
 
-Create/reserve/link and actual legacy budget preparation remain separate.
-The current typed Login create writes a default false pending flag, while
-the held lifecycle's new-row contract requires positively absent legacy
-markers. Generic dictionary create does not automatically assign the
-typed `ITrackable.Created` timestamp. The existing held port supplies
-no separately agreed creation timestamp. Do not infer marker absence,
-invent a timestamp, adopt a legacy budget or bind a partial facet as the
-complete store until those owning contracts and acceptance are resolved.
+The actual create/reserve/link adapter and legacy budget preparation still
+remain separate, unbound prerequisites. The current typed Login create
+writes a default false pending flag, while the unregistered lifecycle's
+new-row contract requires both legacy markers to be positively absent.
+Generic dictionary create does not automatically assign the typed
+`ITrackable.Created` timestamp. The internal store port now carries a
+separate explicit UTC `Created` observation from the existing supplied
+clock immediately before each create-only attempt, independent of the
+original immutable issuance, and never renews the issuance window.
+Missing, contradictory, or non-equivalent UTC creation readback cannot
+qualify a new row before delivery or a final User candidate. Null remains
+unobserved, not physical absence; every positively observed creation time
+must be nondefault UTC and preserved exactly through later same-row
+issuance, consumption, reservation, link and final readbacks. The strict
+fictional snapshot comparison uses exact optional UTC representation,
+not DateTimeOffset's instant-only record equality. A stale legacy budget
+preparation is not an admissible consumed or newly written observation.
+Reserve and
+link receive the exact already-observed Login snapshot/version rather than
+only an unqualified row key; the new User port also receives that scoped
+observation without presuming cross-table atomicity or a proof decision.
+Only an existing positively observed matching legacy reservation can
+carry its marker; new rows must not add one. An observed duplicate or stale
+conditional must not be adopted/replaced, while unknown stays unavailable.
+A separately created User may remain unlinked after a conditional loss;
+no cleanup, retry, replacement or alternate lookup is implied.
+
+The [strict invented in-memory lifecycle fixture](../../src/Niobium.Identity.API.Core.Tests/TOTPLoginLifecycleTests.cs)
+qualifies these *port obligations*, including the separate creation times,
+missing/changed/wrong-offset readback, duplicate/stale/unknown outcomes
+and exact legacy scope. It is not the existing generic SDK facet, a
+real-row create/link adapter, or evidence of deployed timestamp precision,
+configured factory permissions, proof/authority, or migration. The
+held signed partial facet above now observes the same positive creation
+metadata but does not implement create-only, reservation, or linkage.
+Actual provider create-only/conditional/readback implementation and
+qualification, raw marker/creation preservation on new writes, legacy
+budget preparation, runtime selection, whole-host semantic admission and
+coordinated consumer acceptance remain separate. The historic dedicated
+`WindowStart`, `Sends`, `SentAt` and `EmailChallengeConsumed` fields describe
+rate-limit evidence in the old model; a missing/default/malformed projection
+cannot establish a fresh budget or a successful proof. No budget is
+synthesized here, and old proof/code representations remain unusable by the
+new lifecycle. A future exact version-bound migration observation must
+preserve chronology, cooldown, count and unresolved legacy marker evidence;
+do not adopt a legacy budget or bind the partial facet as the complete store.
+
+The [held partial observation](../../src/Niobium.Identity.API.Core/DeliveredLoginRepositoryOutcomeAdapter.cs)
+now retains one complete historical-window shape on the same qualified
+Login point read and exact ETag. It requires positively mapped SDK UTC
+nondefault `WindowStart` and `SentAt`, issuance inside that observed one-hour
+window, explicit `Sends` in 1–5, explicit `EmailChallengeConsumed` flag and
+`AttemptsLeft` in 0–5 (a true recorded flag with nonzero attempts is
+contradictory). An omitted set is unobserved; partial, aliased, malformed,
+zero-count or contradictory supplied metadata does not establish a usable
+observation. A malformed SDK response can refuse the entire row. The adapter
+preserves the recorded boolean as historical metadata, not a successful
+proof, current eligibility, fresh send budget or admission to migration.
+No current clock, mutable Table timestamp, old challenge, proof, readable
+code or credential representation is consulted to derive this observation.
+The existing opaque credential observation is unchanged. Date/time equality
+refers to the mapped SDK UTC values, not proof of the original physical
+wire representation. `LegacyPreparation` remains null even with a complete
+metadata shape; no existing lifecycle branch consumes it. Old dedicated
+fields can remain after a sparse merge; their mere presence is not a legacy
+credential discriminator. No second lookup, write, retry or authority is
+introduced. The [invented nonforwarding signed SDK cases](../../src/Niobium.Identity.API.Core.Tests/DeliveredLoginRepositoryOutcomeAdapterTests.cs)
+verify complete observations, refusal, exact ETag distinction and residual
+fields without real rows or provider. Actual prepared legacy acceptance,
+no-prior-send evidence, conditional migration and store binding remain
+separate and must never reset an unknown budget or reinterpret old proof.
 
 ### Isolated representation-specific typed model parity
 
@@ -437,10 +530,11 @@ repository fixtures remain separate evidence.
    scope](https://github.com/niobium-nz/Niobium/issues/61#issuecomment-8143526465)
    permits current Profile and active-caller qualification before the
    broader login redesign when all existing active boundaries qualify;
-   do not make #45 alone a prerequisite to #40/#61. The selected TEST package and actual route metadata under #38 have
-   normal native qualification and main release evidence; the final
-   environment-neutral package, corresponding ordinary selected PROD
-   route and descriptor/startup simplification remain separate. This held
+   do not make #45 alone a prerequisite to #40/#61. The selected TEST and
+   PROD packages and actual route metadata under #38 now have distinct
+   normal native same-tier selected-package qualification and main release
+   evidence. The final environment-neutral package, remaining project
+   cleanup and descriptor/startup simplification remain separate. This held
    source does not change actual route, authority or deployed host binding.
 4. Before #40/#61 can close, establish the actual same standard factory and
    full resolved package graph, exact application caller behavior and
@@ -463,4 +557,4 @@ repository fixtures remain separate evidence.
    adapter success. Actual configuration, role, provider, runtime activation,
    deployment and real account operations are outside this held source.
 
-Released #54 delivered the independent named-client correction and selected-artifact TEST qualification. The succeeding #55 [normal main release](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52419067777) also passed both TEST and PROD with actual provision skipped, preserving the current TEST selected path, legacy PROD path and registered default-off semantics. Its merged lifecycle groundwork remains unregistered. The corresponding held #38 PROD selected-artifact proposal retains all existing mandatory checks but will select the ordinary workflow-change provisioning detector in a future main release; separate exact acceptance is required. Actual standard authority/binding migration under #37, configured host semantic adoption under #40/#61, broader login lifecycle and consumer acceptance remain open. No active semantic-mode or authority change.
+Released #54 delivered the independent named-client correction and selected-artifact TEST qualification. The succeeding #55 [normal main release](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52419067777) passed both tiers with provision skipped and the legacy PROD package path still in use at that release. Its merged lifecycle groundwork remains unregistered. The subsequent #56 [normal main release](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52422471514) passed both TEST and PROD with their own selected archive and ordinary inherited provisioning/reconciliation; mandatory hosted verification remains. This does not establish provider-side artifact digests, a real delivery, blanket role authority, or the remaining #38 project cleanup. Actual standard authority/binding migration under #37, configured host semantic adoption under #40/#61, broader login lifecycle and consumer acceptance remain open. No active semantic-mode or authority change.

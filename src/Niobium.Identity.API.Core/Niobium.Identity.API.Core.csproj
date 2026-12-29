@@ -19,6 +19,8 @@
   <ItemGroup>
     <PackageReference Include="Niobium.Platform.StorageTable" Version="5.0.182" />
     <PackageReference Include="Niobium.Platform.Identity" Version="5.0.178" />
+    <PackageReference Include="Niobium.Messaging" Version="5.0.184" />
+    <PackageReference Include="Niobium.Notification.Contracts" Version="2.0.26" />
     <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.25.0" />
   </ItemGroup>
 

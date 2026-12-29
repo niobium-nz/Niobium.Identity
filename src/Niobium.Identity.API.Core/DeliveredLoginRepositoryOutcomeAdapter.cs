@@ -16,9 +16,10 @@ internal sealed class DeliveredLoginRepositoryOutcomeAdapter
     private readonly CloudTableRepository<Dictionary<string, object>> users;
 
     private static readonly string[] LoginFields =
-        ["PartitionKey", "RowKey", Niobium.Database.StorageTable.Constants.AzureTableETagKey, "User", "RegistrationPending", "RegistrationID", "Credentials", "AttemptsLeft"];
+        ["PartitionKey", "RowKey", Niobium.Database.StorageTable.Constants.AzureTableETagKey, "User", "RegistrationPending", "RegistrationID", "Credentials", "AttemptsLeft", "Created"];
+    private static readonly string[] LegacySendFields = ["WindowStart", "SentAt", "Sends", "EmailChallengeConsumed"];
     private static readonly string[] UserFields =
-        ["PartitionKey", "RowKey", Niobium.Database.StorageTable.Constants.AzureTableETagKey, "Disabled", "RegistrationID"];
+        ["PartitionKey", "RowKey", Niobium.Database.StorageTable.Constants.AzureTableETagKey, "Disabled", "RegistrationID", "Created"];
 
     internal DeliveredLoginRepositoryOutcomeAdapter(IAzureTableClientFactory factory)
     {
@@ -96,25 +97,69 @@ internal sealed class DeliveredLoginRepositoryOutcomeAdapter
     {
         if (row is null)
             return new(key, LoginLifecycleReadOutcome.Missing, null);
-        if (!CanonicalFields(row, LoginFields) || !ExactRow(row, key, out string? version))
+        if (!CanonicalFields(row, LoginFields) || !ExactRow(row, key, out string? version) ||
+            !TryObserveCreated(row, out DateTimeOffset? created))
             return UnknownLogin(key);
         if (row.TryGetValue("AttemptsLeft", out object? attempts) && attempts is not int)
             return UnknownLogin(key);
         bool credentialObserved = row.TryGetValue("Credentials", out object? opaque) && opaque is null or string;
         return new(key, LoginLifecycleReadOutcome.Present,
             new(key, version!, GuidField(row, "User"), PendingField(row), GuidField(row, "RegistrationID"),
-                credentialObserved, opaque as string, attempts as int?));
+                credentialObserved, opaque as string, attempts as int?, ObservedCreatedAt: created),
+            ObserveLegacySendMetadata(row, key, version!));
+    }
+
+    // Observe only the legacy rate-limit columns of the same already-qualified
+    // point-read row and version. The old model starts a new one-hour window
+    // before incrementing Sends; it sets SentAt on each issuance, and sets its
+    // consumed flag only on a matched proof while zeroing attempts. Preserve
+    // the recorded flag as metadata, not a successful proof or current budget.
+    // Never inspect old Proof, Challenge or TestEmailCode, and never infer a
+    // no-prior-send budget or prepare a legacy credential from this observation.
+    private static LegacySendMetadataObservation ObserveLegacySendMetadata(
+        Dictionary<string, object> row, DeliveredLoginKey key, string version)
+    {
+        if (!CanonicalFields(row, LegacySendFields))
+            return new(LegacySendMetadataShape.Unresolved);
+        if (!LegacySendFields.Any(row.ContainsKey))
+            return default; // no supplied legacy send-field observation
+        if (!row.TryGetValue("WindowStart", out object? rawWindow) || rawWindow is not DateTimeOffset window ||
+            window == default || window.Offset != TimeSpan.Zero ||
+            !row.TryGetValue("SentAt", out object? rawSent) || rawSent is not DateTimeOffset sent ||
+            sent == default || sent.Offset != TimeSpan.Zero || sent < window || sent - window >= TimeSpan.FromHours(1) ||
+            !row.TryGetValue("Sends", out object? rawSends) || rawSends is not int sends || sends is < 1 or > 5 ||
+            !row.TryGetValue("EmailChallengeConsumed", out object? rawConsumed) || rawConsumed is not bool consumed ||
+            !row.TryGetValue("AttemptsLeft", out object? rawAttempts) || rawAttempts is not int attempts || attempts is < 0 or > 5 ||
+            (consumed && attempts != 0))
+            return new(LegacySendMetadataShape.Unresolved);
+        return new(LegacySendMetadataShape.ObservedHistoricalWindowShape,
+            new(key, version, window, sent, sends, consumed, attempts));
     }
 
     private static DeliveredUserRead ObserveUser(Guid user, DeliveredLoginKey key, Dictionary<string, object>? row)
     {
         if (row is null)
             return new(user, LoginLifecycleReadOutcome.Missing, null, null, default);
-        if (!CanonicalFields(row, UserFields) || !ExactRow(row, key, out _))
+        if (!CanonicalFields(row, UserFields) || !ExactRow(row, key, out _) ||
+            !TryObserveCreated(row, out DateTimeOffset? created))
             return UnknownUser(user);
         return new(user, LoginLifecycleReadOutcome.Present, user,
             row.TryGetValue("Disabled", out object? disabled) && disabled is bool value ? value : null,
-            GuidField(row, "RegistrationID"));
+            GuidField(row, "RegistrationID"), created);
+    }
+
+    // Only the existing provider's positively supplied Created value is an
+    // observation. Do not derive creation from Table Timestamp or a clock,
+    // convert a malformed value into absence, or claim physical omission.
+    private static bool TryObserveCreated(Dictionary<string, object> row, out DateTimeOffset? created)
+    {
+        created = null;
+        if (!row.TryGetValue("Created", out object? raw) || raw is null)
+            return true;
+        if (raw is not DateTimeOffset value || value.Offset != TimeSpan.Zero || value == default)
+            return false;
+        created = value;
+        return true;
     }
 
     // Confirm only the existing scope's single precise conditional merge. It

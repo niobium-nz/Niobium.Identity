@@ -79,25 +79,26 @@ The [fictional tests](../../src/Niobium.Identity.API.Core.Tests/EstablishedNotif
 exercise this isolated boundary. No current caller, public request, credential,
 registration, application configuration or transport is changed by this value.
 
-The pure [outgoing notification envelope](../../src/Niobium.Identity.API.Server/NotificationDeliveryEnvelope.cs)
+The pure [outgoing notification envelope](../../src/Niobium.Identity.API.Core/NotificationDeliveryEnvelope.cs)
 takes the established operation ID and the remaining duration calculated by
-that immutable window for the supplied observation. The Core value is the
-only deadline-arithmetic component; the Server projection rejects unavailable,
-nonpositive or sub-millisecond remaining durations and does not reconstruct
+that immutable window for the supplied observation. The established Core
+window is the only deadline-arithmetic component; the Core projection rejects
+unavailable, nonpositive or sub-millisecond remaining durations and does not reconstruct
 the original deadline. It copies the matching explicit ID into the shared
 entry without changing the composed command, preserves direct web JSON, and
 supplies the exact remaining relative duration. The shared adapter owns its
 finite range and downward rounding; no default lifetime is selected and no
-send or schedule is inferred. The existing test-only assembly access is
-sufficient to compose both internal components in
-[fictional tests](../../src/Niobium.Identity.API.Core.Tests/NotificationDeliveryEnvelopeTests.cs);
-no new public or friend interface is introduced. The future actual calling
+send or schedule is inferred. Both internal components are now in the owning
+Core assembly, with no new public or friend interface. The existing test-only
+access permits composition in
+[fictional tests](../../src/Niobium.Identity.API.Core.Tests/NotificationDeliveryEnvelopeTests.cs).
+The future actual calling
 lifecycle must preserve the same established ID/deadline and ordinary composed
 message semantics across attempts. The scalar projection snapshots the
 current body but cannot prove the provenance of its input or those durable
 invariants by itself. The components are not registered or invoked by the
-current application; an actual cross-assembly handoff, broker selection,
-startup, delivery and end-to-end acceptance remain separate.
+current application; actual broker selection, startup, delivery and end-to-end acceptance remain
+separate.
 
 The combined
 [fictional compatibility test](../../src/Niobium.Identity.API.Core.Tests/DeliveredNotificationCompatibilityTests.cs)
@@ -105,7 +106,7 @@ starts with already supplied invented issuance metadata in the
 [versioned representation](../model-contracts.md#versioned-delivered-credential-representation---pending-coordinated-adoption),
 round-trips it, derives the same absolute deadline once from the original
 issuance and supplied validity, and projects the matching operation and exact
-remaining duration using the existing test-only Core/Server assembly access.
+remaining duration using the existing test-only access to Core.
 The body and ID remain unchanged between observations, and pre-issuance,
 expired and sub-millisecond observations produce no entry. The no-usable-
 verifier representation preserves the same original metadata; the fixture
@@ -126,6 +127,46 @@ and rejects the wrong media type. The [actual Notification consumer](https://git
 uses the nonblank envelope ID as its durable command identity. This local
 compatibility evidence is not a full host build, shared broker send,
 durable consumer execution or mailbox receipt.
+
+### Unregistered owning delivery adapter
+
+The internal [delivered Notification channel](../../src/Niobium.Identity.API.Core/DeliveredNotificationChannel.cs)
+implements the existing neutral owning lifecycle port and takes an injected
+`IMessagingBroker<NotifyCommand>` and clock. The pure envelope lives beside
+that port in Core, so no public contract, assembly friend or parallel producer
+is introduced. Core directly references the same signed `Niobium.Messaging`
+5.0.184 and `Niobium.Notification.Contracts` 2.0.26 already referenced by Server;
+the current Server sender and its existing dependency remain unchanged.
+
+The adapter receives an already supplied operation window, normalized
+mailbox, application and transient six-ASCII-digit string. It does not
+establish or verify proof, authorize an app, read a stored or real credential,
+choose a new operation or issue a new deadline. It composes the existing
+`EmailVerification` command with the same explicit operation/body/envelope
+identity and original whole-minute template validity. One final clock
+observation before invoking the broker determines the remaining relative
+lifetime; no unavailable, expired, sub-millisecond or observed regressing
+window is submitted. Normal completion means only accepted enqueue, not
+delivery; broker failure without actual caller cancellation (including internal
+broker cancellation) is uncertain, no duplicate attempt is made, and actual
+caller cancellation remains distinct and reports only the supplied caller
+token, not an unrelated broker exception or detail. This adapter has no registration,
+provider, route or settings. No actual message is sent. In the
+[fictional capturing broker tests](../../src/Niobium.Identity.API.Core.Tests/DeliveredNotificationChannelTests.cs),
+only an invented nonforwarding broker sees the exact composed entry. One
+synthetic composition exercises the existing held lifecycle port and its
+confirmed issuance readback, original deadline and one outgoing projection;
+no actual store, account, proof, recipient or broker is consulted.
+
+The later reviewed owning registration must select the owner-approved
+`NotificationQueueOptions:FullyQualifiedNamespace` and independently supplied
+Service Bus client selector using the normal explicit typed service
+registration (not the host development logging broker). The held adapter does
+not configure or register that service; do not route transient credentials
+through a logging broker or infer real delivery from a fake. Existing active
+Notification sender, legacy reader, authority and environment configuration
+are retained pending a coordinated native migration and distinct reusable
+TEST mailbox receipt. #36/#37/#40/#43/#45–#48/#61 acceptance remains separate.
 
 Keep the current synthetic Login inspection fixtures and consuming
 presentation guidance labeled as the existing implementation until their

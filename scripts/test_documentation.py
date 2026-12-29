@@ -124,6 +124,7 @@ class DocumentationTests(unittest.TestCase):
             "Review original design before a new adapter": ["reuse-design"],
             "Reuse existing design": ["reuse-design"],
             "CloudTableRepository": ["repository-reuse"],
+            "LegacySendMetadataObservation": ["repository-reuse"],
             "ExistsAsync": ["repository-reuse"],
             "ErrorHandlingMiddleware": ["repository-reuse"],
             "IdentityHostAuthority": ["environment"],
@@ -136,6 +137,8 @@ class DocumentationTests(unittest.TestCase):
             "EstablishedNotificationDeliveryWindow": ["messaging-reuse"],
             "immutable issuance deadline": ["messaging-reuse"],
             "DeliveredNotificationCompatibilityTests": ["messaging-reuse", "models"],
+            "DeliveredNotificationChannel": ["messaging-reuse"],
+            "DeliveredNotificationChannelTests": ["messaging-reuse"],
             "EmailDeliveryDescriptor": ["email", "messaging-reuse"],
             "IdentityHostAuthority.cs": ["environment"],
             "Profile grant": [
@@ -173,6 +176,8 @@ class DocumentationTests(unittest.TestCase):
             "src/Niobium.Identity.API.Core.Tests/RepositoryFailureAdoptionTests.cs": {"repository-reuse"},
             "src/Niobium.Identity.API.Core.Tests/ProfileTypedFailureTests.cs": {"repository-reuse", "profile"},
             "src/Niobium.Identity.API.Server/NotificationEmailCodeSender.cs": {"notification", "messaging-reuse", "reuse-design"},
+            "src/Niobium.Identity.API.Core/DeliveredNotificationChannel.cs": {"messaging-reuse"},
+            "src/Niobium.Identity.API.Core.Tests/DeliveredNotificationChannelTests.cs": {"messaging-reuse"},
             "src/Niobium.Identity.API.Server/EmailDeliveryDescriptor.cs": {"email", "messaging-reuse"},
             "src/Niobium.Identity.API.Server/IdentityStartup.cs": {"environment", "build", "reuse-design"},
         }

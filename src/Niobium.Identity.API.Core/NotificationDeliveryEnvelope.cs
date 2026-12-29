@@ -1,7 +1,7 @@
 using Niobium.Messaging;
 using Niobium.Notification;
 
-namespace Niobium.Identity.API.Server;
+namespace Niobium.Identity.API;
 
 /// <summary>Pure, nonregistered projection to the existing shared outgoing notification envelope.</summary>
 internal static class NotificationDeliveryEnvelope

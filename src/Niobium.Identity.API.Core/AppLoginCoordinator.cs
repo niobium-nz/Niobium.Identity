@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Niobium.Identity;
 
 namespace Niobium.Identity.API;
 
@@ -59,8 +60,9 @@ internal sealed class AppLoginCoordinator(TOTPLoginLifecycle email, IExistingApp
 {
     internal async Task<AppLoginCandidateResult> EvaluateInteractiveAsync(Guid application, JsonElement body, CancellationToken cancellationToken)
     {
-        if (application == Guid.Empty || !InteractiveLoginRequestShapeValidator.TryClassify(body, out var shape))
+        if (application == Guid.Empty || !AppLoginRequest.TryParse(body, out AppLoginRequest? request))
             return Result(AppLoginCandidateOutcome.Malformed);
+        AppLoginRequestShape shape = request.Shape;
         cancellationToken.ThrowIfCancellationRequested();
         AppLoginScopeObservation app = await checks.ObserveAppAsync(application, cancellationToken);
         if (app.Application != application || app.Outcome != AppLoginCheckOutcome.Confirmed)
@@ -71,17 +73,17 @@ internal sealed class AppLoginCoordinator(TOTPLoginLifecycle email, IExistingApp
         Guid user;
         AppLoginLifecycleResult? emailCandidate = null;
         string? additionalCredential = null;
-        if (shape is InteractiveLoginRequestShape.EmailDelivery or InteractiveLoginRequestShape.EmailVerification)
+        if (shape is AppLoginRequestShape.EmailDelivery or AppLoginRequestShape.EmailVerification)
         {
-            // Extraction occurs only after the complete immutable parsed shape
-            // is accepted; no caller-supplied scope, policy or continuation.
-            JsonElement item = body.GetProperty("logins")[0];
-            string identity = item.GetProperty("identity").GetString()!;
-            AppLoginLifecycleResult outcome = shape == InteractiveLoginRequestShape.EmailDelivery
+            // Consume only the complete shared immutable structure accepted before
+            // the first check. No second JSON field extraction after a dependency await.
+            AppLoginEntry item = request.Logins[0];
+            string identity = item.Identity!;
+            AppLoginLifecycleResult outcome = shape == AppLoginRequestShape.EmailDelivery
                 ? await email.RequestEmailAsync(application, identity, cancellationToken)
-                : await email.VerifyEmailAsync(application, identity, item.GetProperty("credential").GetString()!, cancellationToken);
+                : await email.VerifyEmailAsync(application, identity, item.Credential!, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            if (shape == InteractiveLoginRequestShape.EmailDelivery || outcome.Status != LoginLifecycleStatus.VerifiedUserCandidate)
+            if (shape == AppLoginRequestShape.EmailDelivery || outcome.Status != LoginLifecycleStatus.VerifiedUserCandidate)
                 return MapEmailOutcome(shape, outcome);
             if (outcome.User is not Guid subject || subject == Guid.Empty || outcome.EstablishedWindow is null)
                 return Result(AppLoginCandidateOutcome.Unavailable);
@@ -90,22 +92,22 @@ internal sealed class AppLoginCoordinator(TOTPLoginLifecycle email, IExistingApp
             user = subject;
             emailCandidate = outcome;
         }
-        else if (shape is InteractiveLoginRequestShape.UsernamePassword or InteractiveLoginRequestShape.UsernameWithAuthenticator)
+        else if (shape is AppLoginRequestShape.UsernamePassword or AppLoginRequestShape.UsernameWithAuthenticator)
         {
             string? identity = null;
             string? primaryCredential = null;
-            foreach (JsonElement item in body.GetProperty("logins").EnumerateArray())
+            foreach (AppLoginEntry item in request.Logins)
             {
-                if (item.GetProperty("loginKind").ValueEquals("username"))
+                if (item.LoginKind == AuthenticationKind.Username)
                 {
-                    identity = item.GetProperty("identity").GetString();
-                    primaryCredential = item.GetProperty("credential").GetString();
+                    identity = item.Identity;
+                    primaryCredential = item.Credential;
                 }
                 else
-                    additionalCredential = item.GetProperty("credential").GetString();
+                    additionalCredential = item.Credential;
             }
             if (identity is null || primaryCredential is null ||
-                (shape == InteractiveLoginRequestShape.UsernameWithAuthenticator) != (additionalCredential is not null))
+                (shape == AppLoginRequestShape.UsernameWithAuthenticator) != (additionalCredential is not null))
                 return Result(AppLoginCandidateOutcome.Malformed);
             // Preserve the exact password string for the existing check. No
             // legacy Basic wrapper, conversion, new verifier or lookup fallback.
@@ -138,7 +140,7 @@ internal sealed class AppLoginCoordinator(TOTPLoginLifecycle email, IExistingApp
         {
             // Only the approved username+authenticator combination can supply
             // this factor. Unknown/unavailable enrollment is never support.
-            if (shape is not (InteractiveLoginRequestShape.UsernamePassword or InteractiveLoginRequestShape.UsernameWithAuthenticator))
+            if (shape is not (AppLoginRequestShape.UsernamePassword or AppLoginRequestShape.UsernameWithAuthenticator))
                 return Result(AppLoginCandidateOutcome.Rejected);
             if (policy.Enrollment != AppLoginEnrollmentEvidence.SupportedEnrolled)
                 return Result(policy.Enrollment == AppLoginEnrollmentEvidence.UnsupportedOrNotEnrolled
@@ -183,7 +185,7 @@ internal sealed class AppLoginCoordinator(TOTPLoginLifecycle email, IExistingApp
         };
     }
 
-    private static AppLoginCandidateResult MapEmailOutcome(InteractiveLoginRequestShape shape, AppLoginLifecycleResult result)
+    private static AppLoginCandidateResult MapEmailOutcome(AppLoginRequestShape shape, AppLoginLifecycleResult result)
     {
         if (result.User is not null || result.EstablishedWindow is not null)
             return Result(AppLoginCandidateOutcome.Unavailable);
@@ -192,7 +194,7 @@ internal sealed class AppLoginCoordinator(TOTPLoginLifecycle email, IExistingApp
             LoginLifecycleStatus.Invalid => AppLoginCandidateOutcome.Malformed,
             LoginLifecycleStatus.Denied => AppLoginCandidateOutcome.Rejected,
             LoginLifecycleStatus.Limited => AppLoginCandidateOutcome.Throttled,
-            LoginLifecycleStatus.DeliveryAccepted when shape == InteractiveLoginRequestShape.EmailDelivery => AppLoginCandidateOutcome.EmailDeliveryAccepted,
+            LoginLifecycleStatus.DeliveryAccepted when shape == AppLoginRequestShape.EmailDelivery => AppLoginCandidateOutcome.EmailDeliveryAccepted,
             _ => AppLoginCandidateOutcome.Unavailable,
         });
     }

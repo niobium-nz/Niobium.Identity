@@ -13,6 +13,7 @@ internal enum LoginLifecycleProof { Unknown = 0, Match, Mismatch }
 internal enum LoginLifecycleDelivery { Unknown = 0, Accepted, Refused }
 internal enum LoginLifecycleStatus { Unknown = 0, Invalid, Limited, Unavailable, Denied, DeliveryAccepted, VerifiedUserCandidate }
 internal enum LegacyBudgetEvidence { Unknown = 0, NoPriorSend, PreservedWindow }
+internal enum LegacySendMetadataShape { Unobserved = 0, Unresolved, ObservedHistoricalWindowShape }
 
 internal readonly record struct DeliveredLoginKey(string Partition, string Row)
 {
@@ -29,35 +30,56 @@ internal sealed record LegacyIssuancePreparation(DeliveredLoginKey Key, string V
 
 internal sealed record DeliveredLoginSnapshot(DeliveredLoginKey Key, string Version,
     LegacyGuidField User, LegacyPendingField Pending, LegacyGuidField Registration,
-    bool CredentialsObserved, string? Credentials, int? AttemptsLeft, LegacyIssuancePreparation? LegacyPreparation = null)
+    bool CredentialsObserved, string? Credentials, int? AttemptsLeft, LegacyIssuancePreparation? LegacyPreparation = null,
+    DateTimeOffset? ObservedCreatedAt = null)
 {
     public override string ToString() => nameof(DeliveredLoginSnapshot);
 }
 
+// Inert same-read legacy metadata, not preparation, eligibility or proof.
+// Date/time observations are exact mapped SDK UTC values, not a current clock.
+internal sealed record LegacySendMetadata(DeliveredLoginKey Key, string Version,
+    DateTimeOffset WindowStart, DateTimeOffset SentAt, int Sends, bool RecordedConsumedFlag, int AttemptsLeft)
+{
+    public override string ToString() => nameof(LegacySendMetadata);
+}
+
+internal readonly record struct LegacySendMetadataObservation(LegacySendMetadataShape Shape, LegacySendMetadata? Metadata = null)
+{
+    public override string ToString() => nameof(LegacySendMetadataObservation);
+}
+
 internal sealed record DeliveredLoginRead(DeliveredLoginKey Requested, LoginLifecycleReadOutcome Outcome,
-    DeliveredLoginSnapshot? Snapshot)
+    DeliveredLoginSnapshot? Snapshot, LegacySendMetadataObservation LegacySendObservation = default)
 {
     public override string ToString() => nameof(DeliveredLoginRead);
 }
 
 internal sealed record DeliveredUserRead(Guid Requested, LoginLifecycleReadOutcome Outcome, Guid? UserId,
-    bool? Disabled, LegacyGuidField Registration)
+    bool? Disabled, LegacyGuidField Registration, DateTimeOffset? ObservedCreatedAt = null)
 {
     public override string ToString() => nameof(DeliveredUserRead);
 }
 
-/// <summary>Future existing-repository adapter boundary; all writes are create-only or exact conditional operations.</summary>
+/// <summary>Future unregistered existing-repository boundary; all writes are create-only or exact conditional operations.</summary>
+// Confirmed requires one qualified exact-key operation and positive readback, not just a normal SDK return.
+// New rows carry the supplied UTC creation observation independently of original issuance, and omit legacy markers.
+// A scoped existing legacy reservation alone permits the matching User marker. A cross-table create does not
+// atomically prove a Login link; the owning caller must still check the exact conditional and readback results.
+// Supplied snapshots are observations, not proof, authority or permission. Unknown never means missing.
 internal interface IDeliveredLoginLifecycleStore
 {
     Task<DeliveredLoginRead> ReadLoginAsync(DeliveredLoginKey key, CancellationToken cancellationToken);
     Task<DeliveredUserRead> ReadUserAsync(Guid user, CancellationToken cancellationToken);
-    Task<LoginLifecycleWriteOutcome> CreateLoginAsync(DeliveredLoginKey key, string credentials, int attemptsLeft, CancellationToken cancellationToken);
+    Task<LoginLifecycleWriteOutcome> CreateLoginAsync(DeliveredLoginKey key, string credentials, int attemptsLeft,
+        DateTimeOffset createdAt, CancellationToken cancellationToken);
     // Credential-only update: preserve existing User and every legacy marker.
     Task<LoginLifecycleWriteOutcome> WriteCredentialAsync(DeliveredLoginKey key, string version, string credentials, int attemptsLeft, CancellationToken cancellationToken);
     // Existing legacy pending compatibility only; do not add a marker to a new row.
-    Task<LoginLifecycleWriteOutcome> ReserveLegacyAsync(DeliveredLoginKey key, string version, Guid user, Guid registration, CancellationToken cancellationToken);
-    Task<LoginLifecycleWriteOutcome> CreateUserAsync(Guid user, Guid? legacyRegistration, CancellationToken cancellationToken);
-    Task<LoginLifecycleWriteOutcome> LinkUserAsync(DeliveredLoginKey key, string version, Guid user, Guid? legacyRegistration, CancellationToken cancellationToken);
+    Task<LoginLifecycleWriteOutcome> ReserveLegacyAsync(DeliveredLoginSnapshot expected, Guid user, Guid registration, CancellationToken cancellationToken);
+    Task<LoginLifecycleWriteOutcome> CreateUserAsync(DeliveredLoginSnapshot expected, Guid user, Guid? legacyRegistration,
+        DateTimeOffset createdAt, CancellationToken cancellationToken);
+    Task<LoginLifecycleWriteOutcome> LinkUserAsync(DeliveredLoginSnapshot expected, Guid user, Guid? legacyRegistration, CancellationToken cancellationToken);
 }
 
 internal sealed record SuppliedDeliveredProof(string OperationId, string Code, string ProtectedVerifier)
@@ -132,11 +154,13 @@ internal sealed class TOTPLoginLifecycle(
         if (!TryWindow(record!, out var window))
             return Result(LoginLifecycleStatus.Unavailable);
         string serialized = record!.Serialize();
-        if (window.RemainingAt(clock.GetUtcNow()) is null)
+        // The creation observation is taken separately from original issuance, immediately before the effect.
+        DateTimeOffset creationObservation = clock.GetUtcNow().ToUniversalTime();
+        if (creationObservation == default || window.RemainingAt(creationObservation) is null)
             return Result(LoginLifecycleStatus.Unavailable);
         cancellationToken.ThrowIfCancellationRequested();
         LoginLifecycleWriteOutcome write = found.Outcome == LoginLifecycleReadOutcome.Missing
-            ? await store.CreateLoginAsync(found.Requested, serialized, Attempts, cancellationToken)
+            ? await store.CreateLoginAsync(found.Requested, serialized, Attempts, creationObservation, cancellationToken)
             : await store.WriteCredentialAsync(found.Requested, found.Snapshot!.Version, serialized, Attempts, cancellationToken);
         if (write != LoginLifecycleWriteOutcome.Confirmed)
             return Result(write == LoginLifecycleWriteOutcome.Rejected ? LoginLifecycleStatus.Limited : LoginLifecycleStatus.Unavailable);
@@ -146,11 +170,12 @@ internal sealed class TOTPLoginLifecycle(
         var committed = await ReadLoginAsync(found.Requested, cancellationToken);
         var expected = found.Snapshot;
         if (committed.Outcome != LoginLifecycleReadOutcome.Present || committed.Snapshot is not { } current ||
-            current.AttemptsLeft != Attempts || !string.Equals(current.Credentials, serialized, StringComparison.Ordinal) ||
+            current.AttemptsLeft != Attempts || current.LegacyPreparation is not null ||
+            !string.Equals(current.Credentials, serialized, StringComparison.Ordinal) ||
             (expected is null ? current.User.Value != Guid.Empty || current.Pending != LegacyPendingField.Missing ||
-                current.Registration.State != LegacyGuidFieldState.Missing :
+                current.Registration.State != LegacyGuidFieldState.Missing || !ExactCreation(current.ObservedCreatedAt, creationObservation) :
                 current.Version == expected.Version || current.User != expected.User || current.Pending != expected.Pending ||
-                current.Registration != expected.Registration))
+                current.Registration != expected.Registration || !PreservesCreation(expected.ObservedCreatedAt, current.ObservedCreatedAt)))
             return Result(LoginLifecycleStatus.Unavailable);
         cancellationToken.ThrowIfCancellationRequested();
         if (window.RemainingAt(clock.GetUtcNow()) is not TimeSpan remaining || remaining < TimeSpan.FromMilliseconds(1))
@@ -199,7 +224,7 @@ internal sealed class TOTPLoginLifecycle(
         // Neither inactive representation nor attempts=0 establishes success:
         // only this confirmed winning request may read back its own exact consumed candidate.
         DeliveredLoginSnapshot? readback = await ReadConsumedAsync(login.Key, serialized, login.User, login.Pending,
-            login.Registration, cancellationToken);
+            login.Registration, login.ObservedCreatedAt, cancellationToken);
         if (readback is null || readback.Version == login.Version || window.RemainingAt(clock.GetUtcNow()) is null)
             return Result(LoginLifecycleStatus.Unavailable);
         return await ResolveAfterConfirmedProofAsync(readback, serialized, window, cancellationToken);
@@ -230,7 +255,8 @@ internal sealed class TOTPLoginLifecycle(
         if (read.Outcome == LoginLifecycleReadOutcome.Missing)
             return read;
         if (read.Outcome != LoginLifecycleReadOutcome.Present || read.Snapshot is not DeliveredLoginSnapshot s ||
-            s.Key != key || !HasVersion(s.Version) || s.User.State != LegacyGuidFieldState.Present || !s.CredentialsObserved ||
+            s.Key != key || !HasVersion(s.Version) || !ValidObservedCreation(s.ObservedCreatedAt) ||
+            s.User.State != LegacyGuidFieldState.Present || !s.CredentialsObserved ||
             s.Pending is not (LegacyPendingField.Missing or LegacyPendingField.False or LegacyPendingField.True) ||
             !ValidMarker(s.Registration) || (s.Pending == LegacyPendingField.True && s.Registration.State != LegacyGuidFieldState.Present) ||
             (s.Pending == LegacyPendingField.Missing && s.Registration.State != LegacyGuidFieldState.Missing) ||
@@ -293,12 +319,14 @@ internal sealed class TOTPLoginLifecycle(
     }
 
     private async Task<DeliveredLoginSnapshot?> ReadConsumedAsync(DeliveredLoginKey key, string credentials,
-        LegacyGuidField user, LegacyPendingField pending, LegacyGuidField registration, CancellationToken token)
+        LegacyGuidField user, LegacyPendingField pending, LegacyGuidField registration,
+        DateTimeOffset? observedCreatedAt, CancellationToken token)
     {
         DeliveredLoginRead read = await ReadLoginAsync(key, token);
         if (read.Outcome != LoginLifecycleReadOutcome.Present || read.Snapshot is not DeliveredLoginSnapshot s ||
-            s.AttemptsLeft != 0 || !string.Equals(s.Credentials, credentials, StringComparison.Ordinal) ||
-            s.User != user || s.Pending != pending || s.Registration != registration)
+            s.AttemptsLeft != 0 || s.LegacyPreparation is not null || !string.Equals(s.Credentials, credentials, StringComparison.Ordinal) ||
+            s.User != user || s.Pending != pending || s.Registration != registration ||
+            !PreservesCreation(observedCreatedAt, s.ObservedCreatedAt))
             return null;
         return s;
     }
@@ -322,39 +350,45 @@ internal sealed class TOTPLoginLifecycle(
                     return Result(LoginLifecycleStatus.Denied);
                 reserved = newUserCandidate();
                 token.ThrowIfCancellationRequested();
-                if (reserved == Guid.Empty || window.RemainingAt(clock.GetUtcNow()) is null || await store.ReserveLegacyAsync(login.Key, login.Version, reserved, marker, token) != LoginLifecycleWriteOutcome.Confirmed)
+                if (reserved == Guid.Empty || window.RemainingAt(clock.GetUtcNow()) is null || await store.ReserveLegacyAsync(login, reserved, marker, token) != LoginLifecycleWriteOutcome.Confirmed)
                     return Result(LoginLifecycleStatus.Unavailable);
                 token.ThrowIfCancellationRequested();
                 var reservedRead = await ReadConsumedAsync(login.Key, consumed, LegacyGuidField.Present(reserved),
-                    LegacyPendingField.True, login.Registration, token);
+                    LegacyPendingField.True, login.Registration, login.ObservedCreatedAt, token);
                 if (reservedRead is null || reservedRead.Version == login.Version || window.RemainingAt(clock.GetUtcNow()) is null)
                     return Result(LoginLifecycleStatus.Unavailable);
                 login = reservedRead;
             }
             DeliveredUserRead legacy = await store.ReadUserAsync(reserved, token);
             token.ThrowIfCancellationRequested();
+            DateTimeOffset? createdLegacyAt = null;
             if (KnownMissingUser(legacy, reserved))
             {
+                DateTimeOffset creationObservation = clock.GetUtcNow().ToUniversalTime();
                 token.ThrowIfCancellationRequested();
-                if (window.RemainingAt(clock.GetUtcNow()) is null || await store.CreateUserAsync(reserved, marker, token) != LoginLifecycleWriteOutcome.Confirmed)
+                if (creationObservation == default || window.RemainingAt(creationObservation) is null ||
+                    await store.CreateUserAsync(login, reserved, marker, creationObservation, token) != LoginLifecycleWriteOutcome.Confirmed)
                     return Result(LoginLifecycleStatus.Unavailable);
+                createdLegacyAt = creationObservation;
                 token.ThrowIfCancellationRequested();
                 legacy = await store.ReadUserAsync(reserved, token);
             }
             token.ThrowIfCancellationRequested();
             if (!ActiveUser(legacy, reserved) || legacy.Registration != login.Registration ||
+                (createdLegacyAt is DateTimeOffset expectedCreated && !ExactCreation(legacy.ObservedCreatedAt, expectedCreated)) ||
                 window.RemainingAt(clock.GetUtcNow()) is null ||
-                await store.LinkUserAsync(login.Key, login.Version, reserved, marker, token) != LoginLifecycleWriteOutcome.Confirmed)
+                await store.LinkUserAsync(login, reserved, marker, token) != LoginLifecycleWriteOutcome.Confirmed)
                 return Result(LoginLifecycleStatus.Unavailable);
             token.ThrowIfCancellationRequested();
             var final = await ReadConsumedAsync(login.Key, consumed, LegacyGuidField.Present(reserved),
-                LegacyPendingField.False, login.Registration, token);
+                LegacyPendingField.False, login.Registration, login.ObservedCreatedAt, token);
             if (final is null || final.Version == login.Version || window.RemainingAt(clock.GetUtcNow()) is null)
                 return Result(LoginLifecycleStatus.Unavailable);
             var finalUser = await store.ReadUserAsync(reserved, token);
             token.ThrowIfCancellationRequested();
-            if (!ActiveUser(finalUser, reserved) ||
-                finalUser.Registration != login.Registration || window.RemainingAt(clock.GetUtcNow()) is null)
+            if (!ActiveUser(finalUser, reserved) || finalUser.Registration != login.Registration ||
+                !PreservesCreation(legacy.ObservedCreatedAt, finalUser.ObservedCreatedAt) ||
+                window.RemainingAt(clock.GetUtcNow()) is null)
                 return Result(LoginLifecycleStatus.Unavailable);
             return Result(LoginLifecycleStatus.VerifiedUserCandidate, reserved, window);
         }
@@ -367,7 +401,7 @@ internal sealed class TOTPLoginLifecycle(
             if (!ActiveUser(existing, linked))
                 return Result(KnownMissingUser(existing, linked) || KnownDisabledUser(existing, linked)
                     ? LoginLifecycleStatus.Denied : LoginLifecycleStatus.Unavailable);
-            var retained = await ReadConsumedAsync(login.Key, consumed, login.User, login.Pending, login.Registration, token);
+            var retained = await ReadConsumedAsync(login.Key, consumed, login.User, login.Pending, login.Registration, login.ObservedCreatedAt, token);
             token.ThrowIfCancellationRequested();
             return retained is not null && retained.Version == login.Version && window.RemainingAt(clock.GetUtcNow()) is not null
                 ? Result(LoginLifecycleStatus.VerifiedUserCandidate, linked, window) : Result(LoginLifecycleStatus.Unavailable);
@@ -379,24 +413,26 @@ internal sealed class TOTPLoginLifecycle(
         if (window.RemainingAt(clock.GetUtcNow()) is null)
             return Result(LoginLifecycleStatus.Denied);
         Guid candidate = newUserCandidate();
+        DateTimeOffset candidateCreatedAt = clock.GetUtcNow().ToUniversalTime();
         token.ThrowIfCancellationRequested();
-        if (candidate == Guid.Empty || window.RemainingAt(clock.GetUtcNow()) is null || await store.CreateUserAsync(candidate, null, token) != LoginLifecycleWriteOutcome.Confirmed)
+        if (candidate == Guid.Empty || candidateCreatedAt == default || window.RemainingAt(candidateCreatedAt) is null ||
+            await store.CreateUserAsync(login, candidate, null, candidateCreatedAt, token) != LoginLifecycleWriteOutcome.Confirmed)
             return Result(LoginLifecycleStatus.Unavailable);
         token.ThrowIfCancellationRequested();
         var createdUser = await store.ReadUserAsync(candidate, token);
         token.ThrowIfCancellationRequested();
         if (!ActiveUser(createdUser, candidate) || createdUser.Registration.State != LegacyGuidFieldState.Missing ||
-            window.RemainingAt(clock.GetUtcNow()) is null ||
-            await store.LinkUserAsync(login.Key, login.Version, candidate, null, token) != LoginLifecycleWriteOutcome.Confirmed)
+            !ExactCreation(createdUser.ObservedCreatedAt, candidateCreatedAt) || window.RemainingAt(clock.GetUtcNow()) is null ||
+            await store.LinkUserAsync(login, candidate, null, token) != LoginLifecycleWriteOutcome.Confirmed)
             return Result(LoginLifecycleStatus.Unavailable);
         token.ThrowIfCancellationRequested();
-        var linkedRead = await ReadConsumedAsync(login.Key, consumed, LegacyGuidField.Present(candidate), login.Pending, login.Registration, token);
+        var linkedRead = await ReadConsumedAsync(login.Key, consumed, LegacyGuidField.Present(candidate), login.Pending, login.Registration, login.ObservedCreatedAt, token);
         if (linkedRead is null || linkedRead.Version == login.Version || window.RemainingAt(clock.GetUtcNow()) is null)
             return Result(LoginLifecycleStatus.Unavailable);
         var linkedUser = await store.ReadUserAsync(candidate, token);
         token.ThrowIfCancellationRequested();
-        if (!ActiveUser(linkedUser, candidate) ||
-            linkedUser.Registration.State != LegacyGuidFieldState.Missing || window.RemainingAt(clock.GetUtcNow()) is null)
+        if (!ActiveUser(linkedUser, candidate) || linkedUser.Registration.State != LegacyGuidFieldState.Missing ||
+            !ExactCreation(linkedUser.ObservedCreatedAt, candidateCreatedAt) || window.RemainingAt(clock.GetUtcNow()) is null)
             return Result(LoginLifecycleStatus.Unavailable);
         return Result(LoginLifecycleStatus.VerifiedUserCandidate, candidate, window);
     }
@@ -445,6 +481,14 @@ internal sealed class TOTPLoginLifecycle(
         catch (ArgumentOutOfRangeException) { return false; }
     }
 
+    // Null is unobserved, not a claim of physical absence. Any positive observation must be UTC;
+    // once positively observed, neither loss nor change can qualify a later same-row readback.
+    private static bool ValidObservedCreation(DateTimeOffset? observed) =>
+        observed is null || (observed.Value != default && observed.Value.Offset == TimeSpan.Zero);
+    private static bool ExactCreation(DateTimeOffset? observed, DateTimeOffset expected) =>
+        expected != default && expected.Offset == TimeSpan.Zero && observed is DateTimeOffset actual && actual.EqualsExact(expected);
+    private static bool PreservesCreation(DateTimeOffset? prior, DateTimeOffset? observed) =>
+        ValidObservedCreation(observed) && (prior is null || ExactCreation(observed, prior.Value));
     private static bool IsCode(string? code) => code is { Length: 6 } && code.All(char.IsAsciiDigit);
     private static bool HasVersion(string? version) => !string.IsNullOrWhiteSpace(version) &&
         !version.Contains('*') && version.AsSpan().Trim().SequenceEqual(version);
@@ -452,11 +496,13 @@ internal sealed class TOTPLoginLifecycle(
         marker.State == LegacyGuidFieldState.Present && marker.Value != Guid.Empty;
     private static bool KnownMissingUser(DeliveredUserRead? read, Guid id) => id != Guid.Empty && read is not null && read.Requested == id &&
         read.Outcome == LoginLifecycleReadOutcome.Missing && read.UserId is null && read.Disabled is null &&
-        read.Registration.State == LegacyGuidFieldState.Unobserved;
+        read.Registration.State == LegacyGuidFieldState.Unobserved && read.ObservedCreatedAt is null;
     private static bool KnownDisabledUser(DeliveredUserRead? read, Guid id) => id != Guid.Empty && read is not null && read.Requested == id &&
-        read.Outcome == LoginLifecycleReadOutcome.Present && read.UserId == id && read.Disabled == true && ValidMarker(read.Registration);
+        read.Outcome == LoginLifecycleReadOutcome.Present && read.UserId == id && read.Disabled == true &&
+        ValidMarker(read.Registration) && ValidObservedCreation(read.ObservedCreatedAt);
     private static bool ActiveUser(DeliveredUserRead? read, Guid id) => id != Guid.Empty && read is not null && read.Requested == id &&
-        read.Outcome == LoginLifecycleReadOutcome.Present && read.UserId == id && read.Disabled == false && ValidMarker(read.Registration);
+        read.Outcome == LoginLifecycleReadOutcome.Present && read.UserId == id && read.Disabled == false &&
+        ValidMarker(read.Registration) && ValidObservedCreation(read.ObservedCreatedAt);
     private static AppLoginLifecycleResult Result(LoginLifecycleStatus status, Guid? user = null,
         EstablishedNotificationDeliveryWindow? window = null) => new(status, user, window);
 }

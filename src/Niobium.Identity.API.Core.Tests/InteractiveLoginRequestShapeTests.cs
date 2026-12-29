@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Niobium.Identity;
 
 namespace Niobium.Identity.API.Core.Tests;
 
@@ -12,32 +13,32 @@ public sealed class InteractiveLoginRequestShapeTests
 
     private static string Body(params string[] entries) => "{\"logins\":[" + string.Join(",", entries) + "]}";
 
-    private static void Accept(string body, InteractiveLoginRequestShape expected)
+    private static void Accept(string body, AppLoginRequestShape expected)
     {
         using JsonDocument document = JsonDocument.Parse(body);
-        Assert.IsTrue(InteractiveLoginRequestShapeValidator.TryClassify(document.RootElement, out var actual));
-        Assert.AreEqual(expected, actual);
+        Assert.IsTrue(AppLoginRequest.TryParse(document.RootElement, out AppLoginRequest? actual));
+        Assert.AreEqual(expected, actual!.Shape);
     }
 
     private static void Refuse(string body)
     {
         using JsonDocument document = JsonDocument.Parse(body);
-        Assert.IsFalse(InteractiveLoginRequestShapeValidator.TryClassify(document.RootElement, out var shape));
-        Assert.AreEqual(InteractiveLoginRequestShape.Unknown, shape);
+        Assert.IsFalse(AppLoginRequest.TryParse(document.RootElement, out AppLoginRequest? request));
+        Assert.IsNull(request);
     }
 
     [TestMethod]
     public void CanonicalFourShapesAndEitherPairOrder()
     {
-        Accept(Body(Email), InteractiveLoginRequestShape.EmailDelivery);
-        Accept(Body(EmailVerification), InteractiveLoginRequestShape.EmailVerification);
-        Accept(Body(Username), InteractiveLoginRequestShape.UsernamePassword);
-        Accept(Body(Username, Authenticator), InteractiveLoginRequestShape.UsernameWithAuthenticator);
-        Accept(Body(Authenticator, Username), InteractiveLoginRequestShape.UsernameWithAuthenticator);
+        Accept(Body(Email), AppLoginRequestShape.EmailDelivery);
+        Accept(Body(EmailVerification), AppLoginRequestShape.EmailVerification);
+        Accept(Body(Username), AppLoginRequestShape.UsernamePassword);
+        Accept(Body(Username, Authenticator), AppLoginRequestShape.UsernameWithAuthenticator);
+        Accept(Body(Authenticator, Username), AppLoginRequestShape.UsernameWithAuthenticator);
         Accept(Body("""{"credential":"001234","identity":"example@example.invalid","loginKind":"email"}"""),
-            InteractiveLoginRequestShape.EmailVerification);
+            AppLoginRequestShape.EmailVerification);
         // JSON escapes do not create a second spelling of a decoded name.
-        Accept("""{"l\u006fgins":[{"loginKind":"e\u006dail","identity":"example@example.invalid"}]}""", InteractiveLoginRequestShape.EmailDelivery);
+        Accept("""{"l\u006fgins":[{"loginKind":"e\u006dail","identity":"example@example.invalid"}]}""", AppLoginRequestShape.EmailDelivery);
     }
 
     [TestMethod]
@@ -126,8 +127,8 @@ public sealed class InteractiveLoginRequestShapeTests
         {
             Refuse(body);
         }
-        Assert.IsFalse(InteractiveLoginRequestShapeValidator.TryClassify(default, out var shape));
-        Assert.AreEqual(InteractiveLoginRequestShape.Unknown, shape);
+        Assert.IsFalse(AppLoginRequest.TryParse(default, out AppLoginRequest? request));
+        Assert.IsNull(request);
     }
 
     [TestMethod]
@@ -151,14 +152,14 @@ public sealed class InteractiveLoginRequestShapeTests
         using JsonDocument document = JsonDocument.Parse(Body(
             """{"loginKind":"username","identity":"fictional@example.invalid","credential":" invented :字 "}"""));
         string original = document.RootElement.GetRawText();
-        Assert.IsTrue(InteractiveLoginRequestShapeValidator.TryClassify(document.RootElement, out var shape));
-        Assert.AreEqual(InteractiveLoginRequestShape.UsernamePassword, shape);
+        Assert.IsTrue(AppLoginRequest.TryParse(document.RootElement, out AppLoginRequest? request));
+        Assert.AreEqual(AppLoginRequestShape.UsernamePassword, request!.Shape);
         Assert.AreEqual(original, document.RootElement.GetRawText());
         Assert.AreEqual(" invented :字 ", document.RootElement.GetProperty("logins")[0].GetProperty("credential").GetString());
 
         // The classification is structural only; mailbox validity and actual
         // proof/policy decisions remain with the owning future request handler.
         Accept(Body("""{"loginKind":"email","identity":"fictional-not-a-mailbox"}"""),
-            InteractiveLoginRequestShape.EmailDelivery);
+            AppLoginRequestShape.EmailDelivery);
     }
 }

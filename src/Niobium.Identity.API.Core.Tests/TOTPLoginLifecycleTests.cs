@@ -1,3 +1,5 @@
+using System.Net.Http.Headers;
+
 namespace Niobium.Identity.API.Core.Tests;
 
 [TestClass]
@@ -36,7 +38,7 @@ public sealed partial class TOTPLoginLifecycleTests
         internal Action<DeliveredLoginKey>? AfterLoginRead;
         internal Action<Guid>? AfterUserRead;
         private int version;
-        private string NewVersion() => $"fictional-version-{++version}";
+        private string NewVersion() => $"W/\"fictional-version-{++version}\"";
         private LoginLifecycleWriteOutcome Apply(string operation, bool eligible, Action change)
         {
             Calls.Add(operation);
@@ -52,13 +54,13 @@ public sealed partial class TOTPLoginLifecycleTests
         }
         internal void SeedLogin(DeliveredLoginKey key, string? credentials, int? attempts, Guid user = default,
             LegacyPendingField pending = LegacyPendingField.Missing, LegacyGuidField? marker = null,
-            LegacyIssuancePreparation? preparation = null)
+            LegacyIssuancePreparation? preparation = null, DateTimeOffset? createdAt = null)
         {
             Logins.Add(key, new(key, NewVersion(), LegacyGuidField.Present(user), pending,
-                marker ?? LegacyGuidField.Missing, true, credentials, attempts, preparation));
+                marker ?? LegacyGuidField.Missing, true, credentials, attempts, preparation, createdAt));
         }
-        internal void SeedUser(Guid id, bool disabled = false, LegacyGuidField? marker = null) =>
-            Users.Add(id, new(id, LoginLifecycleReadOutcome.Present, id, disabled, marker ?? LegacyGuidField.Missing));
+        internal void SeedUser(Guid id, bool disabled = false, LegacyGuidField? marker = null, DateTimeOffset? createdAt = null) =>
+            Users.Add(id, new(id, LoginLifecycleReadOutcome.Present, id, disabled, marker ?? LegacyGuidField.Missing, createdAt));
         public Task<DeliveredLoginRead> ReadLoginAsync(DeliveredLoginKey key, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested(); Calls.Add("read-login"); ReadKeys.Add(key);
@@ -75,10 +77,38 @@ public sealed partial class TOTPLoginLifecycleTests
             AfterUserRead?.Invoke(user);
             return Task.FromResult(result);
         }
-        public Task<LoginLifecycleWriteOutcome> CreateLoginAsync(DeliveredLoginKey key, string credentials, int attemptsLeft, CancellationToken cancellationToken)
+        private static bool ValidCreation(DateTimeOffset createdAt) => createdAt != default && createdAt.Offset == TimeSpan.Zero;
+        private static bool ValidObservedCreation(DateTimeOffset? value) => value is null || ValidCreation(value.Value);
+        // Record equality alone compares DateTimeOffset by instant, not exact observed representation.
+        private static bool SameObservedSnapshot(DeliveredLoginSnapshot row, DeliveredLoginSnapshot expected) =>
+            row == expected && row.LegacyPreparation is null && expected.LegacyPreparation is null &&
+            ValidObservedCreation(row.ObservedCreatedAt) && ValidObservedCreation(expected.ObservedCreatedAt) &&
+            (row.ObservedCreatedAt is null ? expected.ObservedCreatedAt is null :
+                expected.ObservedCreatedAt is DateTimeOffset created && row.ObservedCreatedAt.Value.EqualsExact(created));
+        private static bool ValidKey(DeliveredLoginKey key) => !string.IsNullOrWhiteSpace(key.Partition) &&
+            key.Partition == key.Partition.Trim() && !string.IsNullOrWhiteSpace(key.Row) && key.Row == key.Row.Trim();
+        private static bool ObservedVersion(string version) => EntityTagHeaderValue.TryParse(version, out var parsed) &&
+            parsed.ToString() == version && parsed.Tag.Length > 2 && parsed.Tag != "\"*\"";
+        // Fictional shape only; no proof or authority follows from supplied consumed fields.
+        private static bool ConsumedShape(DeliveredLoginSnapshot expected) => ValidKey(expected.Key) &&
+            expected.CredentialsObserved && !string.IsNullOrWhiteSpace(expected.Credentials) &&
+            expected.AttemptsLeft == 0 && expected.User.State == LegacyGuidFieldState.Present &&
+            expected.LegacyPreparation is null && ValidObservedCreation(expected.ObservedCreatedAt) && ObservedVersion(expected.Version);
+        private static bool LegacyShape(DeliveredLoginSnapshot expected, Guid marker, Guid previousUser) =>
+            ConsumedShape(expected) && marker != Guid.Empty && expected.Pending == LegacyPendingField.True &&
+            expected.Registration == LegacyGuidField.Present(marker) && expected.User == LegacyGuidField.Present(previousUser);
+        private static bool NewShape(DeliveredLoginSnapshot expected) => ConsumedShape(expected) &&
+            expected.Pending is LegacyPendingField.Missing or LegacyPendingField.False &&
+            expected.Registration == LegacyGuidField.Missing && expected.User == LegacyGuidField.Present(Guid.Empty);
+        private static Task<LoginLifecycleWriteOutcome> Unknown() => Task.FromResult(LoginLifecycleWriteOutcome.Unknown);
+
+        public Task<LoginLifecycleWriteOutcome> CreateLoginAsync(DeliveredLoginKey key, string credentials, int attemptsLeft,
+            DateTimeOffset createdAt, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult(Apply("create-login", !Logins.ContainsKey(key), () => SeedLogin(key, credentials, attemptsLeft)));
+            if (!ValidKey(key) || string.IsNullOrWhiteSpace(credentials) || attemptsLeft != 5 || !ValidCreation(createdAt))
+                return Unknown();
+            return Task.FromResult(Apply("create-login", !Logins.ContainsKey(key), () => SeedLogin(key, credentials, attemptsLeft, createdAt: createdAt)));
         }
         public Task<LoginLifecycleWriteOutcome> WriteCredentialAsync(DeliveredLoginKey key, string expected, string credentials, int attemptsLeft, CancellationToken cancellationToken)
         {
@@ -87,31 +117,38 @@ public sealed partial class TOTPLoginLifecycleTests
             return Task.FromResult(Apply("write-credential", eligible, () => Logins[key] = row! with
             { Version = NewVersion(), Credentials = credentials, AttemptsLeft = attemptsLeft, LegacyPreparation = null }));
         }
-        public Task<LoginLifecycleWriteOutcome> ReserveLegacyAsync(DeliveredLoginKey key, string expected, Guid user, Guid registration, CancellationToken cancellationToken)
+        public Task<LoginLifecycleWriteOutcome> ReserveLegacyAsync(DeliveredLoginSnapshot expected, Guid user, Guid registration, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            bool eligible = Logins.TryGetValue(key, out var row) && row.Version == expected && row.User.Value == Guid.Empty &&
-                row.Pending == LegacyPendingField.True && row.Registration == LegacyGuidField.Present(registration);
-            return Task.FromResult(Apply("reserve-legacy", eligible, () => Logins[key] = row! with
+            if (user == Guid.Empty || !LegacyShape(expected, registration, Guid.Empty) ||
+                !Logins.TryGetValue(expected.Key, out var row) || (row.Version == expected.Version && !SameObservedSnapshot(row, expected)))
+                return Unknown();
+            return Task.FromResult(Apply("reserve-legacy", SameObservedSnapshot(row, expected), () => Logins[expected.Key] = row with
             { Version = NewVersion(), User = LegacyGuidField.Present(user) }));
         }
-        public Task<LoginLifecycleWriteOutcome> CreateUserAsync(Guid user, Guid? legacyRegistration, CancellationToken cancellationToken)
+        public Task<LoginLifecycleWriteOutcome> CreateUserAsync(DeliveredLoginSnapshot expected, Guid user, Guid? legacyRegistration,
+            DateTimeOffset createdAt, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (user == Guid.Empty || !ValidCreation(createdAt) ||
+                !(legacyRegistration is Guid marker ? LegacyShape(expected, marker, user) : NewShape(expected)))
+                return Unknown();
+            // A cross-table create does not compare/mutate the current Login. It can leave an orphan if the
+            // observed Login changes before the separately conditional link. The fake never adopts a duplicate.
             return Task.FromResult(Apply("create-user", !Users.ContainsKey(user), () => SeedUser(user, marker:
-                legacyRegistration is Guid marker ? LegacyGuidField.Present(marker) : LegacyGuidField.Missing)));
+                legacyRegistration is Guid observedMarker ? LegacyGuidField.Present(observedMarker) : LegacyGuidField.Missing,
+                createdAt: createdAt)));
         }
-        public Task<LoginLifecycleWriteOutcome> LinkUserAsync(DeliveredLoginKey key, string expected, Guid user, Guid? legacyRegistration, CancellationToken cancellationToken)
+        public Task<LoginLifecycleWriteOutcome> LinkUserAsync(DeliveredLoginSnapshot expected, Guid user, Guid? legacyRegistration, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            bool eligible = Logins.TryGetValue(key, out var row) && row.Version == expected &&
-                (legacyRegistration is Guid marker
-                    ? row.Pending == LegacyPendingField.True && row.User.Value == user && row.Registration == LegacyGuidField.Present(marker)
-                    : row.Pending != LegacyPendingField.True && row.User.Value == Guid.Empty && row.Registration == LegacyGuidField.Missing);
-            return Task.FromResult(Apply("link-user", eligible, () => Logins[key] = row! with
+            if (user == Guid.Empty || !(legacyRegistration is Guid marker ? LegacyShape(expected, marker, user) : NewShape(expected)) ||
+                !Logins.TryGetValue(expected.Key, out var row) || (row.Version == expected.Version && !SameObservedSnapshot(row, expected)))
+                return Unknown();
+            return Task.FromResult(Apply("link-user", SameObservedSnapshot(row, expected), () => Logins[expected.Key] = row with
             {
                 Version = NewVersion(), User = LegacyGuidField.Present(user),
-                Pending = legacyRegistration.HasValue ? LegacyPendingField.False : row!.Pending,
+                Pending = legacyRegistration.HasValue ? LegacyPendingField.False : row.Pending,
             }));
         }
     }
@@ -598,5 +635,210 @@ public sealed partial class TOTPLoginLifecycleTests
         Fixture delivery = new(); using CancellationTokenSource deliveryCancel = new(); delivery.Channel.AfterDelivery = deliveryCancel.Cancel;
         await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => delivery.NewWorker().RequestEmailAsync(App, Mailbox, deliveryCancel.Token));
         Assert.AreEqual(1, delivery.Channel.Windows.Count); // a prior accepted effect is not retried
+    }
+
+    [TestMethod]
+    public async Task NewRowCreationObservationsAreSeparateFromEstablishedOriginalIssuance()
+    {
+        Fixture f = new();
+        f.Policy.BeforeEstablish = () => f.Clock.Now = Start.AddSeconds(2);
+        Assert.AreEqual(LoginLifecycleStatus.DeliveryAccepted, (await f.Request()).Status);
+        Assert.AreEqual(Start, f.ReadRecord().OriginalIssuedAt);
+        Assert.AreEqual(Start.AddSeconds(2), f.Store.Logins[Key(App)].ObservedCreatedAt);
+        Assert.AreEqual(LegacyPendingField.Missing, f.Store.Logins[Key(App)].Pending);
+        Assert.AreEqual(LegacyGuidField.Missing, f.Store.Logins[Key(App)].Registration);
+        f.CandidateCallback = () => f.Clock.Now = Start.AddSeconds(7);
+        Assert.AreEqual(Candidate, (await f.Verify()).User);
+        Assert.AreEqual(Start.AddSeconds(7), f.Store.Users[Candidate].ObservedCreatedAt);
+        Assert.AreEqual(Start.AddSeconds(2), f.Store.Logins[Key(App)].ObservedCreatedAt);
+        Assert.AreEqual(LegacyGuidField.Missing, f.Store.Users[Candidate].Registration);
+        Assert.AreEqual(Start, f.ReadRecord().OriginalIssuedAt);
+        Assert.AreEqual(1, f.Store.Calls.Count(c => c == "create-login"));
+        Assert.AreEqual(1, f.Store.Calls.Count(c => c == "create-user"));
+        Assert.AreEqual(1, f.Store.Calls.Count(c => c == "link-user"));
+
+        Fixture legacy = new(); legacy.Active(Candidate, LegacyPendingField.True, LegacyGuidField.Present(Marker));
+        legacy.Store.AfterUserRead = _ => legacy.Clock.Now = Start.AddSeconds(3);
+        Assert.AreEqual(Candidate, (await legacy.Verify()).User);
+        Assert.AreEqual(Start.AddSeconds(3), legacy.Store.Users[Candidate].ObservedCreatedAt);
+        Assert.AreEqual(LegacyGuidField.Present(Marker), legacy.Store.Users[Candidate].Registration);
+        Assert.AreEqual(LegacyPendingField.False, legacy.Store.Logins[Key(App)].Pending);
+        Assert.AreEqual(LegacyGuidField.Present(Marker), legacy.Store.Logins[Key(App)].Registration);
+        Assert.IsNull(legacy.Store.Logins[Key(App)].ObservedCreatedAt); // prior time was never observed or invented
+    }
+
+    [TestMethod]
+    public async Task CreationReadbackMustBeTheExactSuppliedObservationBeforeDeliveryOrCandidate()
+    {
+        foreach (DateTimeOffset? wrong in new DateTimeOffset?[] { null, Start.AddSeconds(1), Start.ToOffset(TimeSpan.FromHours(1)) })
+        {
+            Fixture issued = new();
+            issued.Store.AfterConfirmed = op =>
+            {
+                if (op == "create-login") issued.Store.Logins[Key(App)] = issued.Store.Logins[Key(App)] with { ObservedCreatedAt = wrong };
+            };
+            Assert.AreEqual(LoginLifecycleStatus.Unavailable, (await issued.Request()).Status);
+            Assert.AreEqual(0, issued.Channel.Windows.Count);
+            Assert.AreEqual(1, issued.Store.Calls.Count(c => c == "create-login"));
+
+            foreach (bool legacy in new[] { false, true })
+            {
+                Fixture f = new();
+                if (legacy) f.Active(Candidate, LegacyPendingField.True, LegacyGuidField.Present(Marker)); else f.Active();
+                f.Store.AfterConfirmed = op =>
+                {
+                    if (op == "create-user") f.Store.Users[Candidate] = f.Store.Users[Candidate] with { ObservedCreatedAt = wrong };
+                };
+                var candidate = await f.Verify();
+                Assert.AreEqual(LoginLifecycleStatus.Unavailable, candidate.Status); Assert.IsNull(candidate.User);
+                Assert.AreEqual(1, f.Store.Calls.Count(c => c == "create-user"));
+                Assert.AreEqual(0, f.Store.Calls.Count(c => c == "link-user"));
+                Assert.AreEqual(legacy ? LegacyPendingField.True : LegacyPendingField.Missing, f.Store.Logins[Key(App)].Pending);
+            }
+        }
+        Fixture final = new(); final.Active();
+        final.Store.AfterConfirmed = op =>
+        {
+            if (op == "link-user") final.Store.Users[Candidate] = final.Store.Users[Candidate] with { ObservedCreatedAt = null };
+        };
+        Assert.IsNull((await final.Verify()).User);
+        Assert.AreEqual(Candidate, final.Store.Logins[Key(App)].User.Value); // an earlier observed effect is not undone
+        Assert.AreEqual(1, final.Store.Calls.Count(c => c == "link-user"));
+    }
+
+    [TestMethod]
+    public async Task InventedStoreContractDoesNotAdoptDuplicateOrUnknownNorRetryStaleConditional()
+    {
+        MemoryStore store = new(); var key = Key(App); const string opaque = "fictional-supplied-opaque";
+        CancellationToken token = CancellationToken.None;
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await store.CreateLoginAsync(key, opaque, 5, default, token));
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await store.CreateLoginAsync(key, opaque, 5, Start.ToOffset(TimeSpan.FromHours(1)), token));
+        Assert.AreEqual(0, store.Calls.Count);
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed, await store.CreateLoginAsync(key, opaque, 5, Start, token));
+        var prior = store.Logins[key];
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Rejected, await store.CreateLoginAsync(key, "fictional-other", 5, Start.AddSeconds(1), token));
+        Assert.AreEqual(prior, store.Logins[key]);
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed, await store.WriteCredentialAsync(key, prior.Version, opaque, 0, token));
+        var expected = store.Logins[key];
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await store.CreateUserAsync(expected with { Pending = LegacyPendingField.Unobserved }, Candidate, null, Start, token));
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await store.CreateUserAsync(expected with { Version = "fictional-unobserved" }, Candidate, null, Start, token));
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await store.CreateUserAsync(expected, Candidate, Marker, Start, token));
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await store.ReserveLegacyAsync(expected, Candidate, Marker, token));
+        Assert.AreEqual(0, store.Users.Count);
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed, await store.CreateUserAsync(expected, Candidate, null, Start.AddSeconds(1), token));
+        var created = store.Users[Candidate];
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Rejected, await store.CreateUserAsync(expected, Candidate, null, Start.AddSeconds(2), token));
+        Assert.AreEqual(created, store.Users[Candidate]);
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed, await store.WriteCredentialAsync(key, expected.Version, "fictional-concurrent", 0, token));
+        var concurrent = store.Logins[key];
+        Assert.AreEqual(LoginLifecycleWriteOutcome.Rejected, await store.LinkUserAsync(expected, Candidate, null, token));
+        Assert.AreEqual(concurrent, store.Logins[key]);
+        Assert.AreEqual(Guid.Empty, concurrent.User.Value);
+        Assert.AreEqual(created, store.Users[Candidate]); // an orphan is not adopted, rewritten or removed
+        Assert.AreEqual(1, store.Calls.Count(c => c == "link-user"));
+        Assert.AreEqual(0, store.Calls.Count(c => c == "reserve-legacy"));
+    }
+
+    [TestMethod]
+    public async Task PreviouslyObservedLoginCreationSurvivesEveryIndependentConditionalReadback()
+    {
+        foreach (DateTimeOffset? changed in new DateTimeOffset?[] { null, Start.AddSeconds(1), Start.ToOffset(TimeSpan.FromHours(1)) })
+        {
+            // Resending an already positively observed new Login cannot lose or alter its timestamp.
+            Fixture resend = new(); Assert.AreEqual(LoginLifecycleStatus.DeliveryAccepted, (await resend.Request()).Status);
+            resend.Clock.Now = Start.AddMinutes(1);
+            resend.Store.AfterConfirmed = op =>
+            {
+                if (op == "write-credential") resend.Store.Logins[Key(App)] = resend.Store.Logins[Key(App)] with { ObservedCreatedAt = changed };
+            };
+            Assert.AreEqual(LoginLifecycleStatus.Unavailable, (await resend.Request()).Status);
+            Assert.AreEqual(1, resend.Channel.Windows.Count);
+
+            foreach (string operation in new[] { "write-credential", "reserve-legacy", "link-user" })
+            {
+                Fixture f = new(); bool legacy = operation == "reserve-legacy";
+                if (legacy) f.Active(pending: LegacyPendingField.True, marker: LegacyGuidField.Present(Marker)); else f.Active();
+                f.Store.Logins[Key(App)] = f.Store.Logins[Key(App)] with { ObservedCreatedAt = Start };
+                f.Store.AfterConfirmed = op =>
+                {
+                    if (op == operation) f.Store.Logins[Key(App)] = f.Store.Logins[Key(App)] with { ObservedCreatedAt = changed };
+                };
+                var candidate = await f.Verify();
+                Assert.AreEqual(LoginLifecycleStatus.Unavailable, candidate.Status); Assert.IsNull(candidate.User);
+                Assert.AreEqual(1, f.Store.Calls.Count(c => c == operation));
+                if (operation != "link-user") Assert.IsFalse(f.Store.Calls.Contains("link-user"));
+                else Assert.AreEqual(Candidate, f.Store.Logins[Key(App)].User.Value); // prior effect retained, never retried
+            }
+
+            Fixture legacyUser = new(); legacyUser.Active(Candidate, LegacyPendingField.True, LegacyGuidField.Present(Marker));
+            legacyUser.Store.SeedUser(Candidate, marker: LegacyGuidField.Present(Marker), createdAt: Start);
+            legacyUser.Store.AfterConfirmed = op =>
+            {
+                if (op == "link-user") legacyUser.Store.Users[Candidate] = legacyUser.Store.Users[Candidate] with { ObservedCreatedAt = changed };
+            };
+            Assert.IsNull((await legacyUser.Verify()).User);
+            Assert.AreEqual(1, legacyUser.Store.Calls.Count(c => c == "link-user"));
+            Assert.AreEqual(0, legacyUser.Store.Calls.Count(c => c == "create-user"));
+
+            Fixture returning = new(); returning.Active(Candidate); returning.Store.SeedUser(Candidate);
+            returning.Store.Logins[Key(App)] = returning.Store.Logins[Key(App)] with { ObservedCreatedAt = Start };
+            returning.Store.LoginOverride = key => returning.Store.ReadKeys.Count == 3
+                ? new(key, LoginLifecycleReadOutcome.Present, returning.Store.Logins[key] with { ObservedCreatedAt = changed }) : null;
+            Assert.IsNull((await returning.Verify()).User);
+            Assert.AreEqual(0, returning.CandidateCalls);
+            Assert.AreEqual(0, returning.Store.Calls.Count(c => c == "create-user" || c == "link-user"));
+        }
+        // An existing unobserved value is not a declaration of physical absence; a later positive UTC read
+        // can become the retained observation for the same versioned operation.
+        Fixture observedLater = new(); observedLater.Active();
+        observedLater.Store.AfterConfirmed = op =>
+        {
+            if (op == "write-credential") observedLater.Store.Logins[Key(App)] = observedLater.Store.Logins[Key(App)] with { ObservedCreatedAt = Start };
+        };
+        Assert.AreEqual(Candidate, (await observedLater.Verify()).User);
+        Assert.AreEqual(Start, observedLater.Store.Logins[Key(App)].ObservedCreatedAt);
+        Fixture stalePreparation = new(); stalePreparation.Active();
+        stalePreparation.Store.AfterConfirmed = op =>
+        {
+            if (op != "write-credential") return;
+            var row = stalePreparation.Store.Logins[Key(App)];
+            stalePreparation.Store.Logins[Key(App)] = row with
+            { LegacyPreparation = new(row.Key, row.Version, LegacyBudgetEvidence.PreservedWindow, Start, 1, null) };
+        };
+        Assert.AreEqual(LoginLifecycleStatus.Unavailable, (await stalePreparation.Verify()).Status);
+        Assert.IsFalse(stalePreparation.Store.Calls.Contains("create-user"));
+    }
+
+    [TestMethod]
+    public async Task ExactSnapshotConditionalDoesNotEquateSameInstantDifferentOffsetOrLegacyPreparation()
+    {
+        CancellationToken token = CancellationToken.None;
+        foreach (bool reserve in new[] { false, true })
+        {
+            MemoryStore store = new(); var key = Key(App);
+            store.SeedLogin(key, "fictional-consumed", 0, reserve ? Guid.Empty : Candidate,
+                LegacyPendingField.True, LegacyGuidField.Present(Marker), createdAt: Start);
+            var expected = store.Logins[key];
+            foreach (var contradictory in new[]
+            {
+                expected with { ObservedCreatedAt = null },
+                expected with { ObservedCreatedAt = Start.ToOffset(TimeSpan.FromHours(1)) },
+                expected with { ObservedCreatedAt = Start.AddSeconds(1) },
+                expected with { LegacyPreparation = new(key, expected.Version, LegacyBudgetEvidence.PreservedWindow, Start, 1, null) },
+            })
+            {
+                LoginLifecycleWriteOutcome outcome = reserve
+                    ? await store.ReserveLegacyAsync(contradictory, Candidate, Marker, token)
+                    : await store.LinkUserAsync(contradictory, Candidate, Marker, token);
+                Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, outcome);
+                Assert.AreEqual(expected, store.Logins[key]);
+                Assert.AreEqual(0, store.Calls.Count);
+            }
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed, reserve
+                ? await store.ReserveLegacyAsync(expected, Candidate, Marker, token)
+                : await store.LinkUserAsync(expected, Candidate, Marker, token));
+            Assert.AreEqual(Start, store.Logins[key].ObservedCreatedAt);
+            Assert.AreEqual(1, store.Calls.Count);
+        }
     }
 }

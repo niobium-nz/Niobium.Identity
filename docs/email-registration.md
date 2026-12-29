@@ -366,7 +366,21 @@ A known existing nonempty reference is never replaced. An old pending
 reservation remains pending until its exact matching, non-disabled User
 and conditional link are established. New unlinked first use creates a
 candidate only after confirmed proof, uses create-only User and exact
-conditional link operations, and checks the resulting link/User. An
+conditional link operations, and checks the resulting link/User. In the
+unregistered store contract the caller passes the exact observed Login
+snapshot to conditional reserve/link and scoped User creation, not a
+new authority decision. Each new Login/User create receives a separate
+explicit UTC `Created` observation from the same supplied clock just
+before the attempted effect, not a renewed issuance instant or a Table
+service timestamp. The independently read new row must retain that exact
+creation observation before delivery or a User candidate (including the
+final read after link). Retain any already positive exact UTC creation
+observation across subsequent same-row reads, without interpreting null
+as physical absence or accepting an offset-only change as identical.
+New rows omit legacy markers; only the positively
+observed matching old reservation may carry its marker. This is qualified
+with invented in-memory outcomes only; actual provider create/link
+binding and timestamp/marker preservation remain unqualified. An
 uncertain create/link is not retried or cleaned up by this path; preserve
 its evidence for reconciliation. Known missing/disabled exact linked Users
 are denied; unknown or contradictory User evidence remains unavailable,
