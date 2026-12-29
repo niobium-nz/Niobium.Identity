@@ -4,10 +4,19 @@ using Niobium.Database.StorageTable;
 
 namespace Niobium.Identity.API;
 
+// Immutable persistence outcome and actual first qualified Login point
+// observation after the write. Not proof, authentication or authority.
+// Unknown/rejected outcomes never supply a positive observation.
+internal readonly record struct DeliveredLoginMutationObservation(
+    LoginLifecycleWriteOutcome Outcome, DeliveredLoginRead? Readback = null)
+{
+    public override string ToString() => nameof(DeliveredLoginMutationObservation);
+}
+
 /// <summary>
 /// Held, unregistered observation facet for the existing Login and User tables.
-/// This is not the full lifecycle store: create, reserve, link and legacy-budget
-/// preparation remain separately qualified owning dependencies.
+/// Exact persistence facets. External legacy preparation, runtime
+/// registration and the owning authority boundary remain separate.
 /// </summary>
 internal sealed class DeliveredLoginRepositoryOutcomeAdapter
 {
@@ -162,16 +171,94 @@ internal sealed class DeliveredLoginRepositoryOutcomeAdapter
         return true;
     }
 
+    // Ordinary delivery row only. The caller supplies its positively
+    // observed missing result for exactly the already-selected key. Neither
+    // this observation nor an insert acknowledgement is account authority.
+    // The facet remains unregistered; the complete store binding is separate.
+    internal async Task<LoginLifecycleWriteOutcome> CreateLoginAsync(DeliveredLoginKey key,
+        DeliveredLoginRead? absence, string opaque, int attemptsLeft, DateTimeOffset createdAt, CancellationToken token) =>
+        (await CreateLoginObservedAsync(key, absence, opaque, attemptsLeft, createdAt, token)).Outcome;
+
+    internal async Task<DeliveredLoginMutationObservation> CreateLoginObservedAsync(DeliveredLoginKey key,
+        DeliveredLoginRead? absence, string opaque, int attemptsLeft, DateTimeOffset createdAt, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!ValidKey(key) || absence is null || absence.Requested != key ||
+            absence.Outcome != LoginLifecycleReadOutcome.Missing || absence.Snapshot is not null ||
+            absence.LegacySendObservation != default || string.IsNullOrWhiteSpace(opaque) ||
+            attemptsLeft != 5 || createdAt == default || createdAt.Offset != TimeSpan.Zero || !Qualified())
+            return new(LoginLifecycleWriteOutcome.Unknown);
+
+        Dictionary<string, object> supplied = new(StringComparer.Ordinal)
+        {
+            ["PartitionKey"] = key.Partition,
+            ["RowKey"] = key.Row,
+            ["User"] = Guid.Empty,
+            ["Created"] = createdAt,
+            ["Credentials"] = opaque,
+            ["AttemptsLeft"] = attemptsLeft,
+        };
+        try
+        {
+            Dictionary<string, object>[] response = [.. await logins.CreateAsync([supplied],
+                replaceIfExist: false, cancellationToken: token)];
+            token.ThrowIfCancellationRequested();
+            if (!Qualified() || response.Length != 1 || response[0].Count != 6 ||
+                !CanonicalFields(response[0], LoginFields) || !ExactKey(response[0], key) ||
+                GuidField(response[0], "User") != LegacyGuidField.Present(Guid.Empty) ||
+                !TryObserveCreated(response[0], out DateTimeOffset? acknowledgementCreated) ||
+                acknowledgementCreated is not { } observedCreated || !observedCreated.EqualsExact(createdAt) ||
+                !response[0].TryGetValue("Credentials", out object? returnedOpaque) || returnedOpaque as string != opaque ||
+                !response[0].TryGetValue("AttemptsLeft", out object? returnedAttempts) ||
+                returnedAttempts is not int count || count != attemptsLeft)
+                return new(LoginLifecycleWriteOutcome.Unknown);
+
+            // The generic create result returns mapped fields, not the
+            // observed ETag. Confirm a separate exact-key positive point
+            // read, never retry or adopt a row after a duplicate/uncertain
+            // create. Marker absence here is mapped observation only.
+            DeliveredLoginRead observed = await ReadLoginAsync(key, token);
+            token.ThrowIfCancellationRequested();
+            return Qualified() && observed.Outcome == LoginLifecycleReadOutcome.Present &&
+                observed.Snapshot is { } snapshot && snapshot.User == LegacyGuidField.Present(Guid.Empty) &&
+                snapshot.Pending == LegacyPendingField.Missing && snapshot.Registration == LegacyGuidField.Missing &&
+                snapshot.CredentialsObserved && snapshot.Credentials == opaque && snapshot.AttemptsLeft == attemptsLeft &&
+                snapshot.ObservedCreatedAt is { } retainedCreated && retainedCreated.EqualsExact(createdAt) &&
+                snapshot.LegacyPreparation is null && observed.LegacySendObservation == default
+                ? new(LoginLifecycleWriteOutcome.Confirmed, observed) : new(LoginLifecycleWriteOutcome.Unknown);
+        }
+        catch (RepositoryFailureException failure)
+        {
+            token.ThrowIfCancellationRequested();
+            return Qualified() && failure is { Kind: RepositoryFailureKind.AlreadyExists, WriteOutcome: RepositoryWriteOutcome.NotCommitted }
+                ? new(LoginLifecycleWriteOutcome.Rejected) : new(LoginLifecycleWriteOutcome.Unknown);
+        }
+        catch (HttpRequestException)
+        {
+            token.ThrowIfCancellationRequested();
+            return new(LoginLifecycleWriteOutcome.Unknown);
+        }
+        catch (OperationCanceledException)
+        {
+            token.ThrowIfCancellationRequested();
+            return new(LoginLifecycleWriteOutcome.Unknown);
+        }
+    }
+
     // Confirm only the existing scope's single precise conditional merge. It
     // may carry opaque, already supplied representation bytes; it never
     // derives or verifies proof, creates rows or writes registration markers.
     internal async Task<LoginLifecycleWriteOutcome> WriteCredentialAsync(DeliveredLoginKey key, string version,
+        string opaque, int attemptsLeft, CancellationToken token) =>
+        (await WriteCredentialObservedAsync(key, version, opaque, attemptsLeft, token)).Outcome;
+
+    internal async Task<DeliveredLoginMutationObservation> WriteCredentialObservedAsync(DeliveredLoginKey key, string version,
         string opaque, int attemptsLeft, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (!ValidKey(key) || !HasVersion(version) || string.IsNullOrWhiteSpace(opaque) ||
             attemptsLeft is < 0 or > 5 || !Qualified())
-            return LoginLifecycleWriteOutcome.Unknown;
+            return new(LoginLifecycleWriteOutcome.Unknown);
 
         Dictionary<string, object> sparse = new(StringComparer.Ordinal)
         {
@@ -190,7 +277,7 @@ internal sealed class DeliveredLoginRepositoryOutcomeAdapter
                 !CanonicalFields(response[0], LoginFields) || !ExactKey(response[0], key) ||
                 !response[0].TryGetValue("Credentials", out object? returnedOpaque) || returnedOpaque as string != opaque ||
                 !response[0].TryGetValue("AttemptsLeft", out object? returnedAttempts) || returnedAttempts is not int count || count != attemptsLeft)
-                return LoginLifecycleWriteOutcome.Unknown;
+                return new(LoginLifecycleWriteOutcome.Unknown);
             // The signed generic dictionary projection does not include the
             // response ETag: the returned fields are not a provider readback.
             // One same-key point read establishes the current changed version
@@ -200,12 +287,90 @@ internal sealed class DeliveredLoginRepositoryOutcomeAdapter
             return Qualified() && observed.Outcome == LoginLifecycleReadOutcome.Present &&
                 observed.Snapshot is { } snapshot && snapshot.Version != version &&
                 snapshot.CredentialsObserved && snapshot.Credentials == opaque && snapshot.AttemptsLeft == attemptsLeft
-                ? LoginLifecycleWriteOutcome.Confirmed : LoginLifecycleWriteOutcome.Unknown;
+                ? new(LoginLifecycleWriteOutcome.Confirmed, observed) : new(LoginLifecycleWriteOutcome.Unknown);
         }
         catch (RepositoryFailureException failure)
         {
             token.ThrowIfCancellationRequested();
             return Qualified() && failure is { Kind: RepositoryFailureKind.StaleVersion, WriteOutcome: RepositoryWriteOutcome.NotCommitted }
+                ? new(LoginLifecycleWriteOutcome.Rejected) : new(LoginLifecycleWriteOutcome.Unknown);
+        }
+        catch (HttpRequestException)
+        {
+            token.ThrowIfCancellationRequested();
+            return new(LoginLifecycleWriteOutcome.Unknown);
+        }
+    }
+
+    // Ordinary persistence only. The owning caller must already have a
+    // positively qualified consumed observation; these structural checks
+    // neither verify a proof nor grant permission. In particular zero
+    // attempts and a nonempty opaque field do not establish consumption.
+    // Existing-key authority, expiry and the confirmed winner remain with
+    // the owning lifecycle. The facet is unregistered.
+    internal async Task<LoginLifecycleWriteOutcome> CreateUserAsync(DeliveredLoginSnapshot? expected,
+        Guid user, Guid? legacyRegistration, DateTimeOffset createdAt, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!OrdinaryUnlinkedShape(expected) || user == Guid.Empty || legacyRegistration is not null ||
+            !ValidCreation(createdAt) || !Qualified())
+            return LoginLifecycleWriteOutcome.Unknown;
+
+        return await CreateUserRowAsync(user, null, createdAt, token);
+    }
+
+    // Legacy candidate creation is only for the already-qualified fresh
+    // consumed reservation and an independently positive exact missing
+    // User observation. Copy the existing marker; never invent one or
+    // adopt a row after a conflict. No legacy proof/budget is interpreted.
+    internal async Task<LoginLifecycleWriteOutcome> CreateLegacyUserAsync(DeliveredLoginSnapshot? expected,
+        Guid user, Guid registration, DeliveredUserRead? absence, DateTimeOffset createdAt, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!LegacyReservedShape(expected, user, registration) ||
+            !KnownMissingUser(absence, user) || !ValidCreation(createdAt) || !Qualified())
+            return LoginLifecycleWriteOutcome.Unknown;
+
+        return await CreateUserRowAsync(user, registration, createdAt, token);
+    }
+
+    private async Task<LoginLifecycleWriteOutcome> CreateUserRowAsync(Guid user, Guid? registration,
+        DateTimeOffset createdAt, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        DeliveredLoginKey key = new(User.BuildPartitionKey(user), User.BuildRowKey(user));
+        Dictionary<string, object> supplied = new(StringComparer.Ordinal)
+        {
+            ["PartitionKey"] = key.Partition,
+            ["RowKey"] = key.Row,
+            ["Disabled"] = false,
+            ["Created"] = createdAt,
+        };
+        if (registration is Guid marker)
+            supplied["RegistrationID"] = marker;
+        var expectedMarker = registration is Guid recorded ? LegacyGuidField.Present(recorded) : LegacyGuidField.Missing;
+        try
+        {
+            Dictionary<string, object>[] response = [.. await users.CreateAsync([supplied],
+                replaceIfExist: false, cancellationToken: token)];
+            token.ThrowIfCancellationRequested();
+            if (!Qualified() || response.Length != 1 || response[0].Count != supplied.Count ||
+                !CanonicalFields(response[0], UserFields) || !ExactKey(response[0], key) ||
+                !response[0].TryGetValue("Disabled", out object? disabled) || disabled is not false ||
+                GuidField(response[0], "RegistrationID") != expectedMarker ||
+                !TryObserveCreated(response[0], out DateTimeOffset? acknowledgedCreated) ||
+                acknowledgedCreated is not { } created || !created.EqualsExact(createdAt))
+                return LoginLifecycleWriteOutcome.Unknown;
+
+            DeliveredUserRead observed = await ReadUserAsync(user, token);
+            token.ThrowIfCancellationRequested();
+            return Qualified() && MatchesUser(observed, user, expectedMarker, createdAt)
+                ? LoginLifecycleWriteOutcome.Confirmed : LoginLifecycleWriteOutcome.Unknown;
+        }
+        catch (RepositoryFailureException failure)
+        {
+            token.ThrowIfCancellationRequested();
+            return Qualified() && failure is { Kind: RepositoryFailureKind.AlreadyExists, WriteOutcome: RepositoryWriteOutcome.NotCommitted }
                 ? LoginLifecycleWriteOutcome.Rejected : LoginLifecycleWriteOutcome.Unknown;
         }
         catch (HttpRequestException)
@@ -213,7 +378,224 @@ internal sealed class DeliveredLoginRepositoryOutcomeAdapter
             token.ThrowIfCancellationRequested();
             return LoginLifecycleWriteOutcome.Unknown;
         }
+        catch (OperationCanceledException)
+        {
+            token.ThrowIfCancellationRequested();
+            return LoginLifecycleWriteOutcome.Unknown;
+        }
     }
+
+    // Ordinary link only, from the original confirmed consumed snapshot and
+    // separate exact User observation. The owning caller retains the
+    // confirmed create outcome and the creation observation for the same
+    // candidate; none is an assertion or an authorization decision.
+    // The original version is the only conditional precondition.
+    internal async Task<LoginLifecycleWriteOutcome> LinkUserAsync(DeliveredLoginSnapshot? expected,
+        Guid user, Guid? legacyRegistration, LoginLifecycleWriteOutcome creationOutcome,
+        DeliveredUserRead? createdUser, DateTimeOffset userCreatedAt, CancellationToken token) =>
+        (await LinkUserObservedAsync(expected, user, legacyRegistration, creationOutcome, createdUser, userCreatedAt, token)).Outcome;
+
+    internal async Task<DeliveredLoginMutationObservation> LinkUserObservedAsync(DeliveredLoginSnapshot? expected,
+        Guid user, Guid? legacyRegistration, LoginLifecycleWriteOutcome creationOutcome,
+        DeliveredUserRead? createdUser, DateTimeOffset userCreatedAt, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!OrdinaryUnlinkedShape(expected) || user == Guid.Empty || legacyRegistration is not null ||
+            creationOutcome != LoginLifecycleWriteOutcome.Confirmed ||
+            !MatchesOrdinaryUser(createdUser, user, userCreatedAt) || !Qualified())
+            return new(LoginLifecycleWriteOutcome.Unknown);
+
+        return await WriteUserReferenceAsync(expected!, user, token);
+    }
+
+    // A legacy reservation consumes only the owning caller's separately
+    // prequalified fresh consumed snapshot, not the old preparation or its
+    // earlier ETag. The original nonempty pending marker is retained; this
+    // is a User-only reservation, not a completed link or authority.
+    // No legacy fields, old proof or send budget are interpreted here.
+    internal async Task<LoginLifecycleWriteOutcome> ReserveLegacyAsync(DeliveredLoginSnapshot? expected,
+        Guid user, Guid registration, CancellationToken token) =>
+        (await ReserveLegacyObservedAsync(expected, user, registration, token)).Outcome;
+
+    internal async Task<DeliveredLoginMutationObservation> ReserveLegacyObservedAsync(DeliveredLoginSnapshot? expected,
+        Guid user, Guid registration, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (expected is null || !ValidKey(expected.Key) || !HasVersion(expected.Version) ||
+            user == Guid.Empty || registration == Guid.Empty ||
+            expected.User != LegacyGuidField.Present(Guid.Empty) || expected.Pending != LegacyPendingField.True ||
+            expected.Registration != LegacyGuidField.Present(registration) || !expected.CredentialsObserved ||
+            string.IsNullOrWhiteSpace(expected.Credentials) || expected.AttemptsLeft != 0 ||
+            expected.LegacyPreparation is not null ||
+            (expected.ObservedCreatedAt is not null && !ValidCreation(expected.ObservedCreatedAt.Value)) || !Qualified())
+            return new(LoginLifecycleWriteOutcome.Unknown);
+
+        return await WriteUserReferenceAsync(expected, user, token);
+    }
+
+    // Complete only an already-qualified fresh consumed legacy
+    // reservation, with the independently observed exact reserved User and
+    // original matching marker. A same-attempt create requires its confirmed
+    // association and exact creation; an already present matching reserved
+    // User is a distinct supplied observation. Neither is authority.
+    internal async Task<LoginLifecycleWriteOutcome> LinkLegacyUserAsync(DeliveredLoginSnapshot? expected,
+        Guid user, Guid registration, LoginLifecycleWriteOutcome? creationOutcome,
+        DeliveredUserRead? candidate, DateTimeOffset? createdAt, CancellationToken token) =>
+        (await LinkLegacyUserObservedAsync(expected, user, registration, creationOutcome, candidate, createdAt, token)).Outcome;
+
+    internal async Task<DeliveredLoginMutationObservation> LinkLegacyUserObservedAsync(DeliveredLoginSnapshot? expected,
+        Guid user, Guid registration, LoginLifecycleWriteOutcome? creationOutcome,
+        DeliveredUserRead? candidate, DateTimeOffset? createdAt, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!LegacyReservedShape(expected, user, registration) || !Qualified() ||
+            (creationOutcome.HasValue != createdAt.HasValue) ||
+            (creationOutcome.HasValue && creationOutcome != LoginLifecycleWriteOutcome.Confirmed) ||
+            !MatchesUser(candidate, user, LegacyGuidField.Present(registration), createdAt))
+            return new(LoginLifecycleWriteOutcome.Unknown);
+
+        var original = expected!;
+        Dictionary<string, object> sparse = new(StringComparer.Ordinal)
+        {
+            ["PartitionKey"] = original.Key.Partition,
+            ["RowKey"] = original.Key.Row,
+            ["ETag"] = original.Version,
+            ["RegistrationPending"] = false,
+        };
+        try
+        {
+            Dictionary<string, object>[] response = [.. await logins.UpdateAsync([sparse],
+                preconditionCheck: true, mergeIfExists: true, cancellationToken: token)];
+            token.ThrowIfCancellationRequested();
+            if (!Qualified() || response.Length != 1 || response[0].Count != 3 ||
+                !CanonicalFields(response[0], LoginFields) || !ExactKey(response[0], original.Key) ||
+                PendingField(response[0]) != LegacyPendingField.False)
+                return new(LoginLifecycleWriteOutcome.Unknown);
+
+            DeliveredLoginRead observed = await ReadLoginAsync(original.Key, token);
+            token.ThrowIfCancellationRequested();
+            return Qualified() && observed.Outcome == LoginLifecycleReadOutcome.Present &&
+                observed.Snapshot is { } snapshot && snapshot.Version != original.Version &&
+                snapshot.User == original.User && snapshot.Pending == LegacyPendingField.False &&
+                snapshot.Registration == original.Registration && snapshot.CredentialsObserved &&
+                snapshot.Credentials == original.Credentials && snapshot.AttemptsLeft == original.AttemptsLeft &&
+                snapshot.LegacyPreparation is null &&
+                (original.ObservedCreatedAt is null || snapshot.ObservedCreatedAt is { } retained &&
+                    retained.EqualsExact(original.ObservedCreatedAt.Value))
+                ? new(LoginLifecycleWriteOutcome.Confirmed, observed) : new(LoginLifecycleWriteOutcome.Unknown);
+        }
+        catch (RepositoryFailureException failure)
+        {
+            token.ThrowIfCancellationRequested();
+            return Qualified() && failure is { Kind: RepositoryFailureKind.StaleVersion, WriteOutcome: RepositoryWriteOutcome.NotCommitted }
+                ? new(LoginLifecycleWriteOutcome.Rejected) : new(LoginLifecycleWriteOutcome.Unknown);
+        }
+        catch (HttpRequestException)
+        {
+            token.ThrowIfCancellationRequested();
+            return new(LoginLifecycleWriteOutcome.Unknown);
+        }
+        catch (OperationCanceledException)
+        {
+            token.ThrowIfCancellationRequested();
+            return new(LoginLifecycleWriteOutcome.Unknown);
+        }
+    }
+
+    // Both distinct, explicitly guarded persistence transitions use the
+    // identical original-version singleton merge. Neither this helper
+    // nor its readback confers account or login authority.
+    private async Task<DeliveredLoginMutationObservation> WriteUserReferenceAsync(DeliveredLoginSnapshot original,
+        Guid user, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        Dictionary<string, object> sparse = new(StringComparer.Ordinal)
+        {
+            ["PartitionKey"] = original.Key.Partition,
+            ["RowKey"] = original.Key.Row,
+            ["ETag"] = original.Version,
+            ["User"] = user,
+        };
+        try
+        {
+            Dictionary<string, object>[] response = [.. await logins.UpdateAsync([sparse],
+                preconditionCheck: true, mergeIfExists: true, cancellationToken: token)];
+            token.ThrowIfCancellationRequested();
+            if (!Qualified() || response.Length != 1 || response[0].Count != 3 ||
+                !CanonicalFields(response[0], LoginFields) || !ExactKey(response[0], original.Key) ||
+                GuidField(response[0], "User") != LegacyGuidField.Present(user))
+                return new(LoginLifecycleWriteOutcome.Unknown);
+
+            // The response does not establish the current observed ETag.
+            // Never fetch a later version to force this earlier write.
+            DeliveredLoginRead observed = await ReadLoginAsync(original.Key, token);
+            token.ThrowIfCancellationRequested();
+            return Qualified() && observed.Outcome == LoginLifecycleReadOutcome.Present &&
+                observed.Snapshot is { } snapshot && snapshot.Version != original.Version &&
+                snapshot.User == LegacyGuidField.Present(user) &&
+                snapshot.Pending == original.Pending && snapshot.Registration == original.Registration &&
+                snapshot.CredentialsObserved && snapshot.Credentials == original.Credentials &&
+                snapshot.AttemptsLeft == original.AttemptsLeft && snapshot.LegacyPreparation is null &&
+                (original.ObservedCreatedAt is null || snapshot.ObservedCreatedAt is { } retained &&
+                    retained.EqualsExact(original.ObservedCreatedAt.Value))
+                ? new(LoginLifecycleWriteOutcome.Confirmed, observed) : new(LoginLifecycleWriteOutcome.Unknown);
+        }
+        catch (RepositoryFailureException failure)
+        {
+            token.ThrowIfCancellationRequested();
+            return Qualified() && failure is { Kind: RepositoryFailureKind.StaleVersion, WriteOutcome: RepositoryWriteOutcome.NotCommitted }
+                ? new(LoginLifecycleWriteOutcome.Rejected) : new(LoginLifecycleWriteOutcome.Unknown);
+        }
+        catch (HttpRequestException)
+        {
+            token.ThrowIfCancellationRequested();
+            return new(LoginLifecycleWriteOutcome.Unknown);
+        }
+        catch (OperationCanceledException)
+        {
+            token.ThrowIfCancellationRequested();
+            return new(LoginLifecycleWriteOutcome.Unknown);
+        }
+    }
+
+    // This is a shape constraint on an externally prequalified ordinary
+    // observation, not evidence of a verified or consumed credential.
+    private static bool OrdinaryUnlinkedShape(DeliveredLoginSnapshot? expected) =>
+        expected is not null && ValidKey(expected.Key) && HasVersion(expected.Version) &&
+        expected.User == LegacyGuidField.Present(Guid.Empty) &&
+        expected.Pending is LegacyPendingField.Missing or LegacyPendingField.False &&
+        expected.Registration == LegacyGuidField.Missing && expected.CredentialsObserved &&
+        !string.IsNullOrWhiteSpace(expected.Credentials) && expected.AttemptsLeft == 0 &&
+        expected.LegacyPreparation is null &&
+        (expected.ObservedCreatedAt is null || ValidCreation(expected.ObservedCreatedAt.Value));
+
+    private static bool ValidCreation(DateTimeOffset created) =>
+        created != default && created.Offset == TimeSpan.Zero;
+
+    private static bool MatchesOrdinaryUser(DeliveredUserRead? observed, Guid user, DateTimeOffset created) =>
+        MatchesUser(observed, user, LegacyGuidField.Missing, created);
+
+    private static bool LegacyReservedShape(DeliveredLoginSnapshot? expected, Guid user, Guid registration) =>
+        expected is not null && ValidKey(expected.Key) && HasVersion(expected.Version) &&
+        user != Guid.Empty && registration != Guid.Empty &&
+        expected.User == LegacyGuidField.Present(user) && expected.Pending == LegacyPendingField.True &&
+        expected.Registration == LegacyGuidField.Present(registration) && expected.CredentialsObserved &&
+        !string.IsNullOrWhiteSpace(expected.Credentials) && expected.AttemptsLeft == 0 &&
+        expected.LegacyPreparation is null &&
+        (expected.ObservedCreatedAt is null || ValidCreation(expected.ObservedCreatedAt.Value));
+
+    private static bool KnownMissingUser(DeliveredUserRead? observed, Guid user) =>
+        observed is not null && observed.Requested == user && observed.Outcome == LoginLifecycleReadOutcome.Missing &&
+        observed.UserId is null && observed.Disabled is null &&
+        observed.Registration.State == LegacyGuidFieldState.Unobserved && observed.ObservedCreatedAt is null;
+
+    private static bool MatchesUser(DeliveredUserRead? observed, Guid user, LegacyGuidField marker, DateTimeOffset? created) =>
+        observed is not null && observed.Requested == user &&
+        observed.Outcome == LoginLifecycleReadOutcome.Present && observed.UserId == user &&
+        observed.Disabled == false && observed.Registration == marker &&
+        (observed.ObservedCreatedAt is null || ValidCreation(observed.ObservedCreatedAt.Value)) &&
+        (created is null || ValidCreation(created.Value) &&
+            observed.ObservedCreatedAt is { } retained && retained.EqualsExact(created.Value));
 
     private static LegacyGuidField GuidField(Dictionary<string, object> row, string field) =>
         !row.TryGetValue(field, out object? raw) ? LegacyGuidField.Missing :

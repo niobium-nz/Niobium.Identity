@@ -211,6 +211,65 @@ alternate identity, delivery, actual store, proof verifier, token
 builder, HTTP response or provider. Existing active handlers and
 authority are unchanged.
 
+The later held ordinary missing-row [delivery composition](../../src/Niobium.Identity.API.Core.Tests/DeliveredLoginRepositoryOutcomeAdapterTests.cs)
+qualifies the unregistered signed mapper create-only facet with the
+same already selected key and positively observed absence, explicit
+ordinary row fields and independent readbacks. Its capturing channel
+and predetermined supplied opaque values are invented. A duplicate,
+uncertain insert, contradictory observation, expiry or caller
+cancellation does not produce an accepted delivery. No real account
+creation, verification, linkage, provider, assertion or active transport
+is introduced by that delivery-only slice.
+
+The later held [ordinary candidate-create/link tests](../../src/Niobium.Identity.API.Core.Tests/DeliveredLoginRepositoryOutcomeAdapterTests.cs)
+supply an already qualified invented consumed snapshot and exact scoped
+candidate, without invoking the proof or authentication lifecycle.
+They exercise the partial unregistered signed mapper using one
+create-only minimal candidate row, separate exact User observation,
+one sparse original-version conditional Login link and distinct
+readbacks. They stop at persistence outcomes and never produce an
+authenticated User or assertion. A duplicate, uncertainty, stale
+version, inconsistent retained candidate/creation or cancellation
+cannot grant authority. The separate held legacy reservation persistence facet takes only a
+supplied prequalified fresh consumed snapshot after legitimate migration;
+its one original-version User-only merge retains the old pending flag
+and exact marker. The strict invented tests do not inspect old proof,
+derive a legacy send budget, create or resolve a User, complete a link,
+or establish an authenticated result. Earlier legacy preparation is
+bound to its earlier ETag, not reused as a later reservation condition.
+The later unregistered [operation-local store](../../src/Niobium.Identity.API.Core/DeliveredLoginRepositoryStore.cs)
+composes the existing scoped port, including the same-marker legacy
+candidate creation and pending completion only for supplied independently
+qualified fresh consumed reserved observations. The strict invented
+persistence sequences use the original exact version, immutable first
+confirmed post-write readback and exact subsequent retained
+observations, independent candidate observations and associated
+same-operation evidence; they do
+not establish actual proof, authentication or an assertion. A supplied
+earlier legacy preserved-window preparation is matched only to its
+exact earlier key/version and positive observed metadata; it is not
+derived, reused or a fresh budget. Missing or unresolved legacy fields
+remain refused. Actual store registration, external preparation and
+retirement, live authentication and consumer integration remain separate.
+
+The subsequent complete-port call-sequence qualification composes the
+current unregistered lifecycle with that concrete store and the signed
+mapper's strict in-memory nonforwarding fixture. An invented
+predetermined disposition is supplied by a strict fake, never a real
+proof evaluator. The fictional first-use, returning and already-current
+pending legacy rows exercise the complete original-version association
+through independent final readbacks; stale, uncertain, expired, replayed
+or contradictory observations, negative/unknown disposition and caller
+cancellation cannot return an internal candidate. The synthetic
+coordinator composition observes the supplied app first, before any
+storage operation, then the separately supplied active-user, current
+policy and final audit dispositions after the exact complete store
+sequence. A refused final audit cannot produce a candidate. A positive
+test result is only the existing internal candidate, without an
+assertion, response authorization, actual credential, actual migrated
+legacy eligibility, real account/store or active integration. The
+separate operation-local instance is discarded on every owning exit.
+
 The remaining actual owning response boundary must qualify the current
 app, existing valid credential and exact active User, policy and final
 audit through their established trusted sources, not these supplied

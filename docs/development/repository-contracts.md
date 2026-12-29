@@ -419,17 +419,25 @@ and exact legacy scope. It is not the existing generic SDK facet, a
 real-row create/link adapter, or evidence of deployed timestamp precision,
 configured factory permissions, proof/authority, or migration. The
 held signed partial facet above now observes the same positive creation
-metadata but does not implement create-only, reservation, or linkage.
-Actual provider create-only/conditional/readback implementation and
-qualification, raw marker/creation preservation on new writes, legacy
-budget preparation, runtime selection, whole-host semantic admission and
-coordinated consumer acceptance remain separate.
+metadata. Its later unregistered ordinary delivery-row create-only
+method, ordinary candidate-create/link pair and legacy reservation
+persistence-only facet below have synthetic signed mapper qualification.
+The later same-marker legacy persistence variants and unregistered
+operation-local port below have additional invented qualification.
+Actual external legacy preparation, hosted/provider acceptance, runtime
+selection, whole-host semantic admission and coordinated consumer
+acceptance remain separate.
 
-#### Remaining complete-store contract (design boundary only)
+#### Unregistered complete-port persistence contract and remaining acceptance
 
 The current `IDeliveredLoginLifecycleStore` port already declares the
-missing operations. The signed generic create observation above qualifies
-the mapper, not a complete owning adapter. Keep the owner-agreed [first
+remaining operations. The signed generic create observation above
+qualifies the mapper, not a complete owning adapter. The held ordinary
+delivery-row create, ordinary candidate-create/link and legacy
+reservation methods use the already selected key and supplied
+prequalified observations. A later operation-local implementation of the
+existing port composes them and the same-marker legacy persistence
+variants, but is not registered or bound to a live owning path. Keep the owner-agreed [first
 use and returning lifecycle](https://github.com/niobium-nz/Niobium.Identity/issues/46#issuecomment-8143624930)
 and [interruption recovery](https://github.com/niobium-nz/Niobium.Identity/issues/47#issuecomment-8143626339)
 as the owning business rules. The future legitimate adapter must use the
@@ -437,20 +445,227 @@ existing generic exact-key read, create-only and conditional merge
 operations. It must not manufacture a positive observation from a normal
 write result or reuse a later version to force an earlier transition.
 
-| Store operation still missing | Required owning evidence and preservation |
+| Store operation | Current status, required owning evidence and preservation |
 | --- | --- |
-| `CreateLoginAsync` | Only the existing already selected exact app/kind/key after positively observed absence, not an unknown read. Create-only with explicit supplied UTC creation, existing opaque representation and attempt count, explicit empty User and no newly introduced legacy markers. Exact fresh observed readback is distinct from the insert response. |
-| `CreateUserAsync` | Only the owning lifecycle's already confirmed consumed snapshot and exact scoped candidate, using existing User key construction and explicit minimal creation/disabled field. New candidate rows omit the marker; an already positively observed matching old reservation alone permits that legacy marker. No adoption or replacement after duplicate/uncertain insert. The separate User observation must qualify the exact candidate and expected fields. |
-| `ReserveLegacyAsync` | Only a positively supplied existing pending row without a reservation and with its exact nonempty old marker. Conditional update using the original observed version; preserve the pending marker and unrelated fields, and require a distinct exact readback. New ordinary rows never receive this operation. |
-| `LinkUserAsync` | Exact original observed consumed snapshot/version and confirmed candidate evidence. New ordinary rows link only from genuinely unlinked state; old pending completion retains its exact reserved identity and matching marker. Preserve unrelated state and require final exact Login/User observations. No wildcard, alternate lookup, adoption of another candidate, or retry on uncertainty. |
+| `CreateLoginAsync` | Held unregistered partial facet, qualified with invented nonforwarding tests only. Only the existing already selected exact app/kind/key after positively observed absence, not an unknown read. Create-only with explicit supplied UTC creation, existing opaque representation and attempt count, explicit empty User and no newly introduced legacy markers. Exact fresh observed readback is distinct from the insert response. |
+| `CreateUserAsync` | Held ordinary and separately guarded same-reserved-marker legacy facets; other marker input refused. Only the owning lifecycle's already confirmed consumed snapshot and exact scoped candidate, using existing User key construction and explicit minimal creation/disabled field. New candidate rows omit the marker; an already positively observed matching old reservation alone permits that legacy marker. No adoption or replacement after duplicate/uncertain insert. The separate User observation must qualify the exact candidate and expected fields. |
+| `ReserveLegacyAsync` | Held persistence-only unregistered facet, requires independently prequalified fresh post-migration consumed observation, not earlier old preparation. Only a positively supplied existing pending row without a reservation and with its exact nonempty old marker. Conditional update using the original observed version; preserve the pending marker and unrelated fields, and require a distinct exact readback. New ordinary rows never receive this operation. |
+| `LinkUserAsync` | Held ordinary and separately guarded pending-completion legacy facets; other marker input refused. Exact original observed consumed snapshot/version and confirmed candidate evidence. New ordinary rows link only from genuinely unlinked state; old pending completion retains its exact reserved identity and matching marker. Preserve unrelated state and require final exact Login/User observations. No wildcard, alternate lookup, adoption of another candidate, or retry on uncertainty. |
 
 The User create and Login link are separate table operations, not an
 atomic transaction. A qualified create can leave an unlinked candidate
 after loss of the original conditional version; the owner accepted that
 case. The committed exact link determines permanence. An unknown result
 never establishes absence, permission, proof, successful registration or
-an interactive candidate. No implementation or registration of these
-additional owning write operations is provided by the test-only slice.
+an interactive candidate. The earlier #58 test-only slice provided no
+new owning write operation. Later held persistence facets and the
+unregistered operation-local store do not establish external legacy
+preparation, actual complete store registration or owning authority.
+
+The [unregistered ordinary delivery-row facet](../../src/Niobium.Identity.API.Core/DeliveredLoginRepositoryOutcomeAdapter.cs)
+accepts the exact already-selected key with its positively observed
+missing result. It refuses unobserved, contradictory or different-key
+absence, unqualified factory metadata, and invalid supplied opaque or
+creation observations. It sends one create-only dictionary through the
+existing signed mapper with explicit empty User, explicit UTC Created,
+already supplied opaque representation and the initial attempts count.
+The intercepted invented request omits both legacy registration markers;
+the mapped response is not a provider ETag. A separate same-key read
+must positively establish exact retained fields, canonical observed
+version, mapped marker omission and creation, with no historical send
+metadata. Duplicate definitively not committed is rejected; unknown or
+possibly committed, missing response, contradictory readback or lost
+factory qualification cannot become confirmation. No retry, alternative
+lookup or adoption is performed.
+
+The [strict existing-lifecycle composition](../../src/Niobium.Identity.API.Core.Tests/DeliveredLoginRepositoryOutcomeAdapterTests.cs)
+passes the original fictional read observation to the partial facet from
+the earlier test-only store double; that fixture does not register the
+port. The later unregistered operation-local composition below is separate. Only after that distinct qualified create readback and a
+separate final owning read may the existing capturing channel observe an
+invented delivery request. No real proof is generated or checked, User
+allocated, created or linked, email sent, provider accessed, authority
+granted, configuration changed, or mode activated. A persisted delivery
+row alone is neither a delivery outcome nor authentication. The complete
+owning store, external legacy preparation and native acceptance require
+their own coherent reviewed implementation.
+
+The later held ordinary candidate-create/link pair in the same
+[unregistered partial facet](../../src/Niobium.Identity.API.Core/DeliveredLoginRepositoryOutcomeAdapter.cs)
+only accepts supplied already-qualified consumed observations from the
+owning caller. Its structural restrictions require the original exact
+key and canonical version, explicit empty User, missing registration
+marker, and either missing or explicitly false pending flag. Zero
+attempts and a supplied nonempty opaque field alone do not establish a
+consumed winner, current proof, authority, eligibility or permission.
+The adapter never interprets, derives or verifies the opaque field. It
+refuses legacy marker arguments and pending legacy states.
+
+The first operation uses the existing User key builders and one
+create-only minimal dictionary, with explicit `Disabled=false` and
+supplied nondefault UTC Created; the request omits legacy markers and
+unrelated fields. The mapped acknowledgement is not the observed ETag.
+A separate exact User point read must qualify expected identity, explicit
+disabled state, mapped missing registration marker and exact creation.
+No existing candidate is adopted after a duplicate or uncertain insert.
+The subsequent sparse Login merge requires the caller's associated
+confirmed create outcome and separate exact candidate observation; it
+sets only User with the **original** consumed non-wildcard ETag, preserving
+the pending/registration, opaque fields and attempts. No later version
+is borrowed to force the write. A separately observed changed valid
+version and exact retained mapped fields, including any positively
+observed Login Created, are required. A sparse request and mapped
+observations are not a claim about physically unobserved columns.
+
+The [strict invented nonforwarding pair cases](../../src/Niobium.Identity.API.Core.Tests/DeliveredLoginRepositoryOutcomeAdapterTests.cs)
+supply one prequalified ordinary snapshot and fixed invented candidate,
+test the actual signed create-only and conditional merge mapper shapes
+and distinct point-read outcomes, and stop at persistence outcomes. An
+independent additional User observation precedes the link and exact
+additional Login/User observations follow it in the positive fixture.
+Duplicate, missing/lost or uncertain response, wrong/disabled/unknown
+candidate, stale/ambiguous link, contradictory preserved fields, caller
+cancellation and lost factory qualification cannot confirm further
+persistence. No User allocation, real User/account creation, live store,
+actual proof generation/validation, account authority, audit, delivery,
+issuer, assertion, route or active DI is exercised. The complete owning
+port must preserve the same-operation association of the supplied
+prequalified snapshot, confirmed creation, independent candidate and
+creation time; the ordinary partial pair is not proof of that binding,
+legacy eligibility or active host acceptance. The later same-marker
+legacy candidate/create and pending-completion facets described below
+use only supplied prequalified observations; neither they nor the
+reservation provide actual external preparation or completed acceptance.
+
+The [held legacy reservation facet](../../src/Niobium.Identity.API.Core/DeliveredLoginRepositoryOutcomeAdapter.cs)
+uses a caller-supplied independently prequalified **fresh consumed**
+snapshot *after* any legitimate migration and successful current owning
+verification. It requires an explicit empty User, pending true, the
+exact supplied original nonempty marker, the original canonical
+observed version and the existing opaque fields unchanged. The earlier
+external `LegacyIssuancePreparation` applies only to the old
+representation's exact earlier ETag in the issuance path. The later
+fresh consumed observation must have no preparation record; never
+borrow its earlier version or infer eligibility from the old fields.
+Structural evidence alone is not a consumed winner, proof or
+authorization. Unknown/omitted/malformed historical observations remain
+unresolved.
+
+The reserved ID is set with the same guarded singleton original-version
+User-only merge as ordinary linking. The existing pending flag and
+marker remain unchanged; no marker is created, cleared or reinterpreted.
+A separate exact-key read requires a different canonical observed
+version, the exact reserved ID, original pending true and marker, same
+observed opaque values and attempts, and preservation of any positive
+Login Created. Uncertain/stale or contradictory outcomes refuse and are
+not retried. The [strict invented reservation cases](../../src/Niobium.Identity.API.Core.Tests/DeliveredLoginRepositoryOutcomeAdapterTests.cs)
+exercise only this persistence boundary, no User create/read or
+completion, old proof inspection, budget derivation, actual migration,
+provider/account/authority or active binding. A reservation is not a
+completed link. External old-writer retirement/reconciliation,
+positive legacy preparation, actual store binding and hosted
+acceptance are separate prerequisites.
+
+The later same-marker legacy persistence variants do not change those
+prerequisites. For the already independently qualified fresh consumed
+reserved Login, legacy candidate create requires a positive exact
+missing User observation for that existing reserved ID. The create-only
+minimal User row includes the original matching nonempty marker and the
+explicit supplied UTC Created and disabled fields. A duplicate or
+uncertain result never adopts an existing User. If an independently
+observed reserved User already exists with the same marker and required
+fields, no new insert is attempted. The legacy completion is one
+original reserved-version sparse `RegistrationPending=false` merge;
+it preserves the exact User, original marker and other observed fields,
+with a distinct changed-version point-read confirmation. Neither a
+reservation nor the persistence completion is a proof or assertion.
+
+The [unregistered operation-local store](../../src/Niobium.Identity.API.Core/DeliveredLoginRepositoryStore.cs)
+implements the existing `IDeliveredLoginLifecycleStore` port only as
+source composition. A caller constructs one instance for one operation
+and supplies its cancellation token; no global registry, active DI,
+route or durable observation cache is added. The owning caller must
+discard the instance on every exit, including early rejection before
+any terminal port call. It never chooses another
+identity. Existing owning selection may supply one second same-partition
+spelling after a positively missing first exact row. The store validates
+it with the existing normalization and original-spelling rule, never as
+another mailbox; unknown/present cannot initiate that fallback. The selected key is frozen on mutation.
+The confirmed Login create, credential merge, reservation and ordinary
+or legacy-completion mutation facets return their first qualified
+post-write point read internally as an immutable persistence
+observation, including its exact observed version. The existing port
+still returns only its scoped outcome to the owning lifecycle. Its
+independent next read must match that first observation's key, exact
+version and mapped known snapshot/legacy observations, including exact
+UTC representations. A later changed version with identical business
+fields, or contradictory mapped fields at the same version, cannot be
+substituted or become a new precondition. The returning retained read
+also matches the exact retained observation. There is no additional
+SDK write or read introduced to obtain that witness. Zero attempts and
+matching opaque values do not establish successful proof; that is the
+existing owning caller's separate qualification.
+
+Subsequent persistence actions must use that same original observed
+snapshot (exact optional UTC representations, not instant-only record
+equality). The candidate create result is associated with the original
+snapshot, exact candidate, marker and supplied creation time. After
+confirmed creation a distinct exact User read is required; an older or
+different candidate observation cannot be borrowed. The same original
+snapshot and current operation's positive associated candidate are
+required for the link. A reserved legacy existing User case retains
+the same exact matching ID and marker independently rather than
+substituting another candidate. Only the single original version is
+used for each conditional mutation. No subsequent operation may force
+an earlier write using a later read, retry a failed/uncertain mutation,
+or reuse another operation/token's observations. The later distinct
+final Login and User observations remain necessary. Terminal observations are released; a canceled idle entry retires
+and releases its own evidence before propagating caller cancellation.
+Concurrent or different-token calls refuse instead of sharing or
+clearing the operation's in-flight evidence. Only the gate owner
+retires its references. No receipt or bearer authority is produced.
+
+The strict nonforwarding [operation-store tests](../../src/Niobium.Identity.API.Core.Tests/DeliveredLoginRepositoryOutcomeAdapterTests.cs)
+exercise the current held ordinary delivery flow with prescribed
+invented values and a capturing channel, and explicitly supplied
+prequalified fictional ordinary/returning/legacy reservation and
+completion persistence sequences. They test positive missing,
+conditional preservation and refusals, including stale, uncertain or
+duplicate writes, mismatched candidates/versions/creation, unknown
+User, wrong marker, contradictory final observation, cancellation,
+concurrent/different-token use, terminal retry and exact first-read
+version/metadata custody, including later same-field versions at every
+Login mutation and canceled idle/concurrent entry cleanup. The persistence
+tests stop at mapped outcomes and non-authoritative observations; no
+actual proof, account, User, provider, authority, active registration,
+real store or verified response is exercised. This is not complete
+owning authentication or live acceptance.
+
+The additional whole owning call-sequence fixtures exercise the existing
+unregistered lifecycle directly through this concrete operation-local store,
+not a mock of the store port. The mapper uses the same signed packages
+and only a strict in-memory nonforwarding transport. Scope and the
+disposition of the supplied invented input come solely from strict
+fakes; the verification call never invokes a real verifier, generates
+proof or sends a notification. Ordinary first use requires the exact
+consume, candidate create and link chain with its separate retained
+observations (11 SDK calls); returning requires its same linked ID and
+retained version (6 calls). The already-current synthetic pending
+legacy cases keep the original marker and either independently observe
+the exact reserved candidate or create it only after positive scoped
+absence (9 or 12 calls); an initially unreserved row uses the original
+consumed version for its single reservation (15 calls). These fixtures
+do not prepare a historical row or qualify legacy eligibility. Replay,
+expiry, unknown or negative supplied disposition, stale/uncertain
+consume, wrong/missing candidate evidence, differing retained version,
+changed final creation or cancellation do not produce an internal
+candidate. An additional coordinator composition requires its supplied
+app observation before the store and its supplied active-user, policy
+and audit observations only after the exact complete store sequence.
+The only positive result is the existing internal candidate, not an
+assertion, verified response, real account or live authority. The
+per-operation instance is discarded on every exit; neither these tests
+nor the source register it with an active host.
 
 The historic dedicated
 `WindowStart`, `Sends`, `SentAt` and `EmailChallengeConsumed` fields describe
@@ -476,8 +691,9 @@ No current clock, mutable Table timestamp, old challenge, proof, readable
 code or credential representation is consulted to derive this observation.
 The existing opaque credential observation is unchanged. Date/time equality
 refers to the mapped SDK UTC values, not proof of the original physical
-wire representation. `LegacyPreparation` remains null even with a complete
-metadata shape; no existing lifecycle branch consumes it. Old dedicated
+wire representation. The raw facet's `LegacyPreparation` remains null even
+with a complete metadata shape; it never independently supplies or
+derives preparation. Old dedicated
 fields can remain after a sparse merge; their mere presence is not a legacy
 credential discriminator. No second lookup, write, retry or authority is
 introduced. The [invented nonforwarding signed SDK cases](../../src/Niobium.Identity.API.Core.Tests/DeliveredLoginRepositoryOutcomeAdapterTests.cs)
@@ -492,9 +708,20 @@ window/count/cooldown. Omitted, contradictory or unknown observations
 cannot be promoted to either case; the recorded consumed flag is not
 proof, the old representations are not a new active verifier, and
 neither an expired nor missing field can by itself establish a fresh
-budget. Actual owner-qualified legacy writer retirement/reconciliation and
-the version-bound preparation boundary are still missing. No new adapter,
-migration or preparation is inferred here.
+budget. The unregistered operation-local store can consume a separately
+supplied positive preserved-window preparation only at the earlier exact
+observed key/version when the positively mapped same-read metadata
+matches its supplied original window, count and retained cooldown.
+It validates agreement, never constructs a budget or treats historical
+consumed metadata as a current proof. Explicitly unobserved Credentials, unknown/partial observations,
+contradictory absence for the supplied prepared key, a no-prior-send
+claim (not supported by this source until a separate positive
+qualification exists), or mismatched key/version/fields cannot be
+promoted to eligibility or fresh-row creation. No
+earlier preparation is reused on the later fresh consumed version.
+Actual owner-qualified legacy writer retirement/reconciliation and the
+trusted external preparation boundary are still missing; invented
+positive preparation does not establish them.
 
 ### Isolated representation-specific typed model parity
 
