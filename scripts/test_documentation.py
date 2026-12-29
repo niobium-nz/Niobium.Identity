@@ -73,6 +73,32 @@ class DocumentationTests(unittest.TestCase):
                                  "Review changes and run python3 scripts/generate_docs.py")
         self.assertLessEqual((ROOT / "AGENTS.md").stat().st_size, 12288)
 
+    def test_selected_package_release_history(self):
+        guide = self.docs["docs/development/build-and-test.md"]
+        historical = guide.split("### Actual #55 normal main release", 1)[1]
+        historical, released = historical.split("### Actual #56 both-tier selected-package release", 1)
+        released, checkpoint = released.split("### Actual subsequent releases through #59", 1)
+        checkpoint, _ = checkpoint.split("### Current corresponding both-tier selected-package qualification", 1)
+        self.assertIn("legacy package/deploy path", historical)
+        self.assertNotIn("still held", historical)
+        for evidence, run, jobs in (
+                (released, "52422471514", ("162161557045", "162161557577")),
+                (checkpoint, "52509004495", ("162449683596", "162449683044"))):
+            with self.subTest(run=run):
+                self.assertIn(f"/actions/runs/{run}", evidence)
+                rows = re.findall(
+                    r"^\| (TEST|PROD) \| (\d+) \| (\d+) \| `([0-9a-f]{64})` \| `([0-9a-f]{64})` \|$",
+                    evidence, re.M)
+                self.assertEqual([(r[0], r[1]) for r in rows], list(zip(("TEST", "PROD"), jobs)))
+                self.assertTrue(all(int(r[2]) > 0 for r in rows))
+                self.assertNotEqual(rows[0][3], rows[1][3])
+                self.assertNotEqual(rows[0][4], rows[1][4])
+        workflow = (ROOT / ".github/workflows/azure-deploy.yml").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"^\s*IDENTITY_SELECTED_PACKAGE_MODE: '([^']+)'$", workflow, re.M),
+                         ["test-required", "prod-required"])
+        self.assertIn("mandatory Python", guide)
+        self.assertNotIn("not an active workflow", guide)
+
     def test_relative_links_and_reachability(self):
         graph = {path: set() for path in self.docs}
         headings = {p: anchors(text) for p, text in self.docs.items()}
