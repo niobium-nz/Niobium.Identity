@@ -345,12 +345,52 @@ The fixture passes only invented response values through the signed SDK;
 it does not establish deployed factory stability, permissions, physical
 row contents, or whole-host semantic acceptance.
 
+A separate test-only existing-row composition now joins the same signed
+partial facet, the common unregistered lifecycle and its existing
+capturing Notification channel. The strict invented store forwards only
+the already implemented exact Login read and opaque conditional merge.
+Its already-present ordinary row, exact version, existing send-window
+metadata in the recognized current representation, UTC creation
+observation and transient supplied fictional values are
+controlled by the non-forwarding fixture. The positive case requires
+one observed conditional write plus both the facet acknowledgement and
+owning preservation reads before one captured enqueue, with the original
+remaining lifetime and operation identity. Unavailable original
+observation, stale/uncertain merge, contradictory acknowledgement,
+changed creation or linked reference at the owning read, expiry and
+caller cancellation cannot enqueue. The 4 synthetic tests explicitly
+forbid all User reads, create/reserve/link, proof-verification, alternate
+lookup, and real delivery or broker inspection. They exercise the same
+signed SDK path as the existing facet tests; no complete store, account,
+credential verification, registration, configured authority, live
+provider, runtime or migration behavior is established.
+
 The actual create/reserve/link adapter and legacy budget preparation still
 remain separate, unbound prerequisites. The current typed Login create
 writes a default false pending flag, while the unregistered lifecycle's
 new-row contract requires both legacy markers to be positively absent.
 Generic dictionary create does not automatically assign the typed
-`ITrackable.Created` timestamp. The internal store port now carries a
+`ITrackable.Created` timestamp. The exact signed .182
+[create operation](https://github.com/niobium-nz/Niobium/blob/398a6c511eaf6dfcf256d30ff4d2c5cb75c51fb5/Niobium.Database.StorageTable/CloudTableRepository.cs#L205-L247)
+and [dictionary mapper](https://github.com/niobium-nz/Niobium/blob/398a6c511eaf6dfcf256d30ff4d2c5cb75c51fb5/Niobium.Database.StorageTable/DBEntityHelper.cs#L12-L34)
+now have a separate 4-case non-forwarding test qualification in the same
+existing adapter test source. The arbitrary invented table dictionary is
+not a Login or User. A create-only POST serializes the explicitly
+supplied UTC `Created` as `Edm.DateTime`, with the exact invented keys
+and arbitrary payload and no legacy marker, User, attempt or credential
+properties. The ordinary dictionary acknowledgement cannot establish
+the response ETag; a distinct exact-key read fixture supplies the mapped
+UTC creation and observed ETag without those omitted properties. With
+no supplied creation property, the generic outgoing shape and
+acknowledgement do not synthesize one. Typed exact duplicate rejection
+is not committed; unavailable and missing-response outcomes remain
+possibly committed, with one attempted request and no readback or
+adoption in those failure cases. These are exact intercepted request and
+fictional response mapping observations, not actual persisted row
+contents, physical timestamp precision, complete store semantics,
+account creation, conditional linkage or deployed permissions.
+
+The internal store port now carries a
 separate explicit UTC `Created` observation from the existing supplied
 clock immediately before each create-only attempt, independent of the
 original immutable issuance, and never renews the issuance window.
@@ -383,7 +423,36 @@ metadata but does not implement create-only, reservation, or linkage.
 Actual provider create-only/conditional/readback implementation and
 qualification, raw marker/creation preservation on new writes, legacy
 budget preparation, runtime selection, whole-host semantic admission and
-coordinated consumer acceptance remain separate. The historic dedicated
+coordinated consumer acceptance remain separate.
+
+#### Remaining complete-store contract (design boundary only)
+
+The current `IDeliveredLoginLifecycleStore` port already declares the
+missing operations. The signed generic create observation above qualifies
+the mapper, not a complete owning adapter. Keep the owner-agreed [first
+use and returning lifecycle](https://github.com/niobium-nz/Niobium.Identity/issues/46#issuecomment-8143624930)
+and [interruption recovery](https://github.com/niobium-nz/Niobium.Identity/issues/47#issuecomment-8143626339)
+as the owning business rules. The future legitimate adapter must use the
+existing generic exact-key read, create-only and conditional merge
+operations. It must not manufacture a positive observation from a normal
+write result or reuse a later version to force an earlier transition.
+
+| Store operation still missing | Required owning evidence and preservation |
+| --- | --- |
+| `CreateLoginAsync` | Only the existing already selected exact app/kind/key after positively observed absence, not an unknown read. Create-only with explicit supplied UTC creation, existing opaque representation and attempt count, explicit empty User and no newly introduced legacy markers. Exact fresh observed readback is distinct from the insert response. |
+| `CreateUserAsync` | Only the owning lifecycle's already confirmed consumed snapshot and exact scoped candidate, using existing User key construction and explicit minimal creation/disabled field. New candidate rows omit the marker; an already positively observed matching old reservation alone permits that legacy marker. No adoption or replacement after duplicate/uncertain insert. The separate User observation must qualify the exact candidate and expected fields. |
+| `ReserveLegacyAsync` | Only a positively supplied existing pending row without a reservation and with its exact nonempty old marker. Conditional update using the original observed version; preserve the pending marker and unrelated fields, and require a distinct exact readback. New ordinary rows never receive this operation. |
+| `LinkUserAsync` | Exact original observed consumed snapshot/version and confirmed candidate evidence. New ordinary rows link only from genuinely unlinked state; old pending completion retains its exact reserved identity and matching marker. Preserve unrelated state and require final exact Login/User observations. No wildcard, alternate lookup, adoption of another candidate, or retry on uncertainty. |
+
+The User create and Login link are separate table operations, not an
+atomic transaction. A qualified create can leave an unlinked candidate
+after loss of the original conditional version; the owner accepted that
+case. The committed exact link determines permanence. An unknown result
+never establishes absence, permission, proof, successful registration or
+an interactive candidate. No implementation or registration of these
+additional owning write operations is provided by the test-only slice.
+
+The historic dedicated
 `WindowStart`, `Sends`, `SentAt` and `EmailChallengeConsumed` fields describe
 rate-limit evidence in the old model; a missing/default/malformed projection
 cannot establish a fresh budget or a successful proof. No budget is
@@ -416,6 +485,16 @@ verify complete observations, refusal, exact ETag distinction and residual
 fields without real rows or provider. Actual prepared legacy acceptance,
 no-prior-send evidence, conditional migration and store binding remain
 separate and must never reset an unknown budget or reinterpret old proof.
+The existing lifecycle only accepts externally and positively established
+`LegacyIssuancePreparation` for the same exact selected key and version.
+A confirmed no-prior-send case is distinct from a known preserved
+window/count/cooldown. Omitted, contradictory or unknown observations
+cannot be promoted to either case; the recorded consumed flag is not
+proof, the old representations are not a new active verifier, and
+neither an expired nor missing field can by itself establish a fresh
+budget. Actual owner-qualified legacy writer retirement/reconciliation and
+the version-bound preparation boundary are still missing. No new adapter,
+migration or preparation is inferred here.
 
 ### Isolated representation-specific typed model parity
 
@@ -558,3 +637,5 @@ repository fixtures remain separate evidence.
    deployment and real account operations are outside this held source.
 
 Released #54 delivered the independent named-client correction and selected-artifact TEST qualification. The succeeding #55 [normal main release](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52419067777) passed both tiers with provision skipped and the legacy PROD package path still in use at that release. Its merged lifecycle groundwork remains unregistered. The subsequent #56 [normal main release](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52422471514) passed both TEST and PROD with their own selected archive and ordinary inherited provisioning/reconciliation; mandatory hosted verification remains. This does not establish provider-side artifact digests, a real delivery, blanket role authority, or the remaining #38 project cleanup. Actual standard authority/binding migration under #37, configured host semantic adoption under #40/#61, broader login lifecycle and consumer acceptance remain open. No active semantic-mode or authority change.
+
+The subsequent [#57 normal main release](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52485980368) delivered the reviewed signed Identity 5.0.188 parser bridge, partial exact-key/UTC/historical observation, unregistered broker composition and synthetic/audit coverage. Its feature and PR Verify runs each passed 105 policy and 274 Core cases; the ordinary TEST/PROD release selected one separate archive per tier, skipped provisioning and passed existing Profile/key and tier-specific readiness checks. No active authentication, semantic mode, delivery registration, complete storage binding, actual mailbox delivery or downstream reader migration is inferred. The additional test-only composition above remains distinct from the completed release and does not close the remaining issue acceptance.

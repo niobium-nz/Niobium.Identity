@@ -187,8 +187,43 @@ verification, and audit/cancellation/expiry. They use only invented values
 and explicitly supplied fakes; no actual credentials, stored rows, login,
 authority, assertion, transport, or audit is accessed. The held additive
 shared request and owning structural classifier also agree byte-for-byte
-on the five invented wire vectors; this is not a signed release, transport
-activation, hosted consumer acceptance or completed #45 migration.
+on the five invented wire vectors. Those vectors alone do not establish a
+package release, active transport, hosted consumer acceptance or completed
+#45 migration. The actual signed 5.0.188 dependency and #57 normal release
+are documented separately.
+
+The existing signed partial Table facet now also has 4 test-only
+already-linked ordinary returning-row composition cases in the
+[non-forwarding adapter fixture](../../src/Niobium.Identity.API.Core.Tests/DeliveredLoginRepositoryOutcomeAdapterTests.cs).
+The complete parsed invented request requires the predetermined app
+observation before any signed SDK operation. The exact supplied
+fictional proof disposition, one existing opaque conditional merge,
+qualified same-key consumed readbacks, exact already-linked invented
+User observation and final retained Login then precede the separate
+predetermined active-user, policy and audit observations. The positive result is only
+the same internal correlated app/User candidate. Stale/uncertain
+conditional outcomes, missing/disabled/unknown linked User, changed
+retained creation, rejected current checks, unknown audit or the
+original window expiring during an already begun fake audit cannot
+produce that candidate. The fake does not verify a credential or write
+an audit. Strict tests allow no User creation, reservation/link,
+alternate identity, delivery, actual store, proof verifier, token
+builder, HTTP response or provider. Existing active handlers and
+authority are unchanged.
+
+The remaining actual owning response boundary must qualify the current
+app, existing valid credential and exact active User, policy and final
+audit through their established trusted sources, not these supplied
+synthetic outcomes. Reuse the existing
+[owning active-account and issuer domain](../../src/Niobium.Identity.API.Core/AuthenticationDomain.cs)
+rather than introduce another assertion mechanism. The current internal
+candidate cannot become a signed assertion or HTTP 200 merely by mapping
+a status, nor can a structural client response be accepted as verified
+authority. Actual qualified store and legacy preparation, final existing
+issuer/active-account checks, request-mode/route admission, bodyless
+bearer validation without renewal, configured client and coordinated
+consumer acceptance all remain separate and unimplemented by this
+test-only composition.
 
 ## Assertion contract
 
