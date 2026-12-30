@@ -123,7 +123,7 @@ use synthetic credentials.
 | Invoicing-issued user token presented directly to Identity | Synthetic denial test |
 | Metadata transport receives no incoming bearer token | Captured synthetic HTTP request test |
 | Actual Invoicing workload and chosen Profile partition | [TEST registration evidence](rollout-and-acceptance.md#registration-release-evidence) covers one deployed app. Verify other clients and tiers independently. |
-| Signing-key rotation, refresh failure and independent configurations | Required operational verification beyond the static synthetic fixture |
+| Entra signing-key rollover, refresh failure and independent configurations | Required operational verification of external verifier behavior beyond the static synthetic fixture; this is not an Identity-owned key rotation task under the [current cutover decision](../development/key-cutover-impact.md). |
 
 Keep production verification read-only. Report current-head CI, deployment
 and live authorization results separately in the PR.

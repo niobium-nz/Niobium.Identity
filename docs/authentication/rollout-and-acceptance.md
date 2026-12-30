@@ -13,7 +13,7 @@ are historical evidence for specific releases.
 | Repository | Contract owner | What to verify for this release |
 | --- | --- | --- |
 | Niobium | Shared-package APIs, transport behavior, package graph and migration notes | Check the published artifact and the resolved versions in each consumer. |
-| Niobium.Identity | Authentication, assertions, challenges and Profile grants | Compare the [current project references](../development/project-inventory.md) with the [December update](../framework-package-upgrade-2026-12.md). Verify signing, rotation, email readiness and effective permissions per tier. |
+| Niobium.Identity | Authentication, assertions, challenges and Profile grants | Compare the [current project references](../development/project-inventory.md) with the [December update](../framework-package-upgrade-2026-12.md). Verify signing and matching verifier configuration, email readiness and effective permissions per tier. See the [key-cutover decision](../development/key-cutover-impact.md); rotation and migration of existing data are out of scope. |
 | Niobium.Invoicing | Service issuer, MCP registration, scopes, login transaction and biller policy | Verify [group selection and biller registration](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/docs/identity-business-binding.md), MCP OAuth with PKCE and the separate application exchange. Confirm enabled clients and scopes against current consumer policy. |
 
 ## Configuration inventory
@@ -22,7 +22,7 @@ Keep actual values in the approved environment configuration.
 
 | Owner | Required configuration or decision |
 | --- | --- |
-| Identity | Authentication methods, signing-key storage and rotation, effective issuer, assertion lifetime and verification key. Any nonempty logical App GUID can use verified email. |
+| Identity | Authentication methods, signing-key storage and matching verifier configuration, effective issuer, assertion lifetime and delivered-code key. Any nonempty logical App GUID can use verified email. |
 | Notification | [Check the Identity queue assignment, production sender and per-app template](../production-email-setup.md). Current TEST uses [private Login inspection](../email-registration.md#test-inspection); the [corrected delivery target](../development/messaging-reuse.md) requires actual isolated TEST delivery separately. |
 | Identity Profile | Entra directory and API resource, trusted managed identity client GUIDs and shared read/write policy with an optional role. The policy applies across every app partition in that tier. |
 | Each integrating service | Supported App IDs, expected audience, issuer and public key, service token issuer/resource, signing material, exchange clients, business registration and data ownership rules. |
@@ -57,8 +57,11 @@ Record the exact revision, resolved packages, tier and scope of each check. Veri
    sends invalid input and cannot prove redemption. These are current implementation checks. The [corrected delivery design](../development/messaging-reuse.md) separately requires the new TEST-to-TEST receipt; mocked account behavior and no-address readiness are different evidence. Check production mail prerequisites separately without smoke sends.
 4. Exercise two apps on one host, the same row GUID in both, an unlisted
    client, create-only retries and revocation across apps. Confirm the
-   consumer never forwards a user credential to Profile. Test signing-key
-   rotation and isolation of cached resources and credentials.
+   consumer never forwards a user credential to Profile. Verify matching
+   signing material and isolation of cached resources and credentials.
+   Test the reviewed fresh-key configuration and its sign-in consequences
+   with synthetic fixtures, not an ongoing rotation procedure or migration
+   of existing rows.
 
 ### Invoicing and client acceptance
 

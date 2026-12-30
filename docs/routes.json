@@ -120,6 +120,14 @@
     "tests": ["scripts/test_deployment_settings.py", "scripts/test_documentation.py", "scripts/test_profile_grants.py", "scripts/test_identity_environment.py"]
   },
   {
+    "id": "key-cutover",
+    "title": "Document key cutover and existing-data impact",
+    "guide": "development/key-cutover-impact.md",
+    "terms": ["existing keys", "key material", "new keys", "fresh keys", "key cutover", "key rotation", "key preservation", "data migration", "existing data", "affected tables", "affected fields", "password reset", "PASSWORD_HASH_KEY", "signing keys", "IDTOKENPRIVATEKEY", "IDTOKENPUBLICKEY", "TOTPKey", "EmailCodeKey", "legacy email migration", "LegacyEmailMigration"],
+    "paths": ["*Core/PasswordLoginRequestHandler.cs", "*Core/Login.cs", "*Core/Login.Email.cs", "*Core/IdentityAPIOptions.cs", "*Core/DeliveredLoginProofPolicy.cs", "*Core/DeliveredCredentialRepresentation.cs", "*Core/TOTPLoginLifecycle.cs", "*Core/LegacyEmailMigration.cs", "*Core/User.cs", "*Core/AuthenticationDomain.cs", "docs/development/deployment-settings.md", "docs/email-registration.md", "docs/model-contracts.md", "docs/authentication/rollout-and-acceptance.md", ".github/workflows/azure-deploy.yml", "config/identity-profile-environments.json", "scripts/email_registration.py", "infra/scripts/SetKeyVaultSecrets.ps1"],
+    "tests": ["scripts/test_documentation.py", "src/Niobium.Identity.API.Core.Tests/PasswordLoginRequestHandlerTests.cs", "src/Niobium.Identity.API.Core.Tests/TOTPKeyOptionsTests.cs", "src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs", "src/Niobium.Identity.API.Core.Tests/DeliveredCredentialRepresentationTests.cs"]
+  },
+  {
     "id": "repository-reuse",
     "title": "Reuse repository operations and failure contracts",
     "guide": "development/repository-contracts.md",

@@ -367,8 +367,10 @@ assertion. Consumers still own their session, eligibility and token exchange.
 
 Identity returns a proprietary signed JWT authentication assertion. Its
 RFC 8693 subject token type is `urn:ietf:params:oauth:token-type:jwt`.
-Treat OIDC discovery, public key distribution and rotation as separate
-deployment questions.
+Treat OIDC discovery and public key distribution as separate deployment
+questions. The [key-cutover requirements](../development/key-cutover-impact.md)
+allow fresh signing material in the reviewed rollout; key rotation and
+existing-data migration are out of scope.
 
 The [Core reference](../../src/Niobium.Identity.API.Core/Niobium.Identity.API.Core.csproj)
 selects the package. The checks below use its [5.0.178 assertion parser](https://github.com/niobium-nz/Niobium/blob/152ec113e6c434f7e16af75e2411b016dd0d979f/Niobium.Platform.Identity/PrincipalParser.cs)
