@@ -3,6 +3,8 @@ param(
 	[string]$BackupPath = "$OutputPath.backup"
 )
 
+$ErrorActionPreference = 'Stop'
+
 if (-not (Test-Path -LiteralPath $BackupPath -PathType Leaf)) {
 	throw "Bicep parameters backup '$BackupPath' does not exist."
 }

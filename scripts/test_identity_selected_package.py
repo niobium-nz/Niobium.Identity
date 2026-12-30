@@ -421,19 +421,31 @@ def package():
     return state / "identity.zip"
 if tool == "azd":
     if args[:1] == ["package"]:
+        insist(not any(name.startswith("APPSETTING_KV_") for name in os.environ))
         path = package()
         insist(args == ["package", "niobiumidentity", "--output-path", str(path), "--no-prompt"] and not path.exists())
         path.write_bytes(b"fictional selected archive bytes")
         record("package")
     elif args == ["provision", "--no-state", "--no-prompt"]:
+        insist(tier != "prod" or os.environ["APPSETTING_KV_EXAMPLE"] == "fictional")
         record("provision")
+        if os.environ.get("FIXTURE_REFUSE") == "provision":
+            pathlib.Path("infra").mkdir()
+            pathlib.Path("infra/main.bicepparam.backup").write_text("original")
+            raise SystemExit(19)
     elif args[:1] == ["deploy"]:
+        insist(not any(name.startswith("APPSETTING_KV_") for name in os.environ))
         path = package()
         insist(args == ["deploy", "niobiumidentity", "--from-package", str(path), "--no-prompt"]
                 and path.read_bytes() == b"fictional selected archive bytes")
         record("deploy")
     else:
         raise SystemExit(91)
+elif tool == "pwsh":
+    insist(args[:2] == ["-NoProfile", "-File"])
+    insist(args[2:] == ["./infra/scripts/ClearAppSettings.ps1"])
+    insist(pathlib.Path("infra/main.bicepparam.backup").read_text() == "original")
+    record("restore-parameters")
 elif tool == "python3":
     if args == ["scripts/profile_grants.py"]:
         record("project-grants")
@@ -466,37 +478,51 @@ else:
         changed = "${{ steps.infra-changes.outputs.changed }}"
         self.assertEqual(1, publish.count(forced))
         self.assertEqual(1, publish.count(changed))
-        for tier, provision, refuse in (("test", False, False), ("test", True, False),
-                                         ("prod", False, False), ("prod", True, False),
-                                         ("test", False, True), ("prod", False, True)):
+        for tier, provision, refuse in (("test", False, None), ("test", True, None),
+                                         ("prod", False, None), ("prod", True, None),
+                                         ("test", False, "prepare"), ("prod", False, "prepare"),
+                                         ("test", True, "provision"), ("prod", True, "provision"),
+                                         ("prod", True, "existing-backup")):
             with self.subTest(tier=tier, provision=provision, refuse=refuse), tempfile.TemporaryDirectory() as tmp:
                 tmp = Path(tmp).resolve()
                 tools = tmp / "bin"; tools.mkdir()
                 runner = tmp / "runner"; runner.mkdir()
                 events = tmp / "events"
-                for name in ("python3", "azd"):
+                for name in ("python3", "azd", "pwsh"):
                     target = tools / name
                     target.write_text(f"#!{sys.executable}\n" + stub)
                     target.chmod(0o700)
                 env = {"PATH": str(tools) + ":/usr/bin:/bin", "HOME": str(tmp),
                        "RUNNER_TEMP": str(runner), "FIXTURE_EVENTS": str(events),
+                       "APPSETTING_KV_EXAMPLE": "fictional", "APPSETTING_KV_ANOTHER": "placeholder",
                        "IDENTITY_SELECTED_PACKAGE_MODE": tier + "-required", "AZURE_ENV_NAME": tier,
                        "GITHUB_JOB": tier, "GITHUB_REF": "refs/heads/main" if tier == "prod" else "refs/heads/fictional"}
+                if tier == "test":
+                    del env["APPSETTING_KV_EXAMPLE"], env["APPSETTING_KV_ANOTHER"]
+                if refuse == "existing-backup":
+                    (tmp / "infra").mkdir()
+                    backup = tmp / "infra/main.bicepparam.backup"
+                    backup.write_text("unrelated")
                 if refuse:
-                    env["FIXTURE_REFUSE"] = "prepare"
+                    env["FIXTURE_REFUSE"] = refuse
                 shell = publish.replace(forced, "false").replace(changed, "true" if provision else "false")
                 result = subprocess.run(["/bin/bash", "-ec", shell], cwd=tmp, env=env, capture_output=True, text=True)
-                expected = ["project-grants", "project-registration", "prepare"]
+                if refuse == "existing-backup":
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertEqual("unrelated", backup.read_text())
+                    self.assertEqual(["project-grants", "project-registration"], events.read_text().splitlines())
+                    continue
+                self.assertEqual(19 if refuse else 0, result.returncode, result.stderr)
+                expected = ["project-grants", "project-registration", "prepare", "package", "select"]
+                expected += ["provision", "profile_grants:--reconcile"] if provision else ["profile_grants:--verify"]
+                expected += ["email_registration:--ensure-key", "email_registration:--verify",
+                             "workflow-predeploy", "deploy", "complete"]
+                if tier == "test":
+                    expected.append("email_registration:--check-test-route")
                 if refuse:
-                    self.assertEqual(19, result.returncode)
-                else:
-                    self.assertEqual(0, result.returncode, result.stderr)
-                    expected += ["package", "select"]
-                    expected += ["provision", "profile_grants:--reconcile"] if provision else ["profile_grants:--verify"]
-                    expected += ["email_registration:--ensure-key", "email_registration:--verify",
-                                 "workflow-predeploy", "deploy", "complete"]
-                    if tier == "test":
-                        expected.append("email_registration:--check-test-route")
+                    expected = expected[:expected.index(refuse) + 1]
+                if refuse == "provision":
+                    expected.append("restore-parameters")
                 expected.append("cleanup")
                 self.assertEqual(expected, events.read_text().splitlines())
 

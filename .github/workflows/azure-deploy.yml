@@ -103,14 +103,32 @@ jobs:
           done <<< "$registration"
           case "$IDENTITY_SELECTED_PACKAGE_MODE" in
             test-required|prod-required)
+              if [[ -e infra/main.bicepparam.backup || -L infra/main.bicepparam.backup ]]; then
+                echo 'Unexpected parameter backup before Publish.' >&2
+                exit 1
+              fi
               export IDENTITY_SELECTED_PACKAGE_DIR
               IDENTITY_SELECTED_PACKAGE_DIR="$(mktemp -d "${RUNNER_TEMP:?}/identity-selected.XXXXXXXX")"
               export IDENTITY_SELECTED_PACKAGE_AZD
               IDENTITY_SELECTED_PACKAGE_AZD="$(realpath -e "$(command -v azd)")"
-              trap 'status=$?; trap - EXIT; python3 scripts/identity_selected_package.py cleanup || { if [[ $status == 0 ]]; then status=1; fi; }; exit "$status"' EXIT
-              python3 scripts/identity_selected_package.py prepare
-              "$IDENTITY_SELECTED_PACKAGE_AZD" package niobiumidentity --output-path "$IDENTITY_SELECTED_PACKAGE_DIR/identity.zip" --no-prompt
-              python3 scripts/identity_selected_package.py select
+              cleanup_publish() {
+                local status=$?
+                trap - EXIT
+                # A failed provisioning run can exit before its postprovision cleanup hook.
+                if [[ -f infra/main.bicepparam.backup ]]; then
+                  pwsh -NoProfile -File ./infra/scripts/ClearAppSettings.ps1 || status=1
+                fi
+                python3 scripts/identity_selected_package.py cleanup || status=1
+                exit "$status"
+              }
+              trap cleanup_publish EXIT
+              # Keep the deployment inputs out of the build and its test processes.
+              (
+                unset "${!APPSETTING_KV_@}"
+                python3 scripts/identity_selected_package.py prepare
+                "$IDENTITY_SELECTED_PACKAGE_AZD" package niobiumidentity --output-path "$IDENTITY_SELECTED_PACKAGE_DIR/identity.zip" --no-prompt
+                python3 scripts/identity_selected_package.py select
+              )
               ;;
             *)
               echo "Identity package qualification mode is invalid." >&2
@@ -124,6 +142,7 @@ jobs:
             echo "Skipping azd provision because it was not forced and neither infra/ nor this workflow changed."
             python3 scripts/profile_grants.py --verify
           fi
+          unset "${!APPSETTING_KV_@}"
           python3 scripts/email_registration.py --ensure-key
           python3 scripts/email_registration.py --verify
           case "$IDENTITY_SELECTED_PACKAGE_MODE" in

@@ -145,9 +145,9 @@ class IdentityEnvironmentTests(unittest.TestCase):
         self.assertEqual("python3 scripts/identity_selected_package.py prepare", lines[named_package - 1])
         self.assertEqual("python3 scripts/identity_selected_package.py select", lines[named_package + 1])
         self.assertEqual(["python3 scripts/profile_grants.py --reconcile", "else"], lines[provision+1:provision+3])
-        self.assertEqual(["python3 scripts/profile_grants.py --verify", "fi",
+        self.assertEqual(["python3 scripts/profile_grants.py --verify", "fi", 'unset "${!APPSETTING_KV_@}"',
                           "python3 scripts/email_registration.py --ensure-key", "python3 scripts/email_registration.py --verify"],
-                         lines[deploy_case-4:deploy_case])
+                         lines[deploy_case-5:deploy_case])
         named_deploy = lines.index('"$IDENTITY_SELECTED_PACKAGE_AZD" deploy niobiumidentity '
                                    '--from-package "$IDENTITY_SELECTED_PACKAGE_DIR/identity.zip" --no-prompt')
         self.assertNotIn("azd deploy --no-prompt", lines)
@@ -163,7 +163,9 @@ class IdentityEnvironmentTests(unittest.TestCase):
         self.assertIn("if: github.ref == 'refs/heads/main'", jobs[1])
         cfg = (self.root / "azure.yaml").read_text().split("\ninfra:",1)[0]
         self.assertNotIn("continueOnError", cfg)
-        pre = re.search(r"  preprovision:\n    - shell: sh\n      run: ([^\n]+)\n    - shell: pwsh\n      run: ./infra/scripts/SetAppSettings.ps1", cfg)
+        pre = re.search(r"  preprovision:\n    - shell: sh\n      run: ([^\n]+)\n    - shell: pwsh\n"
+                        r"      run: \./infra/scripts/SetKeyVaultSecrets\.ps1 -ValidateOnly\n"
+                        r"    - shell: pwsh\n      run: \./infra/scripts/SetAppSettings\.ps1\n", cfg)
         deploy = re.search(r"^  predeploy:\n    shell: sh\n    run: \|\n((?:      [^\n]+\n)+)", cfg, re.M)
         self.assertIsNotNone(pre); self.assertIsNotNone(deploy)
         deploy_script = "\n".join(line[6:] for line in deploy.group(1).splitlines())
