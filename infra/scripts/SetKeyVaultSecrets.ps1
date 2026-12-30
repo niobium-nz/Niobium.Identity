@@ -115,10 +115,44 @@ if ($LASTEXITCODE -ne 0) {
     throw 'Failed to refresh Function App Key Vault references.'
 }
 
-# A reference without a write has no receipt. Its status must still be
-# Resolved. A managed setting also needs positive proof of the new version.
+# App Service can resolve a versionless binding without reporting activeVersion.
+# Compare the PUT receipt with vault metadata only. CLI list-versions follows
+# continuation pages and does not return secret values. Never assume list order.
+function Confirm-LatestReceipt($name) {
+    $secret = $name.Replace('_', '-')
+    $metadata = az keyvault secret list-versions --subscription $subscription --vault-name $row.keyVault `
+        --name $secret --query "[].{id:id,created:attributes.created,enabled:attributes.enabled}" `
+        --output json --only-show-errors 2>$null
+    if ($LASTEXITCODE -ne 0) { throw "Cannot list vault versions for '$name'." }
+    try {
+        $items = $metadata | ConvertFrom-Json -AsHashtable -NoEnumerate
+        if ($items -isnot [array] -or $items.Count -eq 0) { throw }
+        $latest = $null
+        $pattern = "^$([regex]::Escape("$vault/$secret"))/[0-9a-f]{32}$"
+        foreach ($item in $items) {
+            if ($item -isnot [System.Collections.IDictionary] -or $item.id -isnot [string] -or
+                $item.id -notmatch $pattern -or $item.enabled -isnot [bool] -or
+                ($item.created -is [datetime] -and $item.created.Kind -eq [DateTimeKind]::Unspecified) -or
+                ($item.created -isnot [datetime] -and ($item.created -isnot [string] -or
+                 $item.created -notmatch '^[0-9]{4}-[0-9]{2}-[0-9]{2}T.+(Z|[+-][0-9]{2}:[0-9]{2})$'))) { throw }
+            $created = [DateTimeOffset]$item.created
+            if ($null -eq $latest -or $created -gt $latest) {
+                $latest = $created
+                $matchesReceipt = $item.enabled -and $item.id -eq "$vault/$secret/$($versions[$name])"
+            }
+            elseif ($created -eq $latest) {
+                $matchesReceipt = $false
+            }
+        }
+    }
+    catch { throw "Invalid vault version metadata for '$name'." }
+    if (-not $matchesReceipt) { throw "Cannot confirm a unique latest vault receipt for '$name'." }
+}
+
 $reported = 0
+$confirmedInVault = 0
 foreach ($name in $requiredNames) {
+    $observedVersion = $false
     for ($attempt = 0; $attempt -lt 7; $attempt++) {
         $json = az rest --method get --uri "$references/${name}?api-version=2024-11-01" `
             --query "{status:properties.status, version:properties.activeVersion}" --output json --only-show-errors 2>$null
@@ -127,6 +161,14 @@ foreach ($name in $requiredNames) {
             $reason = 'invalid status response'
             try { $result = $json | ConvertFrom-Json -AsHashtable -NoEnumerate }
             catch { $result = $null }
+            # Once any response supplies a version, require a Resolved exact
+            # match. A later omission cannot erase an earlier discrepancy.
+            if ($result -is [System.Collections.IDictionary]) {
+                $version = $result.version
+                if ($null -ne $version -and ($version -isnot [string] -or $version.Length -gt 0)) {
+                    $observedVersion = $true
+                }
+            }
             if ($result -is [System.Collections.IDictionary] -and $result.status -is [string]) {
                 $reason = 'reference unresolved'
                 if ($result.status -cin 'VaultNotFound', 'SecretNotFound', 'SecretVersionNotFound',
@@ -134,10 +176,14 @@ foreach ($name in $requiredNames) {
                     $reason = $result.status
                 }
                 if ($result.status -ceq 'Resolved') {
-                    $version = $result.version
                     $known = $version -is [string] -and $version -match '^[0-9a-f]{32}$'
                     if (-not $versions.ContainsKey($name) -or ($known -and $version -eq $versions[$name])) {
                         if ($known) { $reported++ }
+                        break
+                    }
+                    if (-not $observedVersion) {
+                        Confirm-LatestReceipt $name
+                        $confirmedInVault++
                         break
                     }
                     $reason = if ($known) { 'version mismatch' } else { 'active version unavailable' }
@@ -150,3 +196,4 @@ foreach ($name in $requiredNames) {
 }
 Write-Host "Verified $($requiredNames.Count) Function App Key Vault references after $($versions.Count) writes."
 Write-Host "App Service reported $reported comparable active versions."
+Write-Host "Verified $confirmedInVault writes by latest vault metadata only. Worker versions remain unconfirmed for those writes."

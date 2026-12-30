@@ -112,6 +112,33 @@ elif args[:3] == ["rest", "--method", "post"]:
     event("refresh")
     if fail == "refresh":
         failed()
+elif args[:3] == ["keyvault", "secret", "list-versions"]:
+    assert opt("subscription") == e["AZURE_SUBSCRIPTION_ID"] and opt("vault-name") == row["keyVault"]
+    assert opt("query") == "[].{id:id,created:attributes.created,enabled:attributes.enabled}"
+    assert opt("output") == "json"
+    name = opt("name").replace("-", "_")
+    assert name in row["vaultSettings"]
+    event("metadata")
+    if fail == "metadata-failure":
+        failed()
+    latest = {"id": vault + opt("name") + "/" + version(name), "enabled": True,
+              "created": "2026-12-29T06:34:51+00:00"}
+    prior = dict(latest, id=vault + opt("name") + "/" + "e" * 32, created="2026-12-29T06:34:50+00:00")
+    if fail == "metadata-stale":
+        prior["created"] = "2026-12-29T06:34:52+00:00"
+    if fail == "metadata-tie":
+        prior["created"] = latest["created"]
+    if fail == "metadata-wrong-vault":
+        latest["id"] = latest["id"].replace(row["keyVault"], "unexpected")
+    if fail == "metadata-disabled":
+        latest["enabled"] = False
+    if fail == "metadata-ambiguous":
+        prior["created"] = "2026-12-29T06:34:50"
+        latest["created"] = "2026-12-29T06:34:51"
+    if fail == "metadata-malformed":
+        prior["created"] = "fictional-provider-content"
+    items = [latest, prior] if name == row["vaultSettings"][0] else [prior, latest]
+    print(json.dumps([] if fail == "metadata-empty" else items, indent=2))
 elif args[:3] == ["rest", "--method", "get"]:
     assert opt("uri").startswith(refs + "/")
     name = opt("uri").split("?")[0].split("/")[-1]
@@ -127,8 +154,20 @@ elif args[:3] == ["rest", "--method", "get"]:
     active = version(name)
     if fail == "stale" or (fail == "last-stale" and name == row["vaultSettings"][-1]):
         active = "f" * 32
-    if fail == "missing-version":
+    if fail == "missing-version" or fail.startswith("metadata-"):
         active = None
+    if fail == "empty-version":
+        active = ""
+    if fail == "bad-version":
+        active = "fictional-provider-content"
+    if fail == "stale-then-missing":
+        active = "e" * 32 if Path("events").read_text().count("verify") == 1 else None
+    if fail in ("unresolved-stale", "unresolved-bad", "unresolved-recover"):
+        if Path("events").read_text().count("verify") == 1:
+            status = "FetchTimedOut"
+            active = ["malformed"] if fail == "unresolved-bad" else "e" * 32
+        elif fail != "unresolved-recover":
+            active = None
     if fail == "wrong-type":
         active = [active]
     print(json.dumps({"status": status, "version": active}))
@@ -164,7 +203,7 @@ class DeploymentHookTests(unittest.TestCase):
 
     def invoke(self, env, script="SetKeyVaultSecrets", args="", success=True):
         self.events.unlink(missing_ok=True)
-        # Substitute only the polling delay. The hook must still observe a matching version.
+        # Substitute only the polling delay. The hook still verifies real receipt comparisons.
         command = f"function Start-Sleep {{ param($Seconds) }}; & '{HOOKS / script}.ps1' {args}"
         run = subprocess.run(["pwsh", "-NoProfile", "-Command", command], cwd=self.root, env=env,
                              capture_output=True, text=True, timeout=30)
@@ -226,14 +265,35 @@ class DeploymentHookTests(unittest.TestCase):
             events = self.invoke(trial, args=args)
             self.assertEqual(3, events.count("verify"))
             self.assertNotIn("write", events)
-            for stage, fail in (("test", "denied"), ("prod", "missing-version"), ("prod", "last-stale")):
+            for stage, fail in (("test", "denied"), ("prod", "last-stale")):
                 with self.subTest(args=args, stage=stage, fail=fail):
                     events = self.invoke(self.inputs(stage) | {"FAIL": fail}, args=args, success=False)
                     self.assertEqual(8 if fail == "last-stale" else 7, events.count("verify"))
                     self.assertEqual(1, events.count("refresh"))
-        for fail in ("invalid-json", "wrong-type", "unknown"):
+        for fail in ("invalid-json", "wrong-type", "unknown", "bad-version", "stale-then-missing"):
             events = self.invoke(self.inputs("prod") | {"FAIL": fail}, args="-Existing", success=False)
             self.assertEqual(7, events.count("verify"))
+            self.assertNotIn("metadata", events)
+
+    def test_unresolved_version_disagreement_requires_a_later_resolved_match(self):
+        for fail in ("unresolved-stale", "unresolved-bad"):
+            events = self.invoke(self.inputs("prod") | {"FAIL": fail}, args="-Existing", success=False)
+            self.assertEqual(7, events.count("verify"))
+            self.assertNotIn("metadata", events)
+        events = self.invoke(self.inputs("prod") | {"FAIL": "unresolved-recover"}, args="-Existing")
+        self.assertEqual(1 + len(MAP["prod"]["vaultSettings"]), events.count("verify"))
+        self.assertNotIn("metadata", events)
+
+    def test_resolved_without_an_active_version_requires_the_newest_enabled_vault_receipt(self):
+        for args in ("", "-Existing"):
+            for fail in ("missing-version", "empty-version"):
+                events = self.invoke(self.inputs("prod") | {"FAIL": fail}, args=args)
+                self.assertEqual(["resolve"] * 2 + ["bindings", "write", "write", "refresh"] +
+                                 ["verify", "metadata"] * 2, events)
+            for error in ("failure", "stale", "tie", "wrong-vault", "disabled", "malformed", "ambiguous", "empty"):
+                with self.subTest(args=args, error=error):
+                    events = self.invoke(self.inputs("prod") | {"FAIL": "metadata-" + error}, args=args, success=False)
+                    self.assertEqual(["refresh", "verify", "metadata"], events[-3:])
 
     def test_invalid_inputs_stop_before_the_first_write(self):
         env = self.inputs("prod")
