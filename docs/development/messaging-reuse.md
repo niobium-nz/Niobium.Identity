@@ -159,6 +159,24 @@ synthetic composition exercises the existing held lifecycle port and its
 confirmed issuance readback, original deadline and one outgoing projection;
 no actual store, account, proof, recipient or broker is consulted.
 
+### Local delivery check on 30 December 2026
+
+A separate local check passed messages from the
+[Identity adapter](https://github.com/niobium-nz/Niobium.Identity/blob/aca06bef8a975b5a2b5ceae671b2dcebfdc65d0e/src/Niobium.Identity.API.Core/DeliveredNotificationChannel.cs)
+to the [Notification consumer](https://github.com/niobium-nz/Niobium.Notification/blob/7ba6eb7d7da104a0f552d54f712cc1f647248b5a/src/Niobium.Notification.Server/NotifyCommandConsumer.cs).
+One message came from an in-process app login request. The second used
+another fictional app and a code issued four minutes earlier. Its queue
+lifetime was six minutes. The rendered email preserved the leading zero
+and the full ten-minute validity. The
+[example body](../production-email-setup.md#2-find-the-correct-template-and-body)
+therefore counts from issuance.
+
+Notification used a separate template per app and persisted each accepted
+submission once in Azurite. Replaying both messages produced no additional
+provider requests. The check passed message bytes locally, supplied fixture
+templates and simulated the provider's HTTP response. The shared TEST
+queue, deployed templates and inbox receipt still require a live check.
+
 ### App login registration
 
 The [Server registration](../../src/Niobium.Identity.API.Server/AppLoginRegistration.cs)

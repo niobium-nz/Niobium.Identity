@@ -288,11 +288,9 @@ is the management group GUID. Invoice notification uses the biller GUID
 for a different template. Configure a verified sender, the application
 name and a template with `{{VERIFICATIONCODE}}` and `{{VALIDITYMINUTES}}`
 in the body. Use a subject such as “Verify your email”. Keep codes out of
-subject lines, telemetry and delivery identifiers. Example body follows.
-
-> Enter {{VERIFICATIONCODE}} in the sign-in window you opened. The code
-> expires in {{VALIDITYMINUTES}} minutes. If you did not request this code,
-> ignore this message.
+subject lines, telemetry and delivery identifiers. The
+[example body](production-email-setup.md#2-find-the-correct-template-and-body)
+explains when the code expires and what to do with an unexpected email.
 
 The message ID is derived from the challenge GUID and has a ten-minute
 queue lifetime. Restrict broker, delivery record and provider access because
@@ -320,8 +318,8 @@ The [Login model](../src/Niobium.Identity.API.Core/Login.Email.cs) stores
 one active challenge per app and address. The code is random and verification
 uses an HMAC bound to the app, address and challenge. A pending new Login
 has an empty User ID until verification. A fresh code supersedes the previous
-one. Each code expires in ten minutes. Five failed attempts exhaust it.
-Resending an outstanding code requires a minute. A successfully consumed
+one. Each code expires ten minutes after issuance. Five failed attempts
+exhaust it. Resending an outstanding code requires a minute. A successfully consumed
 challenge allows a new sign-in immediately. Five sends per hour per address
 and app are allowed. The deployment also limits requests to 30 per minute
 per worker process. A caller can select different App IDs, so per-app limits

@@ -90,8 +90,14 @@ and principal before reconciling it. Do not add a second manual grant.
 
    ```html
    <p>Enter {{VERIFICATIONCODE}} to verify your email.</p>
-   <p>This code expires in {{VALIDITYMINUTES}} minutes.</p>
+   <p>This code expires {{VALIDITYMINUTES}} minutes after we issued it.</p>
+   <p>If you did not request this code, ignore this message.</p>
    ```
+
+   Keep the code as text so leading zeros survive. `{{VALIDITYMINUTES}}`
+   gives the full lifetime from issuance. Queue delays and delivery retries
+   use part of that time. Check that the stored body does not promise a
+   fresh ten minutes from receipt.
 
 5. Table and blob access are separate. An operator can use **Storage Table
    Data Reader** on the table and **Storage Blob Data Reader** on the container.
