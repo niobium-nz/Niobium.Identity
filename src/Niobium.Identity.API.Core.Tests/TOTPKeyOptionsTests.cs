@@ -115,6 +115,22 @@ public sealed class TOTPKeyOptionsTests
         using var newHost = KeyHost(FreshMaterial(), null);
         var previous = oldHost.Services.GetRequiredService<DeliveredLoginProofPolicy>();
         var current = newHost.Services.GetRequiredService<DeliveredLoginProofPolicy>();
+        // The registered eight-digit path and the separately composed six-digit
+        // policy both use the setting. Exercise each with synthetic, in-memory data.
+        byte[]? oldKey = previous.KeyFor(App);
+        byte[]? newKey = current.KeyFor(App);
+        Assert.IsNotNull(oldKey);
+        Assert.IsNotNull(newKey);
+        Login oldRow = new()
+        {
+            PartitionKey = Login.BuildPartitionKey(AuthenticationKind.Email, App.ToKey()),
+            RowKey = "synthetic",
+        };
+        string? oldCode = oldRow.Issue(oldKey, DateTimeOffset.UtcNow, inspectInTest: false);
+        Assert.IsNotNull(oldCode);
+        Assert.IsFalse(oldRow.TryConsume(newKey, oldCode));
+        CheckContinuity(newHost, newHost);
+
         var login = new DeliveredLoginKey(Login.BuildPartitionKey(AuthenticationKind.Email, App.ToKey()),
             Login.BuildRowKey("synthetic"));
         var oldProof = previous.Establish(login, DateTimeOffset.UtcNow);

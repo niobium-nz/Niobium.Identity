@@ -242,7 +242,7 @@ tier (4 TEST inputs, 3 PROD inputs); the TEST reference-only list is empty.
 | Tier | Inputs to the generic writer on each successful Publish | Other inputs |
 | --- | --- | --- |
 | TEST | `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY`, `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY`, `APPSETTING_KV_PASSWORD_HASH_KEY`, `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY` | The three #34 targets keep their names. #49 uses one new delivered-code reference. |
-| PROD | `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY`, `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE`, `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY` | The signing public key remains an ordinary setting. This writer has no PROD password input. |
+| PROD | `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY`, `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE`, `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY` | The public half is an ordinary setting from the matching GitHub `prod` environment variable; it is not a vault writer input. There is no PROD password input. |
 
 Before this candidate, TEST verified three fixed references without
 writing them, and the PROD runner inputs used the older GitHub environment
@@ -403,18 +403,26 @@ setup, not a key-rotation service or a migration of stored users.
    a release could consume these inputs. Do not change the old names used by
    current main, delete vault versions, or send private material in Git,
    logs, or chat.
-2. **Prepare the public verifier.** Supply the public half as the ordinary
-   `APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY` in the reviewed
-   Identity PROD workflow. Its current default is committed; changing
-   only the two secrets would leave the old public key in place. Inventory
-   the authorized consumers before releasing. Invoicing's
+2. **Prepare the public verifier.** Current main has a committed PROD
+   public key. The #34 source candidate instead maps a GitHub `prod`
+   **environment variable** named `APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY`
+   directly into the ordinary Publish setting of the same name, without
+   a literal fallback or Key Vault write. In repository Settings →
+   Environments → `prod` → Environment variables, supply only the public
+   half of the fresh pair. Do not use a private key, passphrase, repository
+   default or organization variable. GitHub's `vars` context does not prove
+   where a value originated: verify the variable is present in the intended
+   environment and that no inherited default can fill in for it. Missing
+   or mismatched material fails the existing signing preflight before any
+   managed write. Staging or source CI does not change running trust.
+   Inventory the authorized consumers before releasing. Invoicing's
    [PROD workflow](https://github.com/niobium-nz/Niobium.Invoicing/blob/6041b35a94384bb2188c74906f1fd3b59f67b300/.github/workflows/azure-deploy.yml#L637-L705)
    supplies `IDENTITY_ASSERTION_PUBLIC_KEY`; its
    [deployment mapping](https://github.com/niobium-nz/Niobium.Invoicing/blob/6041b35a94384bb2188c74906f1fd3b59f67b300/scripts/deployment_identity.py#L95-L137)
    reads this GitHub `prod` **environment variable**, not a secret,
    and sets the effective verifier on the configured sign-in path. Supply
    multiline SubjectPublicKeyInfo (`PUBLIC KEY`) PEM with real line breaks;
-   do not copy the compact Identity workflow literal verbatim. Inspect
+   do not copy the old compact Identity workflow literal. Inspect
    any path that retains Invoicing's configured fallback separately. A
    source default is not evidence of effective trust. No relying service
    needs the private key or passphrase.
@@ -434,7 +442,11 @@ setup, not a key-rotation service or a migration of stored users.
    one end can temporarily break sign-in. Avoid intervening releases that
    could pick up a staged public setting early. Where simultaneous pickup
    is unavailable, plan for a sign-in interruption rather than disabling
-   signature, issuer, or audience validation. Exercise sign-in only in the
+   signature, issuer, or audience validation. Changing an environment
+   variable alone does not trigger provisioning. When the public key must
+   change, use the reviewed provisioning path; a code-only Publish must
+   refuse to write private inputs if the deployed public key still differs.
+   Exercise sign-in only in the
    isolated TEST fixture. Verify the production release and its effective
    issuer/consumer settings read-only; do not use a production login,
    send email or write application data as a smoke test. Old assertions may
