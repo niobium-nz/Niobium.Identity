@@ -55,6 +55,22 @@ class DeploymentContractTests(unittest.TestCase):
         bicep = (ROOT / "infra/function-app.bicep").read_text()
         self.assertIn("replace(substring(nextItem.name, 3), '_', '-')", bicep)
 
+    def test_only_prod_reads_the_designated_ordinary_public_verifier(self):
+        workflow = (ROOT / ".github/workflows/azure-deploy.yml").read_text()
+        test, prod = workflow.split("\n  prod:")
+        name = "APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY"
+        mapping = name + ": $" + "{{ vars." + name + " }}"
+        self.assertIn("environment: 'prod'", prod)
+        self.assertNotIn("vars." + name, test)
+        self.assertNotIn("-----BEGIN PUBLIC KEY-----", workflow)
+        # Require exactly the ordinary environment-variable expression, with
+        # no literal, previous-name, secret or code fallback for this setting.
+        prod_lines = [line.strip() for line in prod.splitlines() if line.strip().startswith(name + ":")]
+        self.assertEqual([mapping], prod_lines)
+        publish = prod.split("      - name: Publish\n", 1)[1].split("\n        run:", 1)[0]
+        self.assertIn(mapping, [line.strip() for line in publish.splitlines()])
+        self.assertNotIn("secrets." + name, prod)
+
     def test_signing_preflight_precedes_hook_resource_lookup_and_managed_write(self):
         hook = (HOOKS / "SetKeyVaultSecrets.ps1").read_text()
         helper = (HOOKS / "AssertIdentitySigningInputs.ps1").read_text()
