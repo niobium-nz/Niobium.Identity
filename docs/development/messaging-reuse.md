@@ -128,7 +128,9 @@ uses the nonblank envelope ID as its durable command identity. This local
 compatibility evidence is not a full host build, shared broker send,
 durable consumer execution or mailbox receipt.
 
-### Unregistered owning delivery adapter
+<a id="unregistered-owning-delivery-adapter"></a>
+
+### App login delivery adapter
 
 The internal [delivered Notification channel](../../src/Niobium.Identity.API.Core/DeliveredNotificationChannel.cs)
 implements the existing neutral owning lifecycle port and takes an injected
@@ -150,23 +152,52 @@ window is submitted. Normal completion means only accepted enqueue, not
 delivery; broker failure without actual caller cancellation (including internal
 broker cancellation) is uncertain, no duplicate attempt is made, and actual
 caller cancellation remains distinct and reports only the supplied caller
-token, not an unrelated broker exception or detail. This adapter has no registration,
-provider, route or settings. No actual message is sent. In the
+token. The active host does not use this adapter. In the
 [fictional capturing broker tests](../../src/Niobium.Identity.API.Core.Tests/DeliveredNotificationChannelTests.cs),
 only an invented nonforwarding broker sees the exact composed entry. One
 synthetic composition exercises the existing held lifecycle port and its
 confirmed issuance readback, original deadline and one outgoing projection;
 no actual store, account, proof, recipient or broker is consulted.
 
-The later reviewed owning registration must select the owner-approved
-`NotificationQueueOptions:FullyQualifiedNamespace` and independently supplied
-Service Bus client selector using the normal explicit typed service
-registration (not the host development logging broker). The held adapter does
-not configure or register that service; do not route transient credentials
-through a logging broker or infer real delivery from a fake. Existing active
-Notification sender, legacy reader, authority and environment configuration
-are retained pending a coordinated native migration and distinct reusable
-TEST mailbox receipt. #36/#37/#40/#43/#45–#48/#61 acceptance remains separate.
+### App login registration
+
+The [Server registration](../../src/Niobium.Identity.API.Server/AppLoginRegistration.cs)
+runs after Core registration in the coordinated cutover design. Only the
+isolated tests call `AddAppLogin`. The running Functions worker continues
+to select its existing packaged sender. No new route or deployment setting
+is active.
+
+Server references `Niobium.Platform.ServiceBus` 5.0.184, which brings in
+`Niobium.Messaging.ServiceBus` 5.0.184 and matches the existing envelope
+lifetime contract. Use the [service overload](https://github.com/niobium-nz/Niobium/blob/6c217a25f44ab896cb823dc1c93de8e48e0c26be/Niobium.Platform.ServiceBus/DependencyModule.cs)
+with real transport selected explicitly. The host overload can choose a
+logging broker in Development. The [typed registration](https://github.com/niobium-nz/Niobium/blob/6c217a25f44ab896cb823dc1c93de8e48e0c26be/Niobium.Messaging.ServiceBus/DependencyModule.cs)
+constructs fresh options for each `IMessagingBroker<NotifyCommand>`.
+Validate the same settings at startup and on each resolution. Disable SDK
+send retries on this queue so an uncertain send cannot be repeated with an
+outdated remaining lifetime. Notification's later recovery policy is separate.
+
+| Deployment input for each tier | Behavior at cutover |
+| --- | --- |
+| `APPSETTING_NOTIFICATIONQUEUEOPTIONS__FULLYQUALIFIEDNAMESPACE` | Supply the matching Notification namespace as a DNS host. Require it even when a default Service Bus namespace exists. The command selects `notifycommand`. |
+| `AzureWebJobsServiceBus__clientId` | Supply the managed identity client GUID separately from Table storage through Bicep as in [Invoicing](https://github.com/niobium-nz/Niobium.Invoicing/blob/13f05b1a7df232e363d1649bdd4f3deb5f3c5333/infra/main.bicep#L52-L65) and [Store](https://github.com/niobium-nz/Niobium.Store/blob/1e705e560a40c04aaeef35ed41d292c40800efa0/infra/main.bicep#L52-L65). Configure the matching queue sender grant. |
+
+The [shared factory](https://github.com/niobium-nz/Niobium/blob/6c217a25f44ab896cb823dc1c93de8e48e0c26be/Niobium.Messaging.ServiceBus/AuthenticationBasedQueueFactory.cs)
+uses `DefaultAzureCredential` with the Service Bus selector. Identity rejects
+interactive credentials and configured queue keys. Verify the
+actual hosted principal, grant, application template and sender in each
+deployment. Restart after changing the settings.
+
+[Core](../../src/Niobium.Identity.API.Core/DependencyModule.cs) connects
+the existing password handler, delivered proof policy and Notification
+channel. Each HTTP operation gets a fresh repository-backed lifecycle
+with its linked cancellation token. The existing worker issuance limit
+remains shared. The [composition tests](../../src/Niobium.Identity.API.Core.Tests/AppLoginCompositionTests.cs)
+resolve the signed broker without sending. Only a capturing double receives
+a synthetic message. The [Functions bootstrap](../../src/Niobium.Identity.API.Core.Tests/EmailDeliveryCompositionTests.cs)
+also checks separate workload selectors using ordinary settings. These
+checks leave the coordinated client and key migration, deployment and
+independent TEST mailbox receipt open.
 
 Keep the current synthetic Login inspection fixtures and consuming
 presentation guidance labeled as the existing implementation until their

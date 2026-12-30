@@ -10,10 +10,13 @@ calls [AddIdentityAPI and UseIdentityAPI](../../src/Niobium.Identity.API.Server/
 It wires the standard Functions middleware, Core and the selected email
 delivery adapter. Module registration is scoped to each builder. The
 [composition tests](../../src/Niobium.Identity.API.Core.Tests/EmailDeliveryCompositionTests.cs)
-build and dispose the Functions host in two fresh processes with fictional
+build and dispose the Functions host in isolated processes with fictional
 settings under an unfamiliar site name. They check the real Table factory,
 separate SDK clients for reads and single-attempt mutations, middleware and
-the legacy packaged sender without sending data. The
+the legacy packaged sender without sending data. Both existing modes work
+without Notification queue settings. A third process explicitly adds the
+[app login composition](messaging-reuse.md#app-login-registration) to
+check ordinary Functions configuration and dependency resolution. The
 [typed repository tests](../../src/Niobium.Identity.API.Core.Tests/RepositoryFailureAdoptionTests.cs)
 exercise the shared failure boundary. Follow the
 [caller inventory](repository-contracts.md#active-caller-preparation-before-semantic-mode-adoption)
