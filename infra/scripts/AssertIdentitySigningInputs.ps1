@@ -9,13 +9,22 @@ param(
 $ErrorActionPreference = 'Stop'
 $prefix = 'APPSETTING_KV_'
 
-# The direct signing configuration must be usable before any provider call.
+# The direct signing configuration must be usable before this hook's
+# resource lookup or managed vault write. The workflow's Azure login
+# precedes invocation of this validation hook.
 # TEST supplies an unencrypted PKCS#8 private key and public key through the
 # generic writer; PROD supplies an encrypted PKCS#8 private key and passcode
 # while its public key remains an ordinary setting.
 $publicName = 'IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY'
 $privateName = 'IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY'
 $passcodeName = 'IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE'
+# The shared builder selects symmetric signing ahead of RSA when that
+# setting has a value. The RSA-only deployment intentionally supplies none.
+$symmetricName = 'IDENTITYSERVICEOPTIONS__ACCESSTOKENSECRET'
+if ($SettingNames -contains "APPSETTING_$symmetricName" -or
+    $SettingNames -contains "$prefix$symmetricName") {
+    throw 'Invalid Identity signing configuration.'
+}
 if ($Stage -ceq 'test') {
     $publicInput = "$prefix$publicName"
     $encrypted = $false
@@ -101,10 +110,32 @@ public static class IdentitySigningInputPreflight
                     signer.ImportFromEncryptedPem(privatePem, passcode);
                 else
                     signer.ImportFromPem(privatePem);
-                // Compare only the canonical public components; never
-                // export the imported private material.
-                return CryptographicOperations.FixedTimeEquals(
-                    signer.ExportSubjectPublicKeyInfo(), verifier.ExportSubjectPublicKeyInfo());
+                return MatchingPublicComponents(signer, verifier);
+            }
+        }
+        catch (ArgumentException) { return false; }
+        catch (CryptographicException) { return false; }
+    }
+
+    // Compare only the canonical public components; never export imported
+    // private material. The shared RS256 runtime requires >=2048-bit RSA.
+    private static bool MatchingPublicComponents(RSA first, RSA second) =>
+        first.KeySize >= 2048 && second.KeySize >= 2048 &&
+        CryptographicOperations.FixedTimeEquals(
+            first.ExportSubjectPublicKeyInfo(), second.ExportSubjectPublicKeyInfo());
+
+    public static bool MatchPublicKeys(string expectedPem, string observedPem)
+    {
+        if (!IsSinglePem(expectedPem, "PUBLIC KEY") || !IsSinglePem(observedPem, "PUBLIC KEY"))
+            return false;
+        try
+        {
+            using (RSA expected = RSA.Create())
+            using (RSA observed = RSA.Create())
+            {
+                expected.ImportFromPem(expectedPem);
+                observed.ImportFromPem(observedPem);
+                return MatchingPublicComponents(expected, observed);
             }
         }
         catch (ArgumentException) { return false; }

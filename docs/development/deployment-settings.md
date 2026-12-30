@@ -263,17 +263,25 @@ its matching public key; PROD's public setting is still ordinary, so a
 fresh PROD private pair must not be activated independently of the
 corresponding reviewed public setting and consumer configuration. The
 generic input validator now invokes the separate [Identity signing preflight](../../infra/scripts/AssertIdentitySigningInputs.ps1)
-before any provider call, including the ValidateOnly, postprovision and
-provisioning-skipped paths. The helper imports the intended direct signing
-configuration using the same built-in .NET PEM import APIs as the shared
-runtime and compares the matching public components. The generic vault
-writer retains its existing reference, placeholder, write, receipt and
-refresh responsibilities. It accepts
-the expected single compact or multiline PEM, checks the matching encrypted
-private key/passcode in PROD, and refuses malformed or mismatched inputs
-with fixed diagnostics. No key material is written to a file, command
+before the vault hook's resource lookups and writes in the ValidateOnly,
+postprovision and provisioning-skipped paths (ordinary workflow Azure
+login takes place earlier). The helper imports the intended direct
+signing configuration using the same built-in .NET PEM import APIs as
+the shared runtime and compares the matching public components. It accepts
+the expected single compact or multiline PEM, requires both RSA components
+to be at least 2048 bits for the runtime's RS256 signing, checks the
+matching encrypted private key/passcode in PROD, and refuses malformed
+or mismatched inputs and incompatible symmetric signing settings with
+fixed diagnostics. No key material is written to a file, command
 argument, or output by this preflight. This checks the intended direct
-settings, not actual deployed worker or consumer trust readiness. The
+settings, not actual deployed worker or consumer trust readiness.
+The [effective-signing-binding check](../../infra/scripts/AssertIdentitySigningBindings.ps1)
+then checks the existing settings snapshot on provisioned and skipped-
+provisioning paths before the generic managed write. It refuses a deployed
+symmetric signing setting in either tier, an extra TEST private-key
+passcode setting, or missing/ambiguous/incompatible PROD direct public
+settings. The generic vault writer retains its existing reference,
+placeholder, write, receipt and refresh responsibilities. The
 [synthetic signing fixture](../../src/Niobium.Identity.API.Core.Tests/InteractiveAppLoginTests.cs)
 uses the ordinary shared assertion builder/parser with independent
 invented pairs to check that a newly signed assertion requires the matching
@@ -305,10 +313,22 @@ as part of source-only work.
    Publish calls that script with `-Existing` after the Profile grant check.
    That path ignores earlier provisioning outputs.
 3. Both paths check the site and vault resource IDs, then compare each
-   versionless binding with the expected vault and secret name. The CLI
-   returns only setting names. A casing variant or a second spelling
-   using `:` in place of `__` blocks the first write. Confirm the mapping
-   before repairing a mismatch.
+   versionless binding with the expected vault and secret name. The same
+   CLI query returns only setting names and matched reference names,
+   except a single bounded, exact-name, string-typed PROD ordinary public
+   verifier candidate gated by the public PEM labels. Private-labelled
+   material is excluded. No additional app-settings lookup is needed.
+   The hook captures that public candidate in process, uses .NET's public
+   PEM import and compares its canonical public components to the
+   intended ordinary public setting, without embedding a key in the
+   command, saving it, or emitting it in output. It discards the captured
+   value after verification. Missing, duplicate, malformed or different
+   verifier data and incompatible symmetric or TEST passcode aliases
+   block the first managed write. A casing variant or a second spelling
+   using `:` in place of `__` also blocks the first write. This is a
+   point-in-time configured host check, not proof of active worker
+   configuration or independently deployed consumer trust. Confirm the
+   mapping before repairing a mismatch.
 4. The hook submits only the managed secrets to the selected vault using
    Azure CLI standard input. It requests the versioned ID for each write.
    After all writes succeed it refreshes the site's Key Vault references

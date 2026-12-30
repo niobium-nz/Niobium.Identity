@@ -74,12 +74,22 @@ $null = Resolve-DeploymentResource $row.keyVault 'Microsoft.KeyVault/vaults' '20
 $references = "https://management.azure.com$siteId/config/configreferences/appsettings"
 
 # Match references and detect .NET aliases from the same snapshot, as in the
-# Table readback. Only names leave the CLI, including for mismatched settings.
+# Table readback. Names only for all ordinary/managed settings except the
+# narrowly filtered, bounded PROD ordinary public verifier. It is captured
+# in this process for compatibility; no actual PEM is embedded in the query.
 $conditions = foreach ($name in $requiredNames) {
     $reference = Get-SettingReference $name
     "(name=='$name' && value=='$reference')"
 }
-$query = "{names:[].name, matched:[?$($conditions -join ' || ')].name}"
+$projection = ''
+$bindingFields = @('names', 'matched')
+if ($env:AZURE_ENV_NAME -ceq 'prod') {
+    $bindingFields += 'identityPublicKeys'
+    $projection = @'
+, identityPublicKeys:[?name=='IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY' && type(value)=='string' && length(value)<=`16384` && contains(value,'-----BEGIN PUBLIC KEY-----') && contains(value,'-----END PUBLIC KEY-----') && !contains(value,'PRIVATE KEY')].value
+'@
+}
+$query = "{names:[].name, matched:[?$($conditions -join ' || ')].name$projection}"
 $bindingsJson = az functionapp config appsettings list --subscription $subscription `
     --resource-group $row.resourceGroup --name $row.functionApp --only-show-errors --output json `
     --query $query 2>$null
@@ -88,14 +98,42 @@ try {
     $bindings = $bindingsJson | ConvertFrom-Json -AsHashtable -NoEnumerate
 }
 catch { throw 'Invalid deployed app setting metadata.' }
-if ($bindings -isnot [System.Collections.IDictionary] -or $bindings.names -isnot [array] -or
-    $bindings.matched -isnot [array] -or $bindings.matched.Count -ne $requiredNames.Count) {
+finally { $bindingsJson = $null }
+if ($bindings -isnot [System.Collections.IDictionary] -or
+    $bindings.names -isnot [array] -or $bindings.matched -isnot [array] -or
+    $bindings.matched.Count -ne $requiredNames.Count) {
     throw 'Invalid or incomplete deployed references. Reconcile before publishing.'
+}
+$observedBindingFields = @($bindings.GetEnumerator() | ForEach-Object { $_.Key })
+if ($observedBindingFields.Count -ne $bindingFields.Count) {
+    throw 'Invalid deployed app setting metadata.'
+}
+foreach ($field in $bindingFields) {
+    if ($observedBindingFields -cnotcontains $field) {
+        throw 'Invalid deployed app setting metadata.'
+    }
+}
+foreach ($name in ($bindings.names + $bindings.matched)) {
+    if ($name -isnot [string] -or [string]::IsNullOrWhiteSpace($name)) {
+        throw 'Invalid deployed app setting metadata.'
+    }
 }
 foreach ($name in $requiredNames) {
     $aliases = @($bindings.names | Where-Object { $_.Replace(':', '__') -eq $name })
     if ($aliases.Count -ne 1 -or $aliases[0] -cne $name -or $bindings.matched -cnotcontains $name) {
         throw "Missing, ambiguous or incorrect reference for '$name'. Reconcile before publishing."
+    }
+}
+
+# Validate effective signing-mode bindings before the first managed write
+# on both provisioned and existing-resource paths. The same settings snapshot
+# is used; this does not establish independently deployed consumer trust.
+try {
+    & "$PSScriptRoot/AssertIdentitySigningBindings.ps1" -Stage $env:AZURE_ENV_NAME -Bindings $bindings
+}
+finally {
+    if ($env:AZURE_ENV_NAME -ceq 'prod') {
+        [void]$bindings.Remove('identityPublicKeys')
     }
 }
 

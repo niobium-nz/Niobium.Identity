@@ -256,6 +256,7 @@ class DocumentationTests(unittest.TestCase):
         cases = {
             "infra/scripts/SetKeyVaultSecrets.ps1": {"deployment-settings", "environment"},
             "infra/scripts/AssertIdentitySigningInputs.ps1": {"deployment-settings", "environment", "key-cutover"},
+            "infra/scripts/AssertIdentitySigningBindings.ps1": {"deployment-settings", "environment", "key-cutover"},
             "config/identity-profile-environments.json": {"deployment-settings", "environment"},
             "scripts/test_deployment_settings.py": {"deployment-settings"},
             ".github/workflows/azure-deploy.yml": {"deployment-settings", "environment", "review"},
