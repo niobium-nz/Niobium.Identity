@@ -119,11 +119,11 @@ contains fixed categories plus HTTP status/no-store, no returned hostname, URL
 or content. None proves original route readiness. The native
 no-address smoke checks a three-minute monotonic observation budget between
 bounded requests, but still requires the original root route, all exact status
-codes and no-store with no late success. The hosted publish target verifies
-the actual publish output contains the expected root-prefix host configuration,
+codes and no-store with no late success. After packaging, the deployment workflow verifies
+the selected ZIP contains the expected root-prefix host configuration,
 .NET isolated worker index and all four existing required function entries,
 including the exact challenge trigger. It refuses a missing or different
-required route manifest before ordinary packaging.
+required route manifest before upload and repeats validation at predeploy.
 
 The approved TEST host uses the same verification and identity rules.
 It never invokes Notification or Resend for sign-up. The operator retrieves

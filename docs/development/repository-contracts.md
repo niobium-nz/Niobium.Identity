@@ -117,8 +117,8 @@ semantic-on modes. Both local fixture clients deliberately use zero SDK retries;
 this does not claim the configured legacy client has that retry setting. It uses only invented non-forwarding HTTP responses, a strict
 mock login handler and a fixed nonusable token placeholder, with no actual
 credential validation, assertion issuance, host registration, provider, or
-external network. In these separate fixtures the existing selected User is
-read twice, the audit sends one exact conditional update preserving the
+external network. The signed domain repository serves both lookups of the same User
+from one storage read. The audit sends one exact conditional update preserving the
 selected User data and changing the audit IP, and the response placeholder is
 not exposed before the write outcome. Confirmed stale or uncertain writes
 and cancellation do not produce an assertion response or repeat the write.

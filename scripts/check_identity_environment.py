@@ -1,4 +1,4 @@
-"""Fail closed before Identity provisioning/publication. No credentials, app settings or Table rows are fetched."""
+"""Fail closed before Identity provisioning/publication. Never print settings or access Table data."""
 import argparse
 import json
 import os
@@ -17,26 +17,26 @@ def require(condition, message):
         raise BoundaryError(message)
 
 
+# Bicep supplies these settings. Reject aliases while the original names are visible.
+TABLE_URI = "AzureWebJobsStorage__tableServiceUri"
+TABLE_CLIENT = "AzureWebJobsStorage__clientId"
+TABLE_CREDENTIAL = "AzureWebJobsStorage__credential"
+TABLE_SETTINGS = {name.upper() for name in (
+    TABLE_URI, TABLE_CLIENT, TABLE_CREDENTIAL, "StorageTableOptions__FullyQualifiedDomainName",
+    "StorageTableOptions__EnableInteractiveIdentity")}
+
+
 def check_plan(stage, env, policy):
     row = policy[stage]
     require(env.get("AZURE_ENV_NAME") == stage, "Unexpected Identity deployment environment.")
     require(env.get("AZURE_RESOURCE_GROUP") == row["resourceGroup"], "Unexpected Identity resource group.")
     require(env.get("APP_SHORT_NAME", "niobiumidentity") == "niobiumidentity", "Unexpected Identity resource prefix.")
     require(env.get("CUSTOM_DOMAIN_NAME", "").lower() == row["publicHost"], "Incorrect Identity custom domain for this environment.")
-    # Provisioning hooks project APPSETTING_ into Function app configuration. Never resolve Key Vault
-    # references for routing checks, or inspect/echo other settings. The effective worker checks again.
-    host = row["dataAccount"] + ".table.core.windows.net"
-    for key in ("STORAGETABLEOPTIONS__FULLYQUALIFIEDDOMAINNAME", "AZUREWEBJOBSSTORAGE__TABLESERVICEURI"):
-        names = [n for n in env if n.upper().replace(":", "__") == "APPSETTING_" + key]
-        require(not any(n.upper().replace(":", "__") == "APPSETTING_KV_" + key for n in env),
-                "Table endpoints must not depend on unresolved Key Vault references.")
-        require(len(names) <= 1, "Ambiguous projected Table configuration.")
-        if names:
-            name = names[0]
-            valid = ["https://" + host, "https://" + host + "/"]
-            if key.startswith("STORAGETABLEOPTIONS"):
-                valid.append(host)
-            require(env[name].lower() in valid, "Incorrect projected Table endpoint for this environment.")
+    for name in env:
+        key = name.upper().replace(":", "__")
+        for prefix in ("APPSETTING_", "APPSETTING_KV_"):
+            require(not key.startswith(prefix) or key[len(prefix):] not in TABLE_SETTINGS,
+                    "Table routing is owned by infrastructure.")
     return row
 
 
@@ -48,6 +48,23 @@ def read_metadata(command):
         return json.loads(result.stdout)
     except ValueError as exc:
         raise BoundaryError("Invalid Azure metadata response.") from exc
+
+
+def verify_table_settings(row, client, read=read_metadata):
+    # The predeploy hook has already checked the subscription and obtained the
+    # attached workload GUID. Project names and matching names in one snapshot.
+    endpoint = "https://" + row["dataAccount"] + ".table.core.windows.net"
+    query = ("{names:[].name, matched:[?"
+             f"(name=='{TABLE_URI}' && (value=='{endpoint}' || value=='{endpoint}/')) || "
+             f"(name=='{TABLE_CLIENT}' && value=='{client}') || "
+             f"(name=='{TABLE_CREDENTIAL}' && value=='managedidentity')].name}}")
+    data = read(["functionapp", "config", "appsettings", "list", "--resource-group", row["resourceGroup"],
+                 "--name", row["functionApp"], "--query", query])
+    mismatch = "Identity Table settings differ from the deployment. Check provisioning."
+    require(isinstance(data, dict) and all(isinstance(data.get(k), list)
+            and all(isinstance(n, str) for n in data[k]) for k in ("names", "matched")), mismatch)
+    names = [n for n in data["names"] if n.upper().replace(":", "__") in TABLE_SETTINGS]
+    require(sorted(names) == sorted(data["matched"]) == sorted([TABLE_URI, TABLE_CLIENT, TABLE_CREDENTIAL]), mismatch)
 
 
 def check_resources(stage, row, policy, read=read_metadata):

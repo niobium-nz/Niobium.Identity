@@ -212,7 +212,11 @@ flowchart TD
    before provisioning and again in `predeploy`, even on code-only runs.
    Before publication it checks ARM hostname bindings and storage metadata.
    A missing expected binding, an opposite-tier binding or a wrong data
-   endpoint stops publication.
+   endpoint stops publication. The existing predeploy hook also compares
+   configured setting names and matches for the data URI, managed
+   credential and attached client ID. A stale override, alias or mismatch
+   blocks both code-only and provisioned releases. Only names leave the
+   CLI and the check prints no values. It cannot establish effective grants.
 2. [Core registration](../src/Niobium.Identity.API.Core/DependencyModule.cs)
    validates the data endpoint and selector before serving requests. A
    renamed Function App uses the same settings. A wrong account with
