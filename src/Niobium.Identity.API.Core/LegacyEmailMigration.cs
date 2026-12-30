@@ -4,7 +4,7 @@ namespace Niobium.Identity.API;
 internal sealed class LegacyEmailMigration(DeliveredLoginRepositoryOutcomeAdapter repository, TimeProvider clock)
 {
     internal readonly record struct Inspection(LegacyEmailMigration? Owner, DeliveredLoginKey Key,
-        LegacyRegistrationEvidenceShape Shape, string? Version, bool Eligible)
+        LegacyRegistrationEvidenceShape Shape, string? Version, bool RecognizedOriginalCredential, bool Eligible)
     {
         public override string ToString() => nameof(Inspection);
     }
@@ -68,20 +68,29 @@ internal sealed class LegacyEmailMigration(DeliveredLoginRepositoryOutcomeAdapte
         }
 
         var shape = LegacyRegistrationEvidenceClassifier.Inspect(row.Pending, row.Registration, row.User, user);
+        var original = Login.OriginalEmailIssuance(row.Credentials);
+        Inspection review = new(this, key, shape, row.Version, original.HasValue, false);
         if (disabledOrUnknown || shape is LegacyRegistrationEvidenceShape.Unresolved or
                 LegacyRegistrationEvidenceShape.NonPendingLinkMarkerDifferenceShape or
                 LegacyRegistrationEvidenceShape.UnlinkedNoMarkerShape ||
-            prior is not Guid id || row.CredentialsObserved ||
+            prior is not Guid id ||
             read.LegacySendObservation is not { Shape: LegacySendMetadataShape.ObservedHistoricalWindowShape, Metadata: { } send } ||
             (send.Sends == 1 && send.WindowStart != send.SentAt) ||
             (shape == LegacyRegistrationEvidenceShape.PendingWithoutReservationShape && send.RecordedConsumedFlag) ||
             clock.GetUtcNow() - send.SentAt < TOTPLoginLifecycle.Validity)
-            return (new(this, key, shape, row.Version, false), row, null);
+            return (review, row, null);
+
+        // Only a completed original link could have retained this string through
+        // the later typed writer. Its newer, independent send history must be intact.
+        if (row.CredentialsObserved && (original is null || original >= send.WindowStart ||
+            shape != LegacyRegistrationEvidenceShape.NonPendingLinkMatchingUserShape ||
+            row.Registration != LegacyGuidField.Missing || user.RegistrationId != LegacyGuidField.Missing))
+            return (review, row, null);
 
         // Only the old operation identity and rate limits survive. No old
         // credential is converted and a recorded consumed flag is never proof.
         var inert = DeliveredCredentialRepresentation.FromEstablished(id.ToString("N"), send.SentAt,
             send.WindowStart, send.Sends, send.SentAt.Add(TOTPLoginLifecycle.Cooldown), protectedVerifier: null);
-        return (new(this, key, shape, row.Version, true), row, inert.Serialize());
+        return (review with { Eligible = true }, row, inert.Serialize());
     }
 }

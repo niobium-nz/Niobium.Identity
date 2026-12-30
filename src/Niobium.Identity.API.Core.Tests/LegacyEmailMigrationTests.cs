@@ -120,6 +120,143 @@ public sealed partial class TOTPLoginLifecycleTests
         });
 
     [TestMethod]
+    public Task LegacyEmailTypedMergeRetainsTheOriginalCredentialAndNewerBudget() =>
+        Tables.WithTablesAsync(async tables =>
+        {
+            BoundLogin login = new(tables);
+            var key = Key(App, Original);
+            LegacyEmailMigration migration = new(new(tables.Factory.Object), login.Clock);
+            string credential = IdentityHelper.BuildTOTPCredential($"{FictionalCode}@{Start.AddDays(-1):O}");
+            await tables.RawUser.AddEntityAsync(new TableEntity(User.BuildPartitionKey(Candidate), User.BuildRowKey(Candidate))
+                { ["Disabled"] = false });
+            await tables.RawLogin.AddEntityAsync(new TableEntity(key.Partition, key.Row)
+                { ["User"] = Candidate, ["Credentials"] = credential });
+            var before = await login.ReadLogin(Original);
+            var original = await migration.InspectAsync(key, default);
+            Assert.AreEqual(LegacyRegistrationEvidenceShape.PreMarkerLinkMatchingUserShape, original.Shape);
+            Assert.IsTrue(original.RecognizedOriginalCredential);
+            Assert.IsFalse(original.Eligible);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await migration.PrepareAsync(key, original, default));
+            Assert.AreEqual(before.ETag, (await login.ReadLogin(Original)).ETag);
+
+            // The subsequent email writer fetched this same row and merged its own fields.
+            var repository = new CloudTableRepository<Login>(tables.Factory.Object,
+                NullLogger<CloudTableRepository<Login>>.Instance) { TableName = nameof(Login) };
+            var existing = await repository.RetrieveAsync(key.Partition, key.Row);
+            Assert.IsNotNull(existing);
+            var secret = RandomNumberGenerator.GetBytes(32);
+            for (int i = 0; i < 5; i++)
+                Assert.IsNotNull(existing.Issue(secret, Start.AddMinutes(i), inspectInTest: false));
+            await repository.UpdateAsync(existing, preconditionCheck: true, mergeIfExists: true);
+            var merged = await login.ReadLogin(Original);
+            Assert.IsTrue(merged.GetString("Credentials") == credential);
+            Assert.IsFalse(merged.ContainsKey("RegistrationID"));
+            Assert.AreEqual(false, merged.GetBoolean("RegistrationPending"));
+            Assert.AreEqual(5, merged.GetInt32("Sends"));
+
+            login.Clock.Now = Start.AddMinutes(14).AddTicks(-1);
+            Assert.IsFalse((await migration.InspectAsync(key, default)).Eligible);
+            login.Clock.Now = Start.AddMinutes(14);
+            var reviewed = await migration.InspectAsync(key, default);
+            Assert.AreEqual(LegacyRegistrationEvidenceShape.NonPendingLinkMatchingUserShape, reviewed.Shape);
+            Assert.IsTrue(reviewed.RecognizedOriginalCredential);
+            Assert.IsTrue(reviewed.Eligible);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Confirmed, await migration.PrepareAsync(key, reviewed, default));
+            var updated = await login.ReadLogin(Original);
+            Assert.AreEqual(Candidate, updated.GetGuid("User"));
+            Assert.AreEqual(0, updated.GetInt32("AttemptsLeft"));
+            Assert.AreEqual(DeliveredCredentialReadShape.KnownNoUsableVerifier,
+                DeliveredCredentialRepresentation.Read(updated.GetString("Credentials"), out var inactive));
+            Assert.IsNotNull(inactive);
+            Assert.IsTrue(inactive.OperationId == existing.Challenge.ToString("N"));
+            Assert.AreEqual(Start, inactive.SendWindowStart);
+            Assert.AreEqual(Start.AddMinutes(4), inactive.OriginalIssuedAt);
+            Assert.AreEqual(5, inactive.SendCount);
+            Assert.AreEqual(LoginLifecycleStatus.Denied, (await login.Verify(Original)).Status);
+            Assert.AreEqual(LoginLifecycleStatus.Limited, (await login.Request(Original)).Status);
+            Assert.IsEmpty(login.Channel.Windows);
+            login.Clock.Now = Start.AddHours(1);
+            Assert.AreEqual(LoginLifecycleStatus.DeliveryAccepted, (await login.Request(Original)).Status);
+            Assert.AreEqual(Candidate, (await login.Verify(Original)).User);
+            Assert.HasCount(1, await login.Users());
+        });
+
+    [TestMethod]
+    public Task LegacyEmailRetainedCredentialRequiresTheExactWriterShapeAndLaterWindow() =>
+        Tables.WithTablesAsync(async tables =>
+        {
+            BoundLogin login = new(tables);
+            login.Clock.Now = Start.AddHours(1);
+            LegacyEmailMigration migration = new(new(tables.Factory.Object), login.Clock);
+            var account = new TableEntity(User.BuildPartitionKey(Candidate), User.BuildRowKey(Candidate)) { ["Disabled"] = false };
+            await tables.RawUser.AddEntityAsync(account);
+
+            static string Prior(DateTimeOffset time) => IdentityHelper.BuildTOTPCredential($"{FictionalCode}@{time:O}");
+            var earlier = Start.AddDays(-1);
+            TableEntity Merged()
+            {
+                var row = HistoricalEmail();
+                row["RegistrationPending"] = false;
+                row.Remove("RegistrationID");
+                row["Credentials"] = Prior(earlier);
+                return row;
+            }
+
+            int index = 0;
+            foreach (Action<TableEntity> alter in new Action<TableEntity>[]
+            {
+                row => row["Credentials"] = Prior(Start.AddMinutes(-2)),
+                row => row["Credentials"] = Prior(Start.AddMinutes(-1)),
+                row => row["Credentials"] = Prior(earlier.ToOffset(TimeSpan.FromHours(1))),
+                row => row["Credentials"] = Prior(earlier)[..^6],
+                row => row["Credentials"] = Prior(earlier) + " ",
+                row => row["Credentials"] = IdentityHelper.BuildTOTPCredential($"{new string('\u0661', 6)}@{earlier:O}"),
+                row => row["Credentials"] = IdentityHelper.BuildTOTPCredential(FictionalCode),
+                row => row["Credentials"] = "unrecognized",
+                row => row["Credentials"] = 1,
+                row => row["registrationpending"] = false,
+                row => row.Remove("RegistrationPending"),
+                row => row.Remove("Challenge"),
+                row => row.Remove("Sends"),
+                row => row["User"] = Guid.Empty,
+                row => row["RegistrationID"] = Marker,
+                row => { row["RegistrationID"] = Marker; row["RegistrationPending"] = true; row["User"] = Guid.NewGuid(); },
+                row => row.PartitionKey = Login.BuildPartitionKey(AuthenticationKind.Username, App.ToKey()),
+            })
+            {
+                var row = Merged();
+                row.RowKey = $"retained-{index++}@example.invalid";
+                alter(row);
+                await tables.RawLogin.AddEntityAsync(row);
+                var key = new DeliveredLoginKey(row.PartitionKey, row.RowKey);
+                async Task<TableEntity> Read() => (await tables.RawLogin.GetEntityAsync<TableEntity>(key.Partition, key.Row)).Value;
+                var before = await Read();
+                var review = await migration.InspectAsync(key, default);
+                Assert.IsFalse(review.Eligible);
+                Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await migration.PrepareAsync(key, review, default));
+                Assert.AreEqual(before.ETag, (await Read()).ETag);
+            }
+
+            var exact = Key(App, Original);
+            await tables.RawLogin.AddEntityAsync(Merged());
+            var approved = await migration.InspectAsync(exact, default);
+            Assert.IsTrue(approved.Eligible);
+            var replacement = await login.ReadLogin(Original);
+            replacement["Credentials"] = Prior(earlier.AddMinutes(1));
+            await tables.RawLogin.UpdateEntityAsync(replacement, replacement.ETag);
+            var changed = await migration.InspectAsync(exact, default);
+            Assert.IsTrue(changed.Eligible);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await migration.PrepareAsync(exact, approved, default));
+            var user = (await login.Users()).Single();
+            user["RegistrationID"] = Marker;
+            await tables.RawUser.UpdateEntityAsync(user, user.ETag);
+            Assert.IsFalse((await migration.InspectAsync(exact, default)).Eligible);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await migration.PrepareAsync(exact, changed, default));
+            Assert.AreEqual(changed.Version, (await login.ReadLogin(Original)).ETag.ToString());
+            Assert.IsEmpty(login.Channel.Windows);
+        });
+
+    [TestMethod]
     public Task LegacyEmailUnresolvedRowsAndUnrelatedCredentialsRemainUntouched() =>
         Tables.WithTablesAsync(async tables =>
         {
