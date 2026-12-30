@@ -182,8 +182,9 @@ queue, deployed templates and inbox receipt still require a live check.
 The [Server registration](../../src/Niobium.Identity.API.Server/AppLoginRegistration.cs)
 runs after Core registration in the coordinated cutover design. Only the
 isolated tests call `AddAppLogin`. The running Functions worker continues
-to select its existing packaged sender. No new route or deployment setting
-is active.
+to select its existing packaged sender. No new route or sender is active.
+The following ordinary-settings source candidate prepares the inactive
+shared broker; it does not establish deployed settings or activate delivery.
 
 Server references `Niobium.Platform.ServiceBus` 5.0.184, which brings in
 `Niobium.Messaging.ServiceBus` 5.0.184 and matches the existing envelope
@@ -195,10 +196,28 @@ Validate the same settings at startup and on each resolution. Disable SDK
 send retries on this queue so an uncertain send cannot be repeated with an
 outdated remaining lifetime. Notification's later recovery policy is separate.
 
-| Deployment input for each tier | Behavior at cutover |
+| Ordinary infrastructure setting for each tier | Staged behavior (not activation) |
 | --- | --- |
-| `APPSETTING_NOTIFICATIONQUEUEOPTIONS__FULLYQUALIFIEDNAMESPACE` | Supply the matching Notification namespace as a DNS host. Require it even when a default Service Bus namespace exists. The command selects `notifycommand`. |
-| `AzureWebJobsServiceBus__clientId` | Supply the managed identity client GUID separately from Table storage through Bicep as in [Invoicing](https://github.com/niobium-nz/Niobium.Invoicing/blob/13f05b1a7df232e363d1649bdd4f3deb5f3c5333/infra/main.bicep#L52-L65) and [Store](https://github.com/niobium-nz/Niobium.Store/blob/1e705e560a40c04aaeef35ed41d292c40800efa0/infra/main.bicep#L52-L65). Configure the matching queue sender grant. |
+| `NotificationQueueOptions__FullyQualifiedNamespace` | [Main Bicep](../../infra/main.bicep) derives the matching Notification namespace DNS name from the existing naming convention under the same Identity stage/resource guard as the unchanged queue-scoped role. The typed broker requires its own namespace even when a default Service Bus namespace exists. It selects `notifycommand`. |
+| `AzureWebJobsServiceBus__clientId` | The [Function module](../../infra/function-app.bicep) supplies the existing assigned identity's client ID, separately from the Table selector, as in [Invoicing](https://github.com/niobium-nz/Niobium.Invoicing/blob/13f05b1a7df232e363d1649bdd4f3deb5f3c5333/infra/main.bicep#L52-L65) and [Store](https://github.com/niobium-nz/Niobium.Store/blob/422020b99417f72c95ff113644aacd8827f4a398/infra/main.bicep#L52-L65). The existing grant remains on the matching queue for that same assigned identity. |
+
+These two non-secret settings are infrastructure-owned, not GitHub
+environment inputs or vault secrets. Do not supply overriding
+`APPSETTING_` or `APPSETTING_KV_` aliases. The existing deployment
+plan and [settings readback](../../scripts/check_identity_environment.py)
+verify the matching Table and Notification names and values through one
+sanitized management-metadata snapshot. The existing queue check supplies
+the same namespace naming convention and attached workload. No new queue,
+identity or role assignment is needed. The selected package is prepared
+before provisioning, so prepackage still projects the current descriptor
+without requiring the new settings. Only predeploy after provisioning or
+when infrastructure is already staged requires a positive readback of the
+two settings; missing/mismatched settings stop the selected-package upload.
+The [synthetic predeploy fixture](../../scripts/test_identity_environment.py)
+proves that a prior deployment with only Table bindings can prepare its
+package, cannot pass the new predeploy check until the ordinary inputs
+are present, and can then proceed through the fixture gates. This is
+source-only coverage, not an actual provision or send.
 
 The [shared factory](https://github.com/niobium-nz/Niobium/blob/6c217a25f44ab896cb823dc1c93de8e48e0c26be/Niobium.Messaging.ServiceBus/AuthenticationBasedQueueFactory.cs)
 uses `DefaultAzureCredential` with the Service Bus selector. Identity rejects
@@ -213,9 +232,13 @@ with its linked cancellation token. The existing worker issuance limit
 remains shared. The [composition tests](../../src/Niobium.Identity.API.Core.Tests/AppLoginCompositionTests.cs)
 resolve the signed broker without sending. Only a capturing double receives
 a synthetic message. The [Functions bootstrap](../../src/Niobium.Identity.API.Core.Tests/EmailDeliveryCompositionTests.cs)
-also checks separate workload selectors using ordinary settings. These
-checks leave the coordinated client and key-setting transition, deployment
-and independent TEST mailbox receipt open. The
+also checks the staged ordinary inputs in both invented tiers with and
+without the held registration, resolves the typed broker only in the
+held fixture, preserves the descriptor-selected sender, and never starts
+the hosted process or calls a real sender. Separate fixture selectors
+demonstrate the independent configuration paths. These checks leave the
+coordinated client and key-setting transition, actual configuration release,
+writer/route activation and independent TEST mailbox receipt open. The
 [key-cutover requirements](key-cutover-impact.md) do not require preserving
 existing material or migrating existing data.
 

@@ -42,11 +42,13 @@ public sealed class EmailDeliveryCompositionTests
     [TestMethod]
     public async Task Actual_functions_bootstrap_in_a_credential_free_process()
     {
-        const string notificationWorkload = "f0000000-1111-4444-8888-000000000003";
+        static string NotificationWorkload(string tier) => tier == "test"
+            ? "f0000000-1111-4444-8888-000000000003" : "f0000000-1111-4444-8888-000000000004";
+        static string NotificationNamespace(string tier) => $"notification-{tier}.example.invalid";
         const string fixtureKey = "IDENTITY_FUNCTIONS_BOOTSTRAP_FIXTURE";
         const string fixtureDirectoryKey = "IDENTITY_FUNCTIONS_BOOTSTRAP_FIXTURE_DIRECTORY";
         string? fixture = Environment.GetEnvironmentVariable(fixtureKey);
-        if (fixture is "test" or "prod" or "app-login")
+        if (fixture is "test" or "prod" or "app-login-test" or "app-login-prod")
         {
             // MTP may set the working directory to the test assembly directory.
             // Use the parent's explicit private absolute temp directory instead.
@@ -57,8 +59,8 @@ public sealed class EmailDeliveryCompositionTests
             Assert.AreEqual(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath())), absolute,
                 "Isolated fixture directory differs from child temp root.");
             Assert.IsTrue(Directory.Exists(absolute), "Isolated fixture directory is absent.");
-            bool compose = fixture == "app-login";
-            string tier = compose ? "test" : fixture;
+            bool compose = fixture is "app-login-test" or "app-login-prod";
+            string tier = fixture is "test" or "app-login-test" ? "test" : "prod";
             string descriptor = tier == "test" ? TestDescriptor : ProdDescriptor;
             var builder = FunctionsApplication.CreateBuilder([]).ConfigureFunctionsWebApplication();
             builder.AddIdentityAPI(workload => EmailDeliveryDescriptor.Parse(workload, Encoding.UTF8.GetBytes(descriptor)))
@@ -80,6 +82,13 @@ public sealed class EmailDeliveryCompositionTests
                 var configuration = host.Services.GetRequiredService<IConfiguration>();
                 Assert.AreEqual((tier == "test" ? TestWorkload : ProdWorkload).ToString("D"),
                     configuration["AzureWebJobsStorage:clientId"]);
+                // Staging ordinary settings does not register the held broker
+                // or replace the descriptor-selected sender. The invented
+                // selector is distinct from the Table fixture to demonstrate
+                // independent configuration; infrastructure uses its existing
+                // assigned identity for both settings.
+                Assert.AreEqual(NotificationNamespace(tier), configuration["NotificationQueueOptions:FullyQualifiedNamespace"]);
+                Assert.AreEqual(NotificationWorkload(tier), configuration["AzureWebJobsServiceBus:clientId"]);
                 // Construct SDK clients only. No service request or token acquisition.
                 Uri expected = new($"https://data-{tier}.example.invalid/");
                 var read = await tableFactory.CreateClientAsync([DatabasePermissions.Query], "Login");
@@ -96,8 +105,9 @@ public sealed class EmailDeliveryCompositionTests
                     Assert.IsNotNull(broker);
                     Assert.AreSame(typeof(ServiceBusOptions).Assembly, broker.GetType().Assembly);
                     var queue = host.Services.GetRequiredService<IOptions<NotificationQueueOptions>>().Value;
-                    Assert.AreEqual("notification.example.invalid", queue.FullyQualifiedNamespace);
-                    Assert.AreEqual(notificationWorkload, configuration["AzureWebJobsServiceBus:clientId"]);
+                    Assert.AreEqual(NotificationNamespace(tier), queue.FullyQualifiedNamespace);
+                    Assert.IsFalse(queue.EnableInteractiveIdentity);
+                    Assert.AreEqual(0, queue.MaxRetries);
                     Assert.IsNotNull(host.Services.GetRequiredService<InteractiveAppLogin>());
                     Assert.IsNotNull(host.Services.GetRequiredService<Func<CancellationToken, TOTPLoginLifecycle>>()(default));
                 }
@@ -130,9 +140,9 @@ public sealed class EmailDeliveryCompositionTests
         Assert.IsTrue(File.Exists(executable), "Missing installed .NET fixture runtime.");
         string filter = "FullyQualifiedName=" + typeof(EmailDeliveryCompositionTests).FullName
             + "." + nameof(Actual_functions_bootstrap_in_a_credential_free_process);
-        foreach (string scenario in new[] { "test", "prod", "app-login" })
+        foreach (string scenario in new[] { "test", "prod", "app-login-test", "app-login-prod" })
         {
-            string tier = scenario == "app-login" ? "test" : scenario;
+            string tier = scenario is "test" or "app-login-test" ? "test" : "prod";
             string scratch = Path.Combine(Path.GetTempPath(), "identity-bootstrap-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(scratch);
             try
@@ -164,11 +174,10 @@ public sealed class EmailDeliveryCompositionTests
                 start.Environment["TMP"] = scratch;
                 start.Environment["TEMP"] = scratch;
                 start.Environment[fixtureKey] = scenario;
-                if (scenario == "app-login")
-                {
-                    start.Environment["NOTIFICATIONQUEUEOPTIONS__FULLYQUALIFIEDNAMESPACE"] = "notification.example.invalid";
-                    start.Environment["AZUREWEBJOBSSERVICEBUS__CLIENTID"] = notificationWorkload;
-                }
+                // Both legacy-only and held composition cases receive the
+                // staged ordinary inputs, never an actual namespace or identity.
+                start.Environment["NOTIFICATIONQUEUEOPTIONS__FULLYQUALIFIEDNAMESPACE"] = NotificationNamespace(tier);
+                start.Environment["AZUREWEBJOBSSERVICEBUS__CLIENTID"] = NotificationWorkload(tier);
                 start.Environment[fixtureDirectoryKey] = scratch;
                 start.Environment["WEBSITE_SITE_NAME"] = "unfamiliar-fixture";
                 start.Environment["AZURE_FUNCTIONS_ENVIRONMENT"] = tier == "test" ? "Development" : "Production";
