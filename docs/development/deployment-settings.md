@@ -59,14 +59,12 @@ unresolved values. Cached references may outlive a vault update; verify
 effective resolution, not just the existence of a secret. A successful
 ordinary code deployment with provisioning skipped does not establish that
 provision hooks ran, and a GitHub environment secret change need not alter
-the source diff. The owner-required Identity target is synchronization and
-reference refresh once on **every Publish**, including runs with provisioning
-skipped. In provisioned runs retain the shared hook responsibility; for
-skipped provisioning use a verified existing deployment binding, not a value
-or resource from a prior job. A missing or wrong expected binding requires
-reviewed provisioning instead of guessing or widening access. Repeated
-updates can create new secret versions; the target's release evidence must
-make that behavior explicit.
+the source diff. Identity synchronizes the configured inputs and refreshes references on
+**every Publish**, including runs that skip provisioning. The shared
+postprovision hook owns the provisioned path. For an existing deployment
+verify the current site's bindings in the selected subscription before
+writing. Repair a missing or wrong binding through reviewed provisioning.
+Record version creation and resolution separately in the release evidence.
 
 An interrupted sequence can leave part of the intended configuration
 updated. Individual writes are not an atomic multi-setting transaction.
@@ -93,11 +91,13 @@ Ordinary settings still use the environment reader.
 ### What the current workflow writes
 
 The [deployment map](../../config/identity-profile-environments.json) lists
-only the settings owned by the generic writer. The
+the names managed by the generic writer in `vaultSettings`. During the
+transition, `referenceOnlySettings` identifies existing bindings to
+check without writing their keys. The
 [Publish jobs](../../.github/workflows/azure-deploy.yml) retain their existing
 sources and vault names.
 
-| Tier | Inputs to the generic writer during provisioning | Other inputs |
+| Tier | Inputs to the generic writer on each Publish | Other inputs |
 | --- | --- | --- |
 | TEST | None | Signing and password settings still use fixed vault references. |
 | PROD | `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY` and `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE` | The signing public key remains an ordinary setting. This writer has no PROD password input. |
@@ -105,35 +105,50 @@ sources and vault names.
 The two PROD runner inputs read the corresponding GitHub environment
 secrets named `APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY` and
 `APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE`. Keep their
-existing values. An ordinary provision can create new versions. Neither
+existing values. Every PROD Publish creates a new version of each. Neither
 job changes ownership of the [email key](../email-registration.md#operator-setup).
 
-1. Publish excludes the `APPSETTING_KV_` inputs from the package command,
-   including the build and tests, and unsets them before deploying the selected ZIP.
-2. The [preprovision hooks](../../azure.yaml) check the selected environment
-   and validate the full set of vault inputs before
-   [generating parameters](../../infra/scripts/SetAppSettings.ps1).
-   A missing, empty, unexpected or conflicting source stops provisioning.
-3. The [postprovision writer](../../infra/scripts/SetKeyVaultSecrets.ps1)
-   checks the provisioned site and vault names before any write. It sends
-   each value as JSON on Azure CLI standard input and checks the versioned
-   secret ID returned by the vault. A failure can leave earlier writes in
-   place. Stop deployment and reconcile both values with their owners before
-   retrying. A write receipt alone cannot prove the app resolved the new version.
-4. [Cleanup](../../infra/scripts/ClearAppSettings.ps1) restores the original
-   parameters. Publish refuses a pre-existing backup and retries restoration
-   on shell exit if provisioning failed before cleanup. After a forced runner
-   termination or an interrupted standalone provision, inspect the workspace
-   and restore the original file before retrying. Keep temporary files private.
+1. [Publish](../../.github/workflows/azure-deploy.yml) checks the complete set
+   of runner inputs before packaging. A missing input, empty secret, literal
+   reference in a secret input or conflicting alias stops the run. The
+   package command, build, tests and selected ZIP deployment run without
+   `APPSETTING_KV_` inputs.
+2. When provisioning, the [preprovision hooks](../../azure.yaml) repeat
+   validation before [generating parameters](../../infra/scripts/SetAppSettings.ps1).
+   The [postprovision hook](../../infra/scripts/SetKeyVaultSecrets.ps1)
+   checks the fresh site and vault outputs. When provisioning is skipped,
+   Publish calls that script with `-Existing` after the Profile grant check.
+   That path ignores earlier provisioning outputs.
+3. Both paths check the site and vault resource IDs, then compare each
+   versionless binding with the expected vault and secret name. The CLI
+   returns only setting names. A casing variant or a second spelling
+   using `:` in place of `__` blocks the first write. Confirm the mapping
+   before repairing a mismatch.
+4. The hook submits only the managed secrets to the selected vault using
+   Azure CLI standard input. It requests the versioned ID for each write.
+   After all writes succeed it refreshes the site's Key Vault references
+   once and polls the [App Service reference status](https://learn.microsoft.com/rest/api/appservice/web-apps/get-app-setting-key-vault-reference).
+   Each binding must report `Resolved` and an active version. Each managed
+   version must also match its write receipt. For a reference checked
+   without a write this confirms resolution only. It cannot prove which
+   material an individual worker used.
+5. Stop on a partial or uncertain write, a failed refresh or an unconfirmed
+   version. Some versions can already have changed. Reconcile the entire
+   set with the owners before retrying. [Cleanup](../../infra/scripts/ClearAppSettings.ps1)
+   restores the original parameters. Publish refuses a pre-existing backup
+   and retries restoration on shell exit if provisioning failed before
+   cleanup. After a forced termination or interrupted standalone provision,
+   check for a leftover backup and restore it before retrying.
 
 ### Remaining rollout work
 
 [Identity #34](https://github.com/niobium-nz/Niobium.Identity/issues/34) still
-covers the TEST sources, reference refresh and effective version checks.
-Skipping provisioning still skips the generic writer. Before changing
-sources, confirm each environment holds its existing material and exclude
-inherited GitHub defaults. Preserve the password key to keep existing
-logins working. Follow the [environment boundary](../identity-profile-environments.md#rule-environment)
+covers transferring the three TEST references to GitHub environment
+secrets. Confirm the existing material in the correct environment and
+exclude inherited GitHub defaults. Move those names to `vaultSettings`
+with the matching Publish projections and retire the temporary
+reference-only list. Preserve the password key to keep existing logins
+working. Exercise deployed signing and password login separately. Follow the [environment boundary](../identity-profile-environments.md#rule-environment)
 and [delivery process](../pr-approval-handoff.md). The later
 [shared TOTP key change](https://github.com/niobium-nz/Niobium.Identity/issues/49)
 requires a separate handoff. Its [approved Publish mapping](../email-registration.md#delivered-code-key-migration)
@@ -145,6 +160,7 @@ The signing and password sources keep their existing names.
 Run the [hook tests](../../scripts/test_deployment_settings.py) and
 [Publish tests](../../scripts/test_identity_selected_package.py) with fictional
 inputs and PowerShell. They cover parameter content and restoration, package
-isolation, input validation, the CLI request and partial failure. Keep
+isolation, both provisioning paths, a partial write, mismatched bindings,
+refresh failure and stale versions. Keep
 [release evidence](../authentication/rollout-and-acceptance.md) separate
 from these local checks.

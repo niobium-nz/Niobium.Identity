@@ -107,6 +107,7 @@ jobs:
                 echo 'Unexpected parameter backup before Publish.' >&2
                 exit 1
               fi
+              pwsh -NoProfile -File ./infra/scripts/SetKeyVaultSecrets.ps1 -ValidateOnly
               export IDENTITY_SELECTED_PACKAGE_DIR
               IDENTITY_SELECTED_PACKAGE_DIR="$(mktemp -d "${RUNNER_TEMP:?}/identity-selected.XXXXXXXX")"
               export IDENTITY_SELECTED_PACKAGE_AZD
@@ -141,6 +142,7 @@ jobs:
           else
             echo "Skipping azd provision because it was not forced and neither infra/ nor this workflow changed."
             python3 scripts/profile_grants.py --verify
+            pwsh -NoProfile -File ./infra/scripts/SetKeyVaultSecrets.ps1 -Existing
           fi
           unset "${!APPSETTING_KV_@}"
           python3 scripts/email_registration.py --ensure-key

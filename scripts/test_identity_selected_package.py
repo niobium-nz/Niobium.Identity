@@ -427,7 +427,7 @@ if tool == "azd":
         path.write_bytes(b"fictional selected archive bytes")
         record("package")
     elif args == ["provision", "--no-state", "--no-prompt"]:
-        insist(tier != "prod" or os.environ["APPSETTING_KV_EXAMPLE"] == "fictional")
+        insist(os.environ.get("APPSETTING_KV_EXAMPLE") == ("fictional" if tier == "prod" else None))
         record("provision")
         if os.environ.get("FIXTURE_REFUSE") == "provision":
             pathlib.Path("infra").mkdir()
@@ -443,9 +443,15 @@ if tool == "azd":
         raise SystemExit(91)
 elif tool == "pwsh":
     insist(args[:2] == ["-NoProfile", "-File"])
-    insist(args[2:] == ["./infra/scripts/ClearAppSettings.ps1"])
-    insist(pathlib.Path("infra/main.bicepparam.backup").read_text() == "original")
-    record("restore-parameters")
+    if args[2:] == ["./infra/scripts/ClearAppSettings.ps1"]:
+        insist(pathlib.Path("infra/main.bicepparam.backup").read_text() == "original")
+        record("restore-parameters")
+    else:
+        insist(args[2] == "./infra/scripts/SetKeyVaultSecrets.ps1" and args[3:] in (["-ValidateOnly"], ["-Existing"]))
+        insist(os.environ.get("APPSETTING_KV_EXAMPLE") == ("fictional" if tier == "prod" else None))
+        record(args[3])
+        if os.environ.get("FIXTURE_REFUSE") == args[3]:
+            raise SystemExit(19)
 elif tool == "python3":
     if args == ["scripts/profile_grants.py"]:
         record("project-grants")
@@ -481,7 +487,8 @@ else:
         for tier, provision, refuse in (("test", False, None), ("test", True, None),
                                          ("prod", False, None), ("prod", True, None),
                                          ("test", False, "prepare"), ("prod", False, "prepare"),
-                                         ("test", True, "provision"), ("prod", True, "provision"),
+                                         ("test", False, "-ValidateOnly"), ("test", True, "provision"),
+                                         ("prod", False, "-Existing"), ("prod", True, "provision"),
                                          ("prod", True, "existing-backup")):
             with self.subTest(tier=tier, provision=provision, refuse=refuse), tempfile.TemporaryDirectory() as tmp:
                 tmp = Path(tmp).resolve()
@@ -513,8 +520,8 @@ else:
                     self.assertEqual(["project-grants", "project-registration"], events.read_text().splitlines())
                     continue
                 self.assertEqual(19 if refuse else 0, result.returncode, result.stderr)
-                expected = ["project-grants", "project-registration", "prepare", "package", "select"]
-                expected += ["provision", "profile_grants:--reconcile"] if provision else ["profile_grants:--verify"]
+                expected = ["project-grants", "project-registration", "-ValidateOnly", "prepare", "package", "select"]
+                expected += ["provision", "profile_grants:--reconcile"] if provision else ["profile_grants:--verify", "-Existing"]
                 expected += ["email_registration:--ensure-key", "email_registration:--verify",
                              "workflow-predeploy", "deploy", "complete"]
                 if tier == "test":
@@ -523,7 +530,8 @@ else:
                     expected = expected[:expected.index(refuse) + 1]
                 if refuse == "provision":
                     expected.append("restore-parameters")
-                expected.append("cleanup")
+                if refuse != "-ValidateOnly":
+                    expected.append("cleanup")
                 self.assertEqual(expected, events.read_text().splitlines())
 
     def test_current_mandatory_checks_and_hook_order_retained(self):
