@@ -314,9 +314,12 @@ as part of source-only work.
    That path ignores earlier provisioning outputs.
 3. Both paths check the site and vault resource IDs, then compare each
    versionless binding with the expected vault and secret name. The same
-   CLI query returns only setting names and matched reference names,
-   except a single bounded, exact-name, string-typed PROD ordinary public
-   verifier candidate gated by the public PEM labels. Private-labelled
+   CLI query returns only the total row count, setting names and matched
+   reference names, except a single bounded, exact-name, string-typed PROD
+   ordinary public verifier candidate gated by the public PEM labels.
+   The total must be an integer within the verifier's conservative 1–4096
+   row range and equal the projected name count; a missing or null name
+   dropped by JMESPath otherwise hides a row. Private-labelled
    material is excluded. No additional app-settings lookup is needed.
    The hook captures that public candidate in process, uses .NET's public
    PEM import and compares its canonical public components to the

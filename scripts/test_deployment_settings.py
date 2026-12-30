@@ -84,6 +84,8 @@ class DeploymentContractTests(unittest.TestCase):
         self.assertIn("name=='IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY' && type(value)=='string'", hook)
         self.assertIn("length(value)<=`16384`", hook)
         self.assertIn("!contains(value,'PRIVATE KEY')", hook)
+        self.assertIn("total:length(@), names:[].name", hook)
+        self.assertIn("$bindings.total -ne $bindings.names.Count", hook)
         self.assertEqual(1, hook.count("az rest --method put"))
 
 
@@ -125,7 +127,7 @@ elif args[:4] == ["functionapp", "config", "appsettings", "list"]:
     assert opt("output") == "json"
     names = row["vaultSettings"] + row["referenceOnlySettings"]
     conditions = [f"(name=='{n}' && value=='@Microsoft.KeyVault(SecretUri={vault}{n.replace('_','-')}/)')" for n in names]
-    expected = "{names:[].name, matched:[?" + " || ".join(conditions) + "].name"
+    expected = "{total:length(@), names:[].name, matched:[?" + " || ".join(conditions) + "].name"
     is_prod = e["AZURE_ENV_NAME"] == "prod"
     if is_prod:
         expected += (", identityPublicKeys:[?name=='IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY' && "
@@ -174,7 +176,7 @@ elif args[:4] == ["functionapp", "config", "appsettings", "list"]:
     elif fail == "deployed-test-passcode-alias":
         names.append("identityserviceoptions:idtokenprivatekeypasscode")
     elif fail == "malformed-name":
-        names.append(None)
+        names.append(123)
     if fail == "case-alias":
         names.append(names[0].lower())
     elif fail == "colon-alias":
@@ -189,7 +191,31 @@ elif args[:4] == ["functionapp", "config", "appsettings", "list"]:
         matched[0] = "OTHER_SETTING"
     elif fail == "invalid":
         matched = None
-    result = {"names": names + ["OTHER_SETTING"], "matched": matched}
+    # Model the actual list projection: a missing or null name does not
+    # produce a null array entry in JMESPath; the row still counts toward
+    # length(@). Non-null, non-string names remain in the projection.
+    raw_rows = [{"name": name} for name in names + ["OTHER_SETTING"]]
+    if fail == "missing-name":
+        raw_rows.append({})
+    elif fail == "null-name":
+        raw_rows.append({"name": None})
+    result = {"total": len(raw_rows),
+              "names": [row["name"] for row in raw_rows if row.get("name") is not None],
+              "matched": matched}
+    if fail == "total-mismatch":
+        result["total"] -= 1
+    elif fail == "total-missing":
+        del result["total"]
+    elif fail == "total-string":
+        result["total"] = str(result["total"])
+    elif fail == "total-fraction":
+        result["total"] = float(result["total"])
+    elif fail == "total-boolean":
+        result["total"] = True
+    elif fail == "total-overbound":
+        result["total"] = 4097
+    elif fail == "total-zero":
+        result["total"] = 0
     if is_prod:
         result["identityPublicKeys"] = public_keys
     if fail == "unexpected-field":
@@ -396,7 +422,9 @@ class DeploymentHookTests(unittest.TestCase):
 
     def test_deployed_signing_modes_and_public_binding_are_verified_before_any_write(self):
         for stage, row in MAP.items():
-            common = ("symmetric", "symmetric-alias", "malformed-name", "unexpected-field")
+            common = ("symmetric", "symmetric-alias", "malformed-name", "unexpected-field",
+                      "missing-name", "null-name", "total-mismatch", "total-missing",
+                      "total-string", "total-fraction", "total-boolean", "total-overbound", "total-zero")
             additional = (("deployed-test-passcode", "deployed-test-passcode-alias") if stage == "test" else
                           ("public-missing", "public-duplicate", "public-alias", "public-noncanonical",
                            "public-mismatch", "public-filtered", "public-malformed", "public-private-label",

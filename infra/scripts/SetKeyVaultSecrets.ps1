@@ -77,19 +77,21 @@ $references = "https://management.azure.com$siteId/config/configreferences/appse
 # Table readback. Names only for all ordinary/managed settings except the
 # narrowly filtered, bounded PROD ordinary public verifier. It is captured
 # in this process for compatibility; no actual PEM is embedded in the query.
+# A numeric total also counts rows whose null/missing names are omitted by
+# JMESPath's name projection. The bounded counts must agree before writes.
 $conditions = foreach ($name in $requiredNames) {
     $reference = Get-SettingReference $name
     "(name=='$name' && value=='$reference')"
 }
 $projection = ''
-$bindingFields = @('names', 'matched')
+$bindingFields = @('total', 'names', 'matched')
 if ($env:AZURE_ENV_NAME -ceq 'prod') {
     $bindingFields += 'identityPublicKeys'
     $projection = @'
 , identityPublicKeys:[?name=='IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY' && type(value)=='string' && length(value)<=`16384` && contains(value,'-----BEGIN PUBLIC KEY-----') && contains(value,'-----END PUBLIC KEY-----') && !contains(value,'PRIVATE KEY')].value
 '@
 }
-$query = "{names:[].name, matched:[?$($conditions -join ' || ')].name$projection}"
+$query = "{total:length(@), names:[].name, matched:[?$($conditions -join ' || ')].name$projection}"
 $bindingsJson = az functionapp config appsettings list --subscription $subscription `
     --resource-group $row.resourceGroup --name $row.functionApp --only-show-errors --output json `
     --query $query 2>$null
@@ -101,7 +103,10 @@ catch { throw 'Invalid deployed app setting metadata.' }
 finally { $bindingsJson = $null }
 if ($bindings -isnot [System.Collections.IDictionary] -or
     $bindings.names -isnot [array] -or $bindings.matched -isnot [array] -or
-    $bindings.matched.Count -ne $requiredNames.Count) {
+    $bindings.matched.Count -ne $requiredNames.Count -or
+    ($bindings.total -isnot [int] -and $bindings.total -isnot [long]) -or
+    $bindings.total -lt 1 -or $bindings.total -gt 4096 -or
+    $bindings.total -ne $bindings.names.Count) {
     throw 'Invalid or incomplete deployed references. Reconcile before publishing.'
 }
 $observedBindingFields = @($bindings.GetEnumerator() | ForEach-Object { $_.Key })
