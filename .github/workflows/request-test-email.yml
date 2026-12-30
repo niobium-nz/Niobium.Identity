@@ -1,0 +1,35 @@
+name: Request one TEST login email (receipt unverified)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ready:
+        description: 'TEST app login and Notification are ready. Recipient checked the inbox baseline. No other send is pending.'
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  request:
+    if: inputs.ready && github.repository == 'niobium-nz/Niobium.Identity' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    environment: test
+    concurrency:
+      group: identity-test-login-email
+      cancel-in-progress: false
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Request delivery once and leave inbox confirmation to the recipient
+        env:
+          AZURE_ENV_NAME: test
+          AZURE_RESOURCE_GROUP: rg-niobium-identity-test
+          CUSTOM_DOMAIN_NAME: ${{ secrets.CUSTOM_DOMAIN_NAME }}
+          TEST_IDENTITY_APP_ID: ${{ vars.TEST_IDENTITY_APP_ID }}
+          TEST_NOTIFICATION_RECIPIENT: ${{ secrets.TEST_NOTIFICATION_RECIPIENT }}
+        run: python3 -B scripts/request_test_email.py

@@ -167,6 +167,8 @@ class DocumentationTests(unittest.TestCase):
             "DeliveredNotificationCompatibilityTests": ["messaging-reuse", "models"],
             "DeliveredNotificationChannel": ["messaging-reuse"],
             "DeliveredNotificationChannelTests": ["messaging-reuse"],
+            "CI requests one TEST login email": ["messaging-reuse"],
+            "Confirm inbox receipt": ["messaging-reuse"],
             "EmailDeliveryDescriptor": ["email", "messaging-reuse"],
             "StorageTableOptions": ["environment"],
             "Profile grant": [
@@ -200,6 +202,9 @@ class DocumentationTests(unittest.TestCase):
             ".github/workflows/azure-deploy.yml": {"deployment-settings", "environment", "review"},
             "src/Niobium.Identity.API.Core/LegacyEmailMigration.cs": {"models", "repository-reuse", "email"},
             "src/Niobium.Identity.API.Core.Tests/LegacyEmailMigrationTests.cs": {"models", "repository-reuse", "email"},
+            ".github/workflows/request-test-email.yml": {"messaging-reuse", "environment", "review"},
+            "scripts/request_test_email.py": {"messaging-reuse", "environment"},
+            "scripts/test_request_test_email.py": {"messaging-reuse", "environment"},
             "src/Niobium.Identity.API.Core/ProfileRepository.cs": {"repository-reuse", "profile", "reuse-design"},
             "src/Niobium.Identity.API.Core/EmailRegistration.cs": {"repository-reuse", "email"},
             "src/Niobium.Identity.API.Core/Authenticator.cs": {"repository-reuse"},
