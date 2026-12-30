@@ -278,7 +278,10 @@ disposition or User ID from JSON.
   shares the existing UTF-8 verifier and exact username lookup with
   Basic. The JSON credential passes through unchanged, including
   whitespace, Unicode and a literal `PIN:` prefix. Only Basic strips
-  its transport prefix. Require a committed User link under the expected
+  its transport prefix. Both paths now refuse an absent or empty
+  `PASSWORD_HASH_KEY` before any account lookup. The framework maps
+  `InternalError.ServiceUnavailable` to HTTP 503 without naming the
+  missing setting. Require a committed User link under the expected
   app and username key. There is no enrolled authenticator implementation
   in this service. An extra authenticator entry prevents success.
 - Use the [existing domain](../../src/Niobium.Identity.API.Core/AuthenticationDomain.cs)
@@ -332,7 +335,10 @@ and malformed JSON fail before any login action.
 
 Every response uses `Cache-Control: no-store`. Only a verified issuance
 can attach an assertion. Shared typed repository errors propagate to
-the existing Functions middleware. The [HTTP tests](../../src/Niobium.Identity.API.Core.Tests/AppLoginHttpTests.cs)
+the existing Functions middleware. When a provider times out independently
+of the caller, return 503 without retrying the operation. Preserve caller
+cancellation, including a request aborted during an account lookup.
+The [HTTP tests](../../src/Niobium.Identity.API.Core.Tests/AppLoginHttpTests.cs)
 exercise actual request streams, response headers, no-effect validation,
 throttling, failed delivery and cancellation.
 

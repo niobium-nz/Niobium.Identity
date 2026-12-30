@@ -3,6 +3,9 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Niobium.Platform;
 
 namespace Niobium.Identity.API.Core.Tests;
 
@@ -133,6 +136,69 @@ public sealed partial class TOTPLoginLifecycleTests
         fixture.Calls.Clear();
         await Expect(fixture, Post(UsernameBody(true, reverse: true)), 401);
         CollectionAssert.AreEqual(new[] { "password", "account" }, fixture.Calls);
+    }
+
+    [TestMethod]
+    public async Task AppLoginHttpProviderTimeoutDuringUsernameEmailAndBearerReadsIsUnavailable()
+    {
+        using var issuer = IsolatedIssuer();
+        using LoginIssuer fixture = new(issuer);
+        var signed = await fixture.SignIn();
+        Assert.IsNotNull(signed.Assertion);
+        fixture.Calls.Clear();
+        fixture.Logins.Setup(l => l.RetrieveAsync(UsernamePartition, Login.BuildRowKey(FixtureUsername), null,
+            It.IsAny<CancellationToken>())).ThrowsAsync(new TaskCanceledException());
+        await Expect(fixture, Post(UsernameBody()), 503);
+
+        fixture.Users.Setup(u => u.RetrieveAsync(User.BuildPartitionKey(Candidate), User.BuildRowKey(Candidate),
+            null, It.IsAny<CancellationToken>())).ThrowsAsync(new OperationCanceledException());
+        fixture.Email.Active();
+        await Expect(fixture, Post(EmailBody(true)), 503);
+        await Expect(fixture, Post(null, "Bearer " + signed.Assertion), 503);
+        Assert.IsEmpty(fixture.Calls);
+        Assert.IsEmpty(fixture.Email.Channel.Windows);
+    }
+
+    [TestMethod]
+    public async Task AppLoginHttpCallerCancellationDuringPasswordReadIsPropagated()
+    {
+        using var issuer = IsolatedIssuer();
+        using LoginIssuer fixture = new(issuer);
+        using var caller = new CancellationTokenSource();
+        fixture.Logins.Setup(l => l.RetrieveAsync(UsernamePartition, Login.BuildRowKey(FixtureUsername), null,
+            caller.Token)).Callback(() => caller.Cancel()).ThrowsAsync(new OperationCanceledException(caller.Token));
+        var request = Post(UsernameBody());
+        await Assert.ThrowsAsync<OperationCanceledException>(() => AppLoginHttp.AuthenticateAsync(request,
+            App, fixture.Subject, fixture.Email.NewWorker(), caller.Token));
+        Assert.IsEmpty(request.HttpContext.Response.Headers.Authorization);
+        Assert.IsEmpty(fixture.Calls);
+    }
+
+    [TestMethod]
+    public async Task AppLoginHttpMissingPasswordConfigurationUsesSharedUnavailableResponse()
+    {
+        using var issuer = IsolatedIssuer();
+        using LoginIssuer fixture = new(issuer);
+        var middleware = new ErrorHandlingMiddleware(NullLogger<ErrorHandlingMiddleware>.Instance);
+        foreach (string? key in new string?[] { null, "" })
+        {
+            fixture.Settings.Setup(c => c.GetSettingAsStringAsync(
+                PasswordLoginRequestHandler.SETTING_PASSWORD_HASH_KEY, true)).ReturnsAsync(key);
+            var request = Post(UsernameBody());
+            HttpResponse response = request.HttpContext.Response;
+            using var content = new MemoryStream();
+            response.Body = content;
+            await middleware.InvokeAsync(request.HttpContext, context =>
+                AppLoginHttp.AuthenticateAsync(context.Request, App, fixture.Subject, fixture.Email.NewWorker(), default));
+            Assert.AreEqual(503, response.StatusCode);
+            Assert.AreEqual("no-store", response.Headers.CacheControl.ToString());
+            Assert.IsEmpty(response.Headers.Authorization);
+            Assert.IsEmpty(response.Headers.WWWAuthenticate);
+            string text = Encoding.UTF8.GetString(content.ToArray());
+            Assert.IsFalse(text.Contains(PasswordLoginRequestHandler.SETTING_PASSWORD_HASH_KEY, StringComparison.Ordinal));
+            Assert.IsFalse(text.Contains(FixturePassword, StringComparison.Ordinal));
+        }
+        Assert.IsEmpty(fixture.Calls);
     }
 
     [TestMethod]

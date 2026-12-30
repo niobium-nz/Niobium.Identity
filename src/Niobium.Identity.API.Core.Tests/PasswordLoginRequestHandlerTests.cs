@@ -61,6 +61,20 @@ namespace Niobium.Identity.API.Core.Tests
         }
 
         [TestMethod]
+        [DataRow(null)]
+        [DataRow("")]
+        public async Task HandleAsync_MissingPasswordSetting_ReportsUnavailableBeforeLookup(string? key)
+        {
+            configurationMock.Setup(x => x.GetSettingAsStringAsync(PasswordLoginRequestHandler.SETTING_PASSWORD_HASH_KEY, true))
+                .ReturnsAsync(key);
+            var error = await Assert.ThrowsAsync<ApplicationException>(() => subject.HandleAsync(
+                AuthenticationScheme.BasicLoginScheme, $"{Guid.NewGuid():D}|test-user", "PIN:synthetic", null));
+            Assert.AreEqual(InternalError.ServiceUnavailable, error.ErrorCode);
+            Assert.IsNull(error.InternalMessage);
+            repositoryMock.VerifyNoOtherCalls();
+        }
+
+        [TestMethod]
         public async Task HandleAsync_LoginNotFound_ThrowsAuthenticationRequiredException()
         {
             // Arrange

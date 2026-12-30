@@ -40,7 +40,7 @@ namespace Niobium.Identity.API
             string? key = await configuration.GetSettingAsStringAsync(SETTING_PASSWORD_HASH_KEY);
             cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrEmpty(key))
-                throw new InvalidOperationException("Password verification is not configured.");
+                throw new ApplicationException(InternalError.ServiceUnavailable);
             string hash = HMACSHA256.HashData(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(password)).ToHex();
             Login? login = await repository.Value.RetrieveAsync(Login.BuildPartitionKey(AuthenticationKind.Username, app.ToKey()),
                 Login.BuildRowKey(username), cancellationToken: cancellationToken);

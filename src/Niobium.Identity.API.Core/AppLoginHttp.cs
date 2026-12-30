@@ -19,6 +19,21 @@ internal static class AppLoginHttp
         var response = request.HttpContext.Response;
         response.Headers.CacheControl = "no-store";
         cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            return await DispatchAsync(request, application, login, email, cancellationToken);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested &&
+            !request.HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            // A provider may time out independently of the caller. Never retry a possible write.
+            return new StatusCodeResult(StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+
+    private static async Task<IActionResult> DispatchAsync(HttpRequest request, Guid application,
+        InteractiveAppLogin login, TOTPLoginLifecycle email, CancellationToken cancellationToken)
+    {
         var headers = request.Headers;
         if (application == Guid.Empty || !HttpMethods.IsPost(request.Method) || request.QueryString.HasValue ||
             headers.ContainsKey(Constants.IDTokenHeaderKey) || headers.ContainsKey("Content-Encoding") ||
