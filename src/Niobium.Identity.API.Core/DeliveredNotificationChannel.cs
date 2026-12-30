@@ -5,7 +5,7 @@ using Niobium.Notification;
 
 namespace Niobium.Identity.API;
 
-/// <summary>Held, unregistered email adapter to the existing neutral outgoing broker.</summary>
+/// <summary>App-scoped email adapter to the existing neutral outgoing broker.</summary>
 /// <remarks>This boundary receives an already established business window and a supplied transient string.
 /// It generates or verifies no proof, does not authorize an application, and never registers a real broker.
 /// A confirmed enqueue is distinct from actual delivery.</remarks>
@@ -14,7 +14,7 @@ internal sealed class DeliveredNotificationChannel : IDeliveredLoginChannel
     private readonly IMessagingBroker<NotifyCommand> broker;
     private readonly TimeProvider clock;
 
-    internal DeliveredNotificationChannel(IMessagingBroker<NotifyCommand> broker, TimeProvider clock)
+    public DeliveredNotificationChannel(IMessagingBroker<NotifyCommand> broker, TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(broker);
         ArgumentNullException.ThrowIfNull(clock);

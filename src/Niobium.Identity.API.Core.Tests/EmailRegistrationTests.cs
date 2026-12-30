@@ -97,7 +97,7 @@ public sealed class EmailRegistrationTests
         var options = Settings();
         Guid other = Guid.NewGuid();
         options.SelfRegistrationLimitPerMinute = 1;
-        using EmailRegistrationPolicy policy = new(Options.Create(options));
+        using DeliveredLoginProofPolicy policy = new(Options.Create(options));
         EmailRegistration service = new(new(() => throw new AssertFailedException()),
             new(() => throw new AssertFailedException()), new Transport(true), new(true), policy, new Clock());
         Assert.IsNotNull(policy.KeyFor(other));
@@ -152,7 +152,7 @@ public sealed class EmailRegistrationTests
             // A pre-registration Login has neither challenge nor registration fields.
             await loginTable.AddEntityAsync(new TableEntity(partition, original) { ["User"] = previous });
             await users.CreateAsync(new User { Prefix = User.BuildPartitionKey(previous), ID = previous });
-            using EmailRegistrationPolicy policy = new(Options.Create(Settings()));
+            using DeliveredLoginProofPolicy policy = new(Options.Create(Settings()));
             Transport sender = new(inspect);
             EmailRegistration service = new(new(() => logins), new(() => users), sender, new(inspect), policy, new Clock());
 
@@ -189,7 +189,7 @@ public sealed class EmailRegistrationTests
         => WithLoginTablesAsync(async (logins, users, loginTable, _) =>
         {
             Guid app = Guid.NewGuid();
-            using EmailRegistrationPolicy policy = new(Options.Create(Settings()));
+            using DeliveredLoginProofPolicy policy = new(Options.Create(Settings()));
             EmailRegistration service = new(new(() => logins), new(() => users), new Transport(true), new(true), policy, new Clock());
             const string submitted = "person@EXAMPLE.INVALID";
             var issued = await service.RequestAsync(app, submitted, default);
@@ -210,7 +210,7 @@ public sealed class EmailRegistrationTests
             string email = synthetic ? $"ivt-{Guid.NewGuid():N}@test.invalid" : Address;
             string rowKey = synthetic ? "synthetic|" + email : email;
             Guid app = Guid.NewGuid(), other = Guid.NewGuid();
-            using EmailRegistrationPolicy policy = new(Options.Create(Settings()));
+            using DeliveredLoginProofPolicy policy = new(Options.Create(Settings()));
             Transport sender = new(inspect);
             Clock clock = new();
             EmailRegistration service = new(new(() => logins), new(() => users), sender, new(inspect), policy, clock);
@@ -304,7 +304,7 @@ public sealed class EmailRegistrationTests
         {
             Guid first = Guid.NewGuid(), second = Guid.NewGuid();
             string mailbox = $"ivt-{Guid.NewGuid():N}@test.invalid";
-            using EmailRegistrationPolicy policy = new(Options.Create(Settings()));
+            using DeliveredLoginProofPolicy policy = new(Options.Create(Settings()));
             Transport sender = new(test: true);
             EmailRegistration registration = new(new(() => logins), new(() => users), sender, new(true), policy, new Clock());
             EmailChallenges challenges = new(registration);

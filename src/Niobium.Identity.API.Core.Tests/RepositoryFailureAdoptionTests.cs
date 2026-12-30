@@ -36,7 +36,7 @@ public sealed class RepositoryFailureAdoptionTests
         public Mock<IRepository<Login>> Logins { get; } = new(MockBehavior.Strict);
         public Mock<IRepository<User>> Users { get; } = new(MockBehavior.Strict);
         public Mock<IEmailCodeSender> Sender { get; } = new(MockBehavior.Strict);
-        public EmailRegistrationPolicy Policy { get; } = new(Options.Create(new IdentityAPIOptions
+        public DeliveredLoginProofPolicy Policy { get; } = new(Options.Create(new IdentityAPIOptions
         {
             EmailCodeKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
             SelfRegistrationLimitPerMinute = 100,

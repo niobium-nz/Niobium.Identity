@@ -1,5 +1,4 @@
 using System.Threading.RateLimiting;
-using Microsoft.Extensions.Options;
 
 namespace Niobium.Identity.API;
 
@@ -21,39 +20,13 @@ public interface IEmailRegistration
     Task<Guid?> VerifyAsync(Guid application, string email, Guid challenge, string code, CancellationToken cancellationToken);
 }
 
-internal sealed class EmailRegistrationPolicy(IOptions<IdentityAPIOptions> configuration) : IDisposable
-{
-    private readonly FixedWindowRateLimiter? limiter = configuration.Value.SelfRegistrationLimitPerMinute is > 0 and <= 1000
-        ? new(new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = configuration.Value.SelfRegistrationLimitPerMinute,
-            QueueLimit = 0,
-            Window = TimeSpan.FromMinutes(1),
-            AutoReplenishment = true,
-        }) : null;
-
-    public byte[]? KeyFor(Guid app)
-    {
-        // Email challenges are independent of Profile workloads. The app scopes
-        // the Login key and the verification code even for the first sign-up.
-        byte[] key = new byte[32];
-        return limiter != null && app != Guid.Empty
-            && configuration.Value.EmailCodeKey is { Length: 44 } value
-            && Convert.TryFromBase64String(value, key, out int size) && size == key.Length
-            && key.Distinct().Count() > 1 ? key : null;
-    }
-
-    public RateLimitLease? Acquire() => limiter?.AttemptAcquire();
-    public void Dispose() => limiter?.Dispose();
-}
-
 /// <summary>Consume a verification attempt with an exact ETag before creating or returning a user.</summary>
 internal sealed class EmailRegistration(
     Lazy<IRepository<Login>> logins,
     Lazy<IRepository<User>> users,
     IEmailCodeSender sender,
     EmailChallengeStoragePolicy storage,
-    EmailRegistrationPolicy policy,
+    DeliveredLoginProofPolicy policy,
     TimeProvider clock) : IEmailRegistration
 {
     public async Task<EmailChallengeResult> RequestAsync(Guid application, string? email, CancellationToken cancellationToken)
