@@ -383,3 +383,61 @@ isolation, both provisioning paths, a partial write, mismatched bindings,
 refresh failure and stale versions. Keep
 [release evidence](../authentication/rollout-and-acceptance.md) separate
 from these local checks.
+
+### Fresh production signing setup when the old passphrase is unavailable
+
+Do not recover or copy the old passphrase. A different passphrase by itself
+does not open the existing encrypted private key. This is one coordinated
+setup, not a key-rotation service or a migration of stored users.
+
+1. **Prepare, without activating.** In the approved production secret-management
+   process, generate one fresh production-only signing pair and a matching
+   new passphrase. Keep the private key encrypted, retain the new material
+   securely, and stage only the encrypted private key and passphrase under
+   the two **renamed** `APPSETTING_KV_` GitHub `prod` environment secrets
+   listed above. First recheck *both* renamed entries by name and all
+   queued, running or eligible releases that could consume them. Obtain
+   authorization for the exact replacement of each existing entry; GitHub
+   cannot reveal the previous values. Staging does not itself deploy, but
+   a release could consume these inputs. Do not change the old names used by
+   current main, delete vault versions, or send private material in Git,
+   logs, or chat.
+2. **Prepare the public verifier.** Supply the public half as the ordinary
+   `APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY` in the reviewed
+   Identity PROD workflow. Its current default is committed; changing
+   only the two secrets would leave the old public key in place. Inventory
+   the authorized consumers before releasing. Invoicing's
+   [PROD workflow](https://github.com/niobium-nz/Niobium.Invoicing/blob/6041b35a94384bb2188c74906f1fd3b59f67b300/.github/workflows/azure-deploy.yml#L637-L705)
+   supplies `IDENTITY_ASSERTION_PUBLIC_KEY`; its
+   [deployment mapping](https://github.com/niobium-nz/Niobium.Invoicing/blob/6041b35a94384bb2188c74906f1fd3b59f67b300/scripts/deployment_identity.py#L95-L137)
+   reads this GitHub `prod` **environment variable**, not a secret,
+   and sets the effective verifier on the configured sign-in path. Supply
+   multiline SubjectPublicKeyInfo (`PUBLIC KEY`) PEM with real line breaks;
+   do not copy the compact Identity workflow literal verbatim. Inspect
+   any path that retains Invoicing's configured fallback separately. A
+   source default is not evidence of effective trust. No relying service
+   needs the private key or passphrase.
+3. **Prove the match before switching.** Use the protected pre-write signing
+   check in its isolated, authorized validation-only mode to validate the
+   intended encrypted private key, passphrase and ordinary public half. Do
+   not open a PR or run full Publish merely for this check: after validation
+   succeeds those flows continue to provision or write vault values. An
+   independent check must match that same public
+   half with each intended consumer verifier; compare the canonical public
+   key bytes (or their SHA-256 fingerprints), not PEM whitespace or names.
+   Share only the match result and revision. Check TEST separately with its
+   own material before the PR deployment. Source CI alone proves none of
+   these environment matches.
+4. **Release together and verify.** Agree the production change window and
+   the issuer/consumer deployment order before merging: a change at only
+   one end can temporarily break sign-in. Avoid intervening releases that
+   could pick up a staged public setting early. Where simultaneous pickup
+   is unavailable, plan for a sign-in interruption rather than disabling
+   signature, issuer, or audience validation. Exercise sign-in only in the
+   isolated TEST fixture. Verify the production release and its effective
+   issuer/consumer settings read-only; do not use a production login,
+   send email or write application data as a smoke test. Old assertions may
+   require a fresh sign-in by the user. If a prerequisite or check fails,
+   stop and use an independently verified recovery plan. A code revert
+   alone does not restore an earlier vault version; do not promise
+   rollback that depends on knowing the missing passphrase.
