@@ -9,17 +9,9 @@ import time
 from check_identity_environment import BoundaryError, POLICY, check_plan, require
 from email_delivery_resource_binding import guid
 
-PHASES = (
-    "raw-authority", "builder", "web", "composed-authority", "descriptor",
-    "registration", "middleware", "host-build", "host-run",
-)
 FIXED_MARKERS = {
-    **{"IdentityBootstrapV1:" + phase: phase for phase in PHASES},
-    "Identity host and Table authority do not match the retained deployment.": "existing-host-authority",
-    "Identity deployment environment and Function App do not match.": "existing-host-site",
-    "Identity Table configuration does not match the hosted environment.": "existing-table-route",
-    "Identity email delivery configuration does not match the deployed authority.": "existing-descriptor",
-    "Identity delivery authority changed during composition.": "existing-composition",
+    "Invalid Identity Table configuration.": "table-configuration",
+    "Identity email delivery configuration does not match the deployed authority.": "descriptor",
     "No job functions found.": "functions-not-found",
     "No HTTP routes mapped": "http-routes-not-mapped",
 }

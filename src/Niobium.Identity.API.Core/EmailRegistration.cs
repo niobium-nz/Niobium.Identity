@@ -1,6 +1,4 @@
-using System.Net;
 using System.Threading.RateLimiting;
-using Azure;
 using Microsoft.Extensions.Options;
 
 namespace Niobium.Identity.API;
@@ -15,7 +13,7 @@ public interface IEmailCodeSender
 }
 
 // Storage ownership and legacy synthetic-key compatibility are independent of delivery.
-internal sealed record EmailChallengeStoragePolicy(bool Inspect);
+public sealed record EmailChallengeStoragePolicy(bool Inspect);
 
 public interface IEmailRegistration
 {
@@ -111,10 +109,6 @@ internal sealed class EmailRegistration(
             await sender.SendAsync(application, mailbox, pending.Challenge, code, cancellationToken);
             return new(EmailChallengeStatus.Accepted, pending.Challenge);
         }
-        catch (Exception error) when (Conflict(error))
-        {
-            return new(EmailChallengeStatus.Limited);
-        }
         catch (Exception error) when (DependencyFailure(error, cancellationToken))
         {
             return new(EmailChallengeStatus.Unavailable);
@@ -149,7 +143,7 @@ internal sealed class EmailRegistration(
                 return null;
             return await ResolveUserAsync(stored, cancellationToken);
         }
-        catch (Exception error) when (Conflict(error) || DependencyFailure(error, cancellationToken))
+        catch (Exception error) when (DependencyFailure(error, cancellationToken))
         {
             return null;
         }
@@ -186,7 +180,7 @@ internal sealed class EmailRegistration(
                 await users.Value.CreateAsync(new User { Prefix = prefix, ID = login.User, RegistrationID = registration },
                     replaceIfExist: false, cancellationToken: cancellationToken);
             }
-            catch (Exception error) when (Conflict(error) || error is RepositoryFailureException
+            catch (RepositoryFailureException error) when (error is
                 { Kind: RepositoryFailureKind.AlreadyExists, WriteOutcome: RepositoryWriteOutcome.NotCommitted })
             {
                 // A prior attempt can commit User before the Login update. Never claim a different user.
@@ -213,10 +207,8 @@ internal sealed class EmailRegistration(
     }
 
     private static bool HasVersion(string? value) => !String.IsNullOrWhiteSpace(value) && value != "*";
-    private static bool Conflict(Exception error) => error is RequestFailedException { Status: 409 or 412 }
-        or HttpRequestException { StatusCode: HttpStatusCode.Conflict or HttpStatusCode.PreconditionFailed };
 
     private static bool DependencyFailure(Exception error, CancellationToken token) =>
-        error is RequestFailedException or HttpRequestException or IOException or TimeoutException
+        error is IOException or TimeoutException
         || (error is OperationCanceledException && !token.IsCancellationRequested);
 }

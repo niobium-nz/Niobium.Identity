@@ -1,6 +1,4 @@
-using System.Net;
 using System.Text.Json;
-using Azure;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
@@ -31,15 +29,8 @@ namespace Niobium.Identity.API.Server
                 return new BearerForbidResult();
             }
 
-            Dictionary<string, object>? profile;
-            try
-            {
-                profile = await repo.FindAsync(tenant, user, cancellationToken);
-            }
-            catch (Exception error) when (error is RequestFailedException or HttpRequestException)
-            {
-                return new StatusCodeResult(StatusCodes.Status503ServiceUnavailable);
-            }
+            var profile = await repo.RetrieveAsync(tenant.ToString("D"), user.ToString("D"),
+                cancellationToken: cancellationToken);
             if (profile == null)
             {
                 return new NotFoundResult();
@@ -98,90 +89,62 @@ namespace Niobium.Identity.API.Server
             if (profile == null)
                 return new BadRequestResult();
 
-            profile[nameof(EntityKeyKind.PartitionKey)] = tenant.ToString();
-            profile[nameof(EntityKeyKind.RowKey)] = user.ToString();
-            try
+            string partitionKey = tenant.ToString("D");
+            string rowKey = user.ToString("D");
+            if (create)
             {
-                if (create)
-                {
-                    // A single Table Add arbitrates simultaneous registrations. Never replace a winner.
-                    try
-                    {
-                        await repo.CreateAsync(profile, replaceIfExist: false, cancellationToken: cancellationToken);
-                    }
-                    catch (RepositoryFailureException failure) when (failure is
-                        { Kind: RepositoryFailureKind.AlreadyExists, WriteOutcome: RepositoryWriteOutcome.NotCommitted })
-                    {
-                        return new StatusCodeResult(StatusCodes.Status412PreconditionFailed);
-                    }
-                    return new StatusCodeResult(StatusCodes.Status201Created);
-                }
-
-                Dictionary<string, object>? existing;
+                profile[nameof(EntityKeyKind.PartitionKey)] = partitionKey;
+                profile[nameof(EntityKeyKind.RowKey)] = rowKey;
+                // A single Table Add arbitrates simultaneous registrations. Never replace a winner.
                 try
                 {
-                    // The authority may inspect the exact target after authorizing this WRITE.
-                    // It does not confer external read access on a write-only workload.
-                    existing = await repo.FindAsync(tenant, user, cancellationToken);
-                }
-                catch (Exception error) when (error is RequestFailedException or HttpRequestException)
-                {
-                    return new StatusCodeResult(StatusCodes.Status503ServiceUnavailable);
-                }
-                if (existing == null)
-                    return new NotFoundResult();
-                if (!TryGetStoredBusinessNames(existing, out Dictionary<string, string> storedNames))
-                    return new ConflictResult();
-                if (!existing.TryGetValue(Database.StorageTable.Constants.AzureTableETagKey, out object? storedTag)
-                    || storedTag is not string observedTag || String.IsNullOrWhiteSpace(observedTag) || observedTag == "*")
-                    return new StatusCodeResult(StatusCodes.Status503ServiceUnavailable);
-                if (profile.TryGetValue(nameof(EntityKeyKind.ETag), out object? requestedTag)
-                    && !String.Equals(requestedTag as string, observedTag, StringComparison.Ordinal))
-                    return new StatusCodeResult(StatusCodes.Status412PreconditionFailed);
-
-                Dictionary<string, object> merge = new(StringComparer.Ordinal);
-                foreach (KeyValuePair<string, object> field in profile)
-                {
-                    if (field.Key is nameof(EntityKeyKind.PartitionKey) or nameof(EntityKeyKind.RowKey) or nameof(EntityKeyKind.ETag))
-                        continue;
-                    // Existing logical fields retain their exact persisted spelling. New fields
-                    // keep the authority-defined submitted name; this is not a row migration.
-                    merge.Add(storedNames.TryGetValue(field.Key, out string? storedName) ? storedName : field.Key, field.Value);
-                }
-                merge[nameof(EntityKeyKind.PartitionKey)] = tenant.ToString("D");
-                merge[nameof(EntityKeyKind.RowKey)] = user.ToString("D");
-                // A concurrent first write of another spelling must never win together with
-                // this merge against the same observed row. No wildcard/unchecked update.
-                merge[nameof(EntityKeyKind.ETag)] = observedTag;
-                try
-                {
-                    await repo.UpdateAsync(merge, preconditionCheck: true, mergeIfExists: true, cancellationToken: cancellationToken);
+                    await repo.CreateAsync(profile, replaceIfExist: false, cancellationToken: cancellationToken);
                 }
                 catch (RepositoryFailureException failure) when (failure is
-                    { Kind: RepositoryFailureKind.StaleVersion, WriteOutcome: RepositoryWriteOutcome.NotCommitted })
+                    { Kind: RepositoryFailureKind.AlreadyExists, WriteOutcome: RepositoryWriteOutcome.NotCommitted })
                 {
                     return new StatusCodeResult(StatusCodes.Status412PreconditionFailed);
                 }
-                return new OkResult();
+                return new StatusCodeResult(StatusCodes.Status201Created);
             }
-            catch (RequestFailedException e) when (!create && e.Status == StatusCodes.Status404NotFound)
-            {
+
+            // A write grant permits this internal read of the exact target only.
+            var existing = await repo.RetrieveAsync(partitionKey, rowKey, cancellationToken: cancellationToken);
+            if (existing == null)
                 return new NotFoundResult();
+            if (!TryGetStoredBusinessNames(existing, out Dictionary<string, string> storedNames))
+                return new ConflictResult();
+            if (!existing.TryGetValue(Database.StorageTable.Constants.AzureTableETagKey, out object? storedTag)
+                || storedTag is not string observedTag || String.IsNullOrWhiteSpace(observedTag) || observedTag == "*")
+                return new StatusCodeResult(StatusCodes.Status503ServiceUnavailable);
+            if (profile.TryGetValue(nameof(EntityKeyKind.ETag), out object? requestedTag)
+                && !String.Equals(requestedTag as string, observedTag, StringComparison.Ordinal))
+                return new StatusCodeResult(StatusCodes.Status412PreconditionFailed);
+
+            Dictionary<string, object> merge = new(StringComparer.Ordinal);
+            foreach (KeyValuePair<string, object> field in profile)
+            {
+                if (field.Key is nameof(EntityKeyKind.PartitionKey) or nameof(EntityKeyKind.RowKey) or nameof(EntityKeyKind.ETag))
+                    continue;
+                // Existing logical fields retain their exact persisted spelling. New fields
+                // keep the authority-defined submitted name; this is not a row migration.
+                merge.Add(storedNames.TryGetValue(field.Key, out string? storedName) ? storedName : field.Key, field.Value);
             }
-            catch (RequestFailedException e) when (e.Status == StatusCodes.Status412PreconditionFailed
-                || (create && e.Status == StatusCodes.Status409Conflict))
+            merge[nameof(EntityKeyKind.PartitionKey)] = partitionKey;
+            merge[nameof(EntityKeyKind.RowKey)] = rowKey;
+            // A concurrent first write of another spelling must never win together with
+            // this merge against the same observed row. No wildcard/unchecked update.
+            merge[nameof(EntityKeyKind.ETag)] = observedTag;
+            try
+            {
+                await repo.UpdateAsync(merge, preconditionCheck: true, mergeIfExists: true, cancellationToken: cancellationToken);
+            }
+            catch (RepositoryFailureException failure) when (failure is
+                { Kind: RepositoryFailureKind.StaleVersion, WriteOutcome: RepositoryWriteOutcome.NotCommitted })
             {
                 return new StatusCodeResult(StatusCodes.Status412PreconditionFailed);
             }
-            catch (HttpRequestException e) when (!create && e.StatusCode == HttpStatusCode.NotFound)
-            {
-                return new NotFoundResult();
-            }
-            catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.PreconditionFailed
-                || (create && e.StatusCode == HttpStatusCode.Conflict))
-            {
-                return new StatusCodeResult(StatusCodes.Status412PreconditionFailed);
-            }
+            return new OkResult();
         }
 
         private static bool TryGetStoredBusinessNames(Dictionary<string, object> profile,

@@ -327,7 +327,7 @@ public sealed class RepositoryFailureAdoptionTests
     }
 
     [TestMethod]
-    public async Task Profile_lookup_uses_signed_strict_point_read_only_when_the_factory_is_opted_in()
+    public async Task Profile_inherits_strict_point_read_and_preserves_keys_and_ETag()
     {
         Guid app = Guid.NewGuid(), user = Guid.NewGuid();
         int requests = 0;
@@ -343,15 +343,15 @@ public sealed class RepositoryFailureAdoptionTests
                 _ => throw new InvalidOperationException("Unexpected fictional request"),
             });
         });
-        var found = await fixture.Repository.FindAsync(app, user, CancellationToken.None);
+        var found = await fixture.Repository.RetrieveAsync(app.ToString("D"), user.ToString("D"));
         Assert.IsNotNull(found);
         Assert.AreEqual("fictional-value", found["Name"]);
         Assert.AreEqual(app.ToString("D"), found["PartitionKey"]);
         Assert.AreEqual(user.ToString("D"), found["RowKey"]);
         Assert.AreEqual("W/\"fixture\"", found[Database.StorageTable.Constants.AzureTableETagKey]);
-        Assert.IsNull(await fixture.Repository.FindAsync(app, user, CancellationToken.None));
+        Assert.IsNull(await fixture.Repository.RetrieveAsync(app.ToString("D"), user.ToString("D")));
         var failure = await Assert.ThrowsAsync<RepositoryFailureException>(() =>
-            fixture.Repository.FindAsync(app, user, CancellationToken.None));
+            fixture.Repository.RetrieveAsync(app.ToString("D"), user.ToString("D")));
         Assert.AreEqual(RepositoryFailureKind.Unavailable, failure.Kind);
         Assert.AreEqual(RepositoryWriteOutcome.NotApplicable, failure.WriteOutcome);
         fixture.Factory.Verify(f => f.CreateClientAsync(
@@ -394,22 +394,30 @@ public sealed class RepositoryFailureAdoptionTests
     }
 
     [TestMethod]
-    public async Task Profile_legacy_factory_retains_exact_key_query()
+    public async Task Profile_inherited_read_confirms_ambiguous_absence_on_the_same_partition()
     {
-        Guid app = Guid.NewGuid(), user = Guid.NewGuid();
+        string app = Guid.NewGuid().ToString("D"), user = Guid.NewGuid().ToString("D");
         int requests = 0;
         using TypedProfileStorageFixture fixture = new((request, _) =>
         {
-            requests++;
             Assert.AreEqual(HttpMethod.Get, request.Method);
-            StringAssert.Contains(WebUtility.UrlDecode(request.RequestUri!.Query), "$filter=");
+            if (++requests == 1)
+            {
+                StringAssert.Contains(WebUtility.UrlDecode(request.RequestUri!.AbsolutePath), $"PartitionKey='{app}',RowKey='{user}'");
+                return Task.FromResult(TypedProfileStorageFixture.Error(HttpStatusCode.NotFound, "ResourceNotFound"));
+            }
+            string query = WebUtility.UrlDecode(request.RequestUri!.Query);
+            StringAssert.Contains(query, $"PartitionKey eq '{app}'");
+            StringAssert.Contains(query, $"RowKey eq '{user}'");
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent("""{"value":[]}""", Encoding.UTF8, "application/json"),
             });
-        }, semantic: false);
-        Assert.IsNull(await fixture.Repository.FindAsync(app, user, CancellationToken.None));
-        Assert.AreEqual(1, requests);
+        });
+        Assert.IsNull(await fixture.Repository.RetrieveAsync(app, user));
+        fixture.Factory.Verify(f => f.CreateClientAsync(It.IsAny<IEnumerable<DatabasePermissions>>(),
+            TypedProfileStorageFixture.Table, app, It.IsAny<CancellationToken>()), Times.Once);
+        Assert.AreEqual(2, requests);
     }
 
     [TestMethod]
@@ -424,7 +432,7 @@ public sealed class RepositoryFailureAdoptionTests
             return Task.FromCanceled<HttpResponseMessage>(source.Token);
         });
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
-            fixture.Repository.FindAsync(Guid.NewGuid(), Guid.NewGuid(), source.Token));
+            fixture.Repository.RetrieveAsync(Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D"), cancellationToken: source.Token));
         Assert.AreEqual(1, requests);
     }
 
@@ -502,8 +510,7 @@ public sealed class RepositoryFailureAdoptionTests
 }
 
 
-/// <summary>Actual signed StorageTable repository and SDK, with only an invented HTTP transport.
-/// This opts in the fixture, never the registered application host.</summary>
+/// <summary>Actual signed StorageTable repository and SDK with an in-memory transport.</summary>
 internal sealed class TypedProfileStorageFixture : IDisposable
 {
     public const string Table = "FictionalProfiles";
@@ -512,7 +519,7 @@ internal sealed class TypedProfileStorageFixture : IDisposable
     private readonly HttpClient http;
 
     public TypedProfileStorageFixture(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send,
-        bool singleAttempt = true, bool semantic = true)
+        bool singleAttempt = true)
     {
         http = new(new Handler((request, token) =>
         {
@@ -524,7 +531,7 @@ internal sealed class TypedProfileStorageFixture : IDisposable
         options.Retry.MaxRetries = 0;
         var client = new TableServiceClient(new Uri("https://fixture.table.core.windows.net"),
             new AzureSasCredential("sv=2022-11-02&sig=fixture"), options);
-        Factory.SetupGet(f => f.ReportSemanticFailures).Returns(semantic);
+        Factory.SetupGet(f => f.ReportSemanticFailures).Returns(true);
         Factory.SetupGet(f => f.GuaranteesSingleAttemptWrites).Returns(singleAttempt);
         Factory.Setup(f => f.CreateClientAsync(It.IsAny<IEnumerable<DatabasePermissions>>(),
             Table, It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(client);

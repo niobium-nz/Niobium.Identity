@@ -95,9 +95,9 @@ invented SDK transport confirms the original strict-getter failures and
 corrected legacy read/write behavior; full native integration tests are still
 required on the corrected head.
 
-In particular, retain the current Profile exact-key lookup and existing
-HTTP/write decisions. Do not enable semantic failures until the whole
-affected host has migrated and its actual typed failure and conditional
-write behavior is verified. [Identity #40](https://github.com/niobium-nz/Niobium.Identity/issues/40)
+This compatibility release retained the Profile exact-key query and
+legacy factory settings. The subsequent [strict retrieval adoption](development/repository-contracts.md#strict-profile-retrieval-in-identity)
+requires the semantic host setting, active caller migration and the
+conditional write checks together. [Identity #40](https://github.com/niobium-nz/Niobium.Identity/issues/40)
 and the shared [consumer handoff #61](https://github.com/niobium-nz/Niobium/issues/61)
-remain distinct adoption work; the version baseline alone does not close them.
+require separate verification of the integrated revision.

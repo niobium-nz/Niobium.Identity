@@ -510,8 +510,10 @@ else:
         self.assertIn("python3 ../../scripts/project_email_delivery.py", config)
         self.assertIn("dotnet test --solution ../../Niobium.Identity.API.slnx --configuration Release", config)
         project = (evidence.ROOT / "src/Niobium.Identity.API.Server/Niobium.Identity.API.Server.csproj").read_text()
-        self.assertIn("verify_identity_publish.py", project)
-        self.assertIn("ProjectedEmailDeliveryHash", project)
+        self.assertNotIn("verify_identity_publish.py", project)
+        self.assertNotIn("ProjectedEmailDeliveryHash", project)
+        for action in ("project-predeploy", "service-predeploy"):
+            self.assertIn(action, evidence.PHASES)
 
 
 if __name__ == "__main__":
