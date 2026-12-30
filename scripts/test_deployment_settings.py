@@ -19,6 +19,12 @@ class DeploymentContractTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/azure-deploy.yml").read_text()
         private = "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY"
         required = {"test": set(), "prod": {private, private + "PASSCODE"}}
+        # Retire these two exceptions together when the existing PROD signing
+        # pair is available under the matching environment names (#34).
+        existing_sources = {
+            ("prod", private): "APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY",
+            ("prod", private + "PASSCODE"): "APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE",
+        }
         for (stage, expected), job in zip(required.items(), workflow.split("\n  prod:"), strict=True):
             self.assertEqual(expected, set(MAP[stage]["vaultSettings"]))
             fixed = {private, "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY", "PASSWORD_HASH_KEY"} if stage == "test" else set()
@@ -28,7 +34,8 @@ class DeploymentContractTests(unittest.TestCase):
                 ref = f"@Microsoft.KeyVault(SecretUri=https://{MAP[stage]['keyVault']}.vault.azure.net/secrets/{name.replace('_', '-')}/)"
                 self.assertIn(f"APPSETTING_{name}: '{ref}'", publish)
             mappings = [line.strip() for line in publish.splitlines() if line.strip().startswith(PREFIX)]
-            approved = [PREFIX + name + ": ${{ secrets.APPSETTING_" + name + " }}" for name in expected]
+            approved = [PREFIX + name + ": ${{ secrets." + existing_sources.get((stage, name), PREFIX + name) + " }}"
+                        for name in expected]
             self.assertCountEqual(approved, mappings)
             # Permit the prefix on both sides of each approved mapping. Elsewhere
             # in the job only the existing shell cleanup may reference it.

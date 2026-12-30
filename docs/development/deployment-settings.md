@@ -9,7 +9,7 @@ are the verified shared examples. [Identity #35](https://github.com/niobium-nz/N
 <a id="rule-deployment-settings"></a>
 
 <!-- rule:deployment-settings -->
-Use the existing generic APPSETTING_ and APPSETTING_KV_ deployment convention. Supply the same configuration names, independent values and matching resources per tier. Keep secret values out of generated deployment parameters, source, logs and test fixtures. Review the actual projection, reference resolution, skipped-provision path and cleanup before claiming adoption. Do not add service-specific secret plumbing for a missing shared capability.
+For every Key Vault setting, use the same full APPSETTING_KV_ name for the GitHub environment secret and the Publish variable. Use APPSETTING_ for ordinary settings. Preserve existing material when moving a source. Use independent values and matching resources per tier. Keep secret values out of parameters, source, logs and fixtures. Review reference resolution, skipped provisioning and cleanup. Use the generic hooks.
 <!-- /rule -->
 
 ## Responsibilities and setting names
@@ -37,7 +37,7 @@ non-secret demonstration strings, not keys.
 
 | Representation | TEST | PROD |
 | --- | --- | --- |
-| Runner input name | `APPSETTING_KV_EXAMPLE__SETTING` | `APPSETTING_KV_EXAMPLE__SETTING` |
+| GitHub environment secret and runner input | `APPSETTING_KV_EXAMPLE__SETTING` | `APPSETTING_KV_EXAMPLE__SETTING` |
 | Generic parameter name | `KV_EXAMPLE__SETTING` (empty placeholder) | Same (empty placeholder) |
 | App setting | `EXAMPLE__SETTING` (generated reference) | Same name, matching environment vault |
 | Secret name | `EXAMPLE--SETTING` | Same name, matching environment vault |
@@ -49,6 +49,132 @@ these examples. The deployment-owned secret update and reference refresh use
 the selected existing environment. Keep secrets out of parameter files even
 temporarily; the established shared hooks separate value transfer from
 resource provisioning.
+
+## GitHub environment secret names
+
+**Copy the complete name, including `APPSETTING_KV_`, to both sides of
+the mapping.** Store each value in the corresponding GitHub environment.
+A repository default with the same name could supply another tier's input.
+The generic hook writes the selected vault. Bicep supplies a versionless
+reference to the Function App. The app receives the resolved setting
+without either deployment prefix.
+
+### TEST signing and password settings
+
+Use these names for the [#34 source change](https://github.com/niobium-nz/Niobium.Identity/issues/34).
+
+```yaml
+APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY: ${{ secrets.APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY }}
+APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY: ${{ secrets.APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY }}
+APPSETTING_KV_PASSWORD_HASH_KEY: ${{ secrets.APPSETTING_KV_PASSWORD_HASH_KEY }}
+```
+
+| GitHub environment secret and Publish variable | Key Vault secret | Function App setting |
+| --- | --- | --- |
+| `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY` | `IDENTITYSERVICEOPTIONS--IDTOKENPUBLICKEY` | `IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY` |
+| `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY` | `IDENTITYSERVICEOPTIONS--IDTOKENPRIVATEKEY` | `IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY` |
+| `APPSETTING_KV_PASSWORD_HASH_KEY` | `PASSWORD-HASH-KEY` | `PASSWORD_HASH_KEY` |
+
+The signing private key and password hash key must stay private. The
+public key can be distributed to verifiers. Keep its existing TEST
+vault reference so the signing pair follows one deployment convention.
+TEST uses an unencrypted PKCS#8 RSA private key in PEM format, with no
+passcode setting. Derive the public key from that key in SubjectPublicKeyInfo
+PEM format. The [token builder](https://github.com/niobium-nz/Niobium/blob/152ec113e6c434f7e16af75e2411b016dd0d979f/Niobium.Platform.Identity/BearerTokenBuilder.cs#L57-L71)
+and [verifier](https://github.com/niobium-nz/Niobium/blob/152ec113e6c434f7e16af75e2411b016dd0d979f/Niobium.Platform.Identity/PrincipalParser.cs#L12-L25)
+import the PEM directly. The [password handler](../../src/Niobium.Identity.API.Core/PasswordLoginRequestHandler.cs)
+uses the exact UTF-8 text of `PASSWORD_HASH_KEY`. Even a trailing newline
+changes password verification.
+
+### Existing TEST deployment
+
+**Preserve the existing keys when changing the source.** A missing GitHub
+secret says nothing about the current vault entry. Have the authorized
+custodian supply the existing TEST material through the approved private
+process. Keep the PEM line breaks and the exact password key text. Skip
+generation for this handoff. Never paste values into an issue, chat or
+shell command.
+
+### Generate fresh TEST keys only for initial setup or planned rotation
+
+Replacing the signing pair requires updating every verifier, including
+[Invoicing](https://github.com/niobium-nz/Niobium.Invoicing/blob/6041b35a94384bb2188c74906f1fd3b59f67b300/docs/configuration-and-development.md).
+Existing assertions may fail. A new password hash key prevents existing
+password records from matching. Plan recovery or resets first. Keep the
+TOTP key separate.
+
+Run this in Bash with OpenSSL 3 on a trusted machine. It creates a 3072-bit
+signing pair and an independent 32-byte random value encoded as 64 hex
+characters. It writes private files outside the repository and prints only
+the directory path. Keep the working directory private.
+
+```bash
+set +x
+set -euo pipefail
+umask 077
+keydir="$(mktemp -d "${TMPDIR:-/tmp}/niobium-identity.XXXXXXXX")"
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$keydir/private.pem"
+openssl pkey -in "$keydir/private.pem" -pubout -out "$keydir/public.pem"
+openssl rand -hex 32 | tr -d '\r\n' > "$keydir/password-hash-key"
+test "$(wc -c < "$keydir/password-hash-key")" -eq 64
+printf 'Private working directory is %s\n' "$keydir"
+```
+
+### Supply the approved TEST inputs
+
+These commands create or **overwrite** the three GitHub environment
+entries. For an existing deployment set `keydir` to the private directory
+containing the approved existing files under the names below. Use the
+generated directory only for fresh setup or a coordinated rotation.
+Run in Bash with an authorized GitHub CLI. Each upload is independent.
+Stop on any failure and reconcile all three inputs before changing Publish.
+
+GitHub CLI [trims trailing CR and LF on standard input](https://github.com/cli/cli/blob/trunk/pkg/cmd/secret/set/set.go).
+The PEM import accepts the final line with or without its line ending.
+The password key must remain byte-for-byte identical. If its actual value
+ends in a line break, stop and arrange a transfer that preserves it.
+
+```bash
+set +x
+set -euo pipefail
+repo=niobium-nz/Niobium.Identity
+test -s "$keydir/private.pem" && test -s "$keydir/public.pem" || exit 1
+test "$(tail -c 1 "$keydir/password-hash-key" | tr -d '\r\n' | wc -c)" -eq 1
+gh secret set APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY --repo "$repo" --env test < "$keydir/public.pem"
+gh secret set APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY --repo "$repo" --env test < "$keydir/private.pem"
+gh secret set APPSETTING_KV_PASSWORD_HASH_KEY --repo "$repo" --env test < "$keydir/password-hash-key"
+```
+
+Verify the environment names and the agreed public key distribution.
+Remove temporary files after the approved material is secured. Do not
+leave the only copy in temporary storage. Uploading a GitHub secret does
+not update a running Function App. The source change still needs review,
+deployment and an actual TEST sign-in.
+
+### PROD and shared TOTP settings
+
+| GitHub environment secret and Publish variable | Key Vault secret | Function App setting |
+| --- | --- | --- |
+| `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE` | `IDENTITYSERVICEOPTIONS--IDTOKENPRIVATEKEYPASSCODE` | `IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE` |
+| `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY` | `IDENTITYAPIOPTIONS--TOTPKEY` | `IDENTITYAPIOPTIONS__TOTPKEY` |
+
+The existing encrypted PROD private key and its passcode must move together.
+Preserve both values. Keep the ordinary PROD verification public key and the
+current PROD password configuration unchanged. Use the following target
+names for the two vault inputs.
+
+```yaml
+APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY: ${{ secrets.APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY }}
+APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE: ${{ secrets.APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE }}
+```
+
+Apply the same rule to the separate [TOTP migration](../email-registration.md#delivered-code-key-migration)
+in each tier. Carry forward that tier's existing verification key and
+defer rotation.
+
+```yaml
+APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY: ${{ secrets.APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY }}
+```
 
 ## Failure and delivery evidence
 
@@ -102,11 +228,13 @@ sources and vault names.
 | TEST | None | Signing and password settings still use fixed vault references. |
 | PROD | `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY` and `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE` | The signing public key remains an ordinary setting. This writer has no PROD password input. |
 
-The two PROD runner inputs read the corresponding GitHub environment
-secrets named `APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY` and
-`APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE`. Keep their
-existing values. Every PROD Publish creates a new version of each. Neither
-job changes ownership of the [email key](../email-registration.md#operator-setup).
+The two PROD runner inputs still use the older GitHub environment
+secret names `APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY` and
+`APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE`. These are
+legacy sources. Keep them until the [matching names](#prod-and-shared-totp-settings)
+are populated with the same material and the new mapping is deployed.
+Every PROD Publish creates a new version of each. Neither job changes
+ownership of the [email key](../email-registration.md#operator-setup).
 
 1. [Publish](../../.github/workflows/azure-deploy.yml) checks the complete set
    of runner inputs before packaging. A missing input, empty secret, literal
@@ -164,7 +292,7 @@ requires a separate handoff. Its [approved Publish mapping](../email-registratio
 uses `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY` for both the GitHub
 environment secret and the runner variable. Keep each environment's existing
 material. The current email key writer remains in place until that switch.
-The signing and password sources keep their existing names.
+Follow the [GitHub environment secret names](#github-environment-secret-names) for all new vault projections.
 
 Run the [hook tests](../../scripts/test_deployment_settings.py) and
 [Publish tests](../../scripts/test_identity_selected_package.py) with fictional
