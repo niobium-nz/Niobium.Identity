@@ -300,9 +300,41 @@ The [owning tests](../../src/Niobium.Identity.API.Core.Tests/InteractiveAppLogin
 use ephemeral signing keys, the shared builder and parser, and disposable
 loopback Table storage. They exercise first email use and a linked
 username account, audit failures, cancellation, disabled and incomplete
-rows, and rejection of a mismatched signed output. Email proof and delivery
-are simulated. This evidence does not establish hosted route acceptance,
-legacy migration or consumer rollout.
+rows, and rejection of a mismatched signed output. The first-use case
+passes HTTP requests through the real keyed policy with an ephemeral key
+and captures the Notification command in memory. It verifies the returned
+assertion, rejects reuse and signs in by password to the same account.
+This evidence does not establish inbox delivery or hosted acceptance.
+
+### HTTP handling for the coordinated cutover
+
+The [HTTP handler](../../src/Niobium.Identity.API.Core/AppLoginHttp.cs)
+implements the [approved contract](https://github.com/niobium-nz/Niobium.Identity/issues/45#issuecomment-8143623386)
+for `POST /applications/{app}/auth`. It is not yet a registered Function.
+Keep the existing routes until the shared client, consumers, historical
+Login rows, configuration and delivery checks can switch together.
+
+Supply the app from the path and a fresh repository lifecycle for each
+request. Use UTF-8 `application/json` with a single `logins` array.
+The handler limits the body to 64 KiB, checks the actual bytes even
+without Content-Length and delegates complete-set validation to the
+shared parser. A bearer request must have an empty body. Query parameters,
+Basic, the old X-IDT header, multiple authorization fields, mixed modes
+and malformed JSON fail before any login action.
+
+| Outcome | HTTP response |
+| --- | --- |
+| Delivery accepted | 202 with `{"method":"email"}` |
+| Supported enrolled factor required by policy | 403 with `{"method":"authenticator"}`. Resubmit all proofs together. No partial login is stored. |
+| Verified interactive login | 200 and one signed assertion in the Authorization bearer header |
+| Existing assertion and active account validated | 204 without a new assertion |
+| Malformed request, rejected credentials, limit or unavailable dependency | 400, 401 with a Bearer challenge, 429 or 503 respectively |
+
+Every response uses `Cache-Control: no-store`. Only a verified issuance
+can attach an assertion. Shared typed repository errors propagate to
+the existing Functions middleware. The [HTTP tests](../../src/Niobium.Identity.API.Core.Tests/AppLoginHttpTests.cs)
+exercise actual request streams, response headers, no-effect validation,
+throttling, failed delivery and cancellation.
 
 ## Assertion contract
 

@@ -1,0 +1,115 @@
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Niobium.Platform;
+using Niobium.Platform.Identity;
+
+namespace Niobium.Identity.API;
+
+/// <summary>HTTP contract for the coordinated app-login cutover. No legacy decoding or continuation state.</summary>
+internal static class AppLoginHttp
+{
+    private const int MaximumBody = 64 * 1024;
+
+    internal static async Task<IActionResult> AuthenticateAsync(HttpRequest request, Guid application,
+        InteractiveAppLogin login, TOTPLoginLifecycle email, CancellationToken cancellationToken)
+    {
+        var response = request.HttpContext.Response;
+        response.Headers.CacheControl = "no-store";
+        cancellationToken.ThrowIfCancellationRequested();
+        var headers = request.Headers;
+        if (application == Guid.Empty || !HttpMethods.IsPost(request.Method) || request.QueryString.HasValue ||
+            headers.ContainsKey(Constants.IDTokenHeaderKey) || headers.ContainsKey("Content-Encoding") ||
+            headers.ContentLength is < 0 or > MaximumBody ||
+            (headers.ContainsKey("Content-Length") && (headers["Content-Length"].Count != 1 ||
+                headers.ContentLength is null || headers.ContainsKey("Transfer-Encoding"))))
+            return new BadRequestResult();
+
+        if (headers.TryGetValue("Authorization", out var authorization))
+        {
+            if (authorization.Count != 1 || headers.ContentLength is > 0 ||
+                await request.Body.ReadAsync(new byte[1], cancellationToken) != 0)
+                return new BadRequestResult();
+
+            if (!AuthenticationHeaderValue.TryParse(authorization[0], out var header) ||
+                !string.Equals(header.Scheme, AuthenticationScheme.BearerLoginScheme, StringComparison.OrdinalIgnoreCase))
+                return new BadRequestResult();
+            if (string.IsNullOrWhiteSpace(header.Parameter) || header.Parameter.Length > MaximumBody ||
+                header.Parameter.Any(c => char.IsWhiteSpace(c) || c == ','))
+                return Reject(request);
+
+            var validated = await login.ValidateBearerAsync(application, header.Parameter, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            return validated switch
+            {
+                AppLoginCheckOutcome.Confirmed => new NoContentResult(),
+                AppLoginCheckOutcome.Rejected => Reject(request),
+                _ => new StatusCodeResult(StatusCodes.Status503ServiceUnavailable),
+            };
+        }
+
+        if (headers.ContentType.Count != 1 || !MediaTypeHeaderValue.TryParse(request.ContentType, out var type) ||
+            !string.Equals(type.MediaType, "application/json", StringComparison.OrdinalIgnoreCase) ||
+            type.Parameters.Count(p => string.Equals(p.Name, "charset", StringComparison.OrdinalIgnoreCase)) > 1 ||
+            (type.CharSet is { } charset && !string.Equals(charset.Trim('"'), "utf-8", StringComparison.OrdinalIgnoreCase)))
+            return new BadRequestResult();
+
+        byte[] bytes = new byte[MaximumBody + 1];
+        try
+        {
+            int size = await request.Body.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, cancellationToken);
+            if (size is 0 or > MaximumBody || headers.ContentLength is long declared && size != declared)
+                return new BadRequestResult();
+
+            JsonDocument document;
+            try
+            {
+                document = JsonDocument.Parse(bytes.AsMemory(0, size),
+                    new JsonDocumentOptions { MaxDepth = 3, AllowDuplicateProperties = false });
+            }
+            catch (JsonException)
+            {
+                return new BadRequestResult();
+            }
+
+            using (document)
+            {
+                var result = await login.AuthenticateAsync(application, document.RootElement, email, request.GetRemoteIP(), cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                return Respond(request, result);
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+        }
+    }
+
+    private static UnauthorizedResult Reject(HttpRequest request)
+    {
+        request.DeliverChallenge(null, AuthenticationScheme.BearerLoginScheme);
+        return new UnauthorizedResult();
+    }
+
+    private static IActionResult Respond(HttpRequest request, InteractiveAppLoginResult result)
+    {
+        if (result.Outcome == AppLoginCandidateOutcome.AssertionIssued && !string.IsNullOrWhiteSpace(result.Assertion))
+        {
+            request.DeliverToken(result.Assertion, AuthenticationScheme.BearerLoginScheme);
+            return new OkResult();
+        }
+        return result.Outcome switch
+        {
+            AppLoginCandidateOutcome.Malformed => new BadRequestResult(),
+            AppLoginCandidateOutcome.Rejected => Reject(request),
+            AppLoginCandidateOutcome.Throttled => new StatusCodeResult(StatusCodes.Status429TooManyRequests),
+            AppLoginCandidateOutcome.EmailDeliveryAccepted => new JsonResult(new { method = "email" })
+                { StatusCode = StatusCodes.Status202Accepted },
+            AppLoginCandidateOutcome.AuthenticatorRequested => new JsonResult(new { method = "authenticator" })
+                { StatusCode = StatusCodes.Status403Forbidden },
+            _ => new StatusCodeResult(StatusCodes.Status503ServiceUnavailable),
+        };
+    }
+}

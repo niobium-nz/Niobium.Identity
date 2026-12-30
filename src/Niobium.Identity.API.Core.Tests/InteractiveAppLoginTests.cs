@@ -255,16 +255,24 @@ public sealed partial class TOTPLoginLifecycleTests
                 return await subject.AuthenticateAsync(App, json.RootElement, lifecycle, TestIP, default);
             }
 
-            var accepted = await Submit(EmailBody(false));
-            Assert.AreEqual(AppLoginCandidateOutcome.EmailDeliveryAccepted, accepted.Outcome);
-            Assert.IsNull(accepted.Assertion);
-            Assert.HasCount(1, delivery.Channel.Windows);
+            using var policy = WorkerPolicy(RandomNumberGenerator.GetBytes(32));
+            CapturingNotificationBroker broker = new();
+            TOTPLoginLifecycle Operation() => TOTPLoginLifecycle.ForRepository(tables.Factory.Object,
+                new DeliveredLoginProofPolicy(policy), new DeliveredNotificationChannel(broker, delivery.Clock),
+                delivery.Clock, default);
+
+            await Expect(subject, Operation(), Post(EmailBody(false)), 202, "email");
             Assert.IsEmpty(await delivery.Users());
-            var email = await Submit(EmailBody(true));
-            Assert.AreEqual(AppLoginCandidateOutcome.AssertionIssued, email.Outcome);
-            Assert.IsFalse(string.IsNullOrWhiteSpace(email.Assertion));
-            Assert.AreEqual(AppLoginCheckOutcome.Confirmed, await subject.ValidateBearerAsync(App, email.Assertion, default));
-            Assert.AreEqual(AppLoginCandidateOutcome.Rejected, (await Submit(EmailBody(true))).Outcome);
+            Assert.IsNotNull(broker.Body);
+            using var command = JsonDocument.Parse(broker.Body);
+            string? code = command.RootElement.GetProperty("parameters").GetProperty("VerificationCode").GetString();
+            Assert.IsTrue(code is { Length: 6 } && code.All(char.IsAsciiDigit));
+            string verify = JsonSerializer.Serialize(new { logins = new[] {
+                new { loginKind = "email", identity = Mailbox, credential = code } } });
+            var success = await Expect(subject, Operation(), Post(verify), 200);
+            await Expect(subject, Operation(), Post(null, success.Headers.Authorization.ToString()), 204);
+            await Expect(subject, Operation(), Post(verify), 401);
+            Assert.AreEqual(1, broker.Calls);
             var first = (await delivery.Users()).Single();
             Assert.AreEqual(TestIP, first.GetString("LastIP"));
             Assert.IsFalse(first.ContainsKey(nameof(User.HasDisabledValue)));

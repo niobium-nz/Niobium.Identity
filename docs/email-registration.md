@@ -335,6 +335,18 @@ and exact-version sparse merges. This preserves missing legacy columns
 that a typed projection can silently default. A provider read timeout
 means unknown. Caller cancellation still propagates.
 
+The [delivered proof policy](../src/Niobium.Identity.API.Core/DeliveredLoginProofPolicy.cs)
+reuses the current worker permit and key source. A new issuance generates
+a private operation ID and a uniformly sampled six-digit string. Preserve
+leading zeros. The existing HMAC verifier binds the exact partition, row,
+operation and code. Compare in fixed time. Store only the verifier in the
+versioned credential, then remove it on consumption or exhaustion. The
+[round-trip tests](../src/Niobium.Identity.API.Core.Tests/DeliveredLoginProofPolicyTests.cs)
+exercise the shared command, a capturing broker and disposable Table rows.
+The legacy route keeps its existing wire format until the coordinated
+switch. The separate TOTPKey rename must preserve the configured material.
+An authenticator enrollment never uses this key.
+
 The store boundary distinguishes positively confirmed missing, exact
 present and unknown reads, and positively confirmed, rejected and
 unknown conditional writes. Try the exact original spelling first and
