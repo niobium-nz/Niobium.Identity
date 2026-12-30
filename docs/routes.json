@@ -116,8 +116,8 @@
     "title": "Reuse generic deployment settings and vault references",
     "guide": "development/deployment-settings.md",
     "terms": ["APPSETTING_KV_", "APPSETTING_", "deployment settings", "secret projection", "generic Bicep parameters", "vault references", "provision skipped", "configuration refresh", "SetAppSettings", "SetKeyVaultSecrets", "ClearAppSettings"],
-    "paths": [".github/workflows/azure-deploy.yml", "azure.yaml", "infra/function-app.bicep", "infra/main.bicep", "infra/main.bicepparam", "infra/scripts/SetAppSettings.ps1", "infra/scripts/SetKeyVaultSecrets.ps1", "infra/scripts/ClearAppSettings.ps1"],
-    "tests": ["scripts/test_documentation.py", "scripts/test_profile_grants.py", "scripts/test_identity_environment.py"]
+    "paths": [".github/workflows/azure-deploy.yml", "azure.yaml", "infra/function-app.bicep", "infra/main.bicep", "infra/main.bicepparam", "infra/scripts/SetAppSettings.ps1", "infra/scripts/SetKeyVaultSecrets.ps1", "infra/scripts/ClearAppSettings.ps1", "config/identity-profile-environments.json", "scripts/test_deployment_settings.py"],
+    "tests": ["scripts/test_deployment_settings.py", "scripts/test_documentation.py", "scripts/test_profile_grants.py", "scripts/test_identity_environment.py"]
   },
   {
     "id": "repository-reuse",
