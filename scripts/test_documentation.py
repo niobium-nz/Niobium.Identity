@@ -73,6 +73,19 @@ class DocumentationTests(unittest.TestCase):
                                  "Review changes and run python3 scripts/generate_docs.py")
         self.assertLessEqual((ROOT / "AGENTS.md").stat().st_size, 12288)
 
+    def test_vault_inputs_keep_the_complete_github_name_in_both_environments(self):
+        guide = self.docs["docs/development/deployment-settings.md"]
+        names = ["IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY", "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY",
+                 "PASSWORD_HASH_KEY", "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE",
+                 "IDENTITYAPIOPTIONS__TOTPKEY"]
+        expected = ["APPSETTING_KV_" + field for field in names]
+        mappings = re.findall(r"^ *(APPSETTING_KV_\w+): +\${{ secrets\.(\w+) }} *$", guide, re.M)
+        self.assertCountEqual([(name, name) for name in [*expected, expected[1]]], mappings)
+        self.assertCountEqual(expected[:3], re.findall(
+            r'^gh secret set (\w+) --repo "\$repo" --env test < "\$keydir/[^"]+"$', guide, re.M))
+        self.assertIn("Preserve the existing keys", guide)
+        self.assertIn("APPSETTING_KV_", self.docs["AGENTS.md"])
+
     def test_selected_package_release_history(self):
         guide = self.docs["docs/development/build-and-test.md"]
         historical = guide.split("### Actual #55 normal main release", 1)[1]
@@ -151,6 +164,11 @@ class DocumentationTests(unittest.TestCase):
             "DeliveredCredentialTableCompatibilityTests": ["models"],
             "versioned delivered credential": ["models"],
             "Project APPSETTING_KV_ settings when provision skipped": ["deployment-settings"],
+            "GitHub environment secret naming": ["deployment-settings"],
+            "Generate TEST signing keys": ["deployment-settings"],
+            "PASSWORD_HASH_KEY": ["deployment-settings"],
+            "IDTOKENPRIVATEKEY": ["deployment-settings"],
+            "IDTOKENPUBLICKEY": ["deployment-settings"],
             "Review original design before a new adapter": ["reuse-design"],
             "Reuse existing design": ["reuse-design"],
             "CloudTableRepository": ["repository-reuse"],
