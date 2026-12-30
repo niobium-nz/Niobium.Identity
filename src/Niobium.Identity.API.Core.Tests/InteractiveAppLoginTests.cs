@@ -258,7 +258,7 @@ public sealed partial class TOTPLoginLifecycleTests
             using var policy = WorkerPolicy(RandomNumberGenerator.GetBytes(32));
             CapturingNotificationBroker broker = new();
             TOTPLoginLifecycle Operation(CancellationToken token) => TOTPLoginLifecycle.ForRepository(tables.Factory.Object,
-                new DeliveredLoginProofPolicy(policy), new DeliveredNotificationChannel(broker, delivery.Clock),
+                policy, new DeliveredNotificationChannel(broker, delivery.Clock),
                 delivery.Clock, token);
 
             using var connection = new CancellationTokenSource();

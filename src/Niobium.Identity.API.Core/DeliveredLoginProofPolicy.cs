@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
+using Microsoft.Extensions.Options;
 
 namespace Niobium.Identity.API;
 
@@ -19,13 +20,36 @@ internal static class DeliveredCodeVerifier
 }
 
 /// <summary>Delivered codes only. The lifecycle owns expiry, attempt limits and conditional consumption.</summary>
-internal sealed class DeliveredLoginProofPolicy(EmailRegistrationPolicy policy) : IDeliveredLoginProofPolicy
+internal sealed class DeliveredLoginProofPolicy(IOptions<IdentityAPIOptions> configuration) : IDeliveredLoginProofPolicy, IDisposable
 {
+    private readonly FixedWindowRateLimiter? limiter = configuration.Value.SelfRegistrationLimitPerMinute is > 0 and <= 1000
+        ? new(new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = configuration.Value.SelfRegistrationLimitPerMinute,
+            QueueLimit = 0,
+            Window = TimeSpan.FromMinutes(1),
+            AutoReplenishment = true,
+        }) : null;
+
+    internal byte[]? KeyFor(Guid app)
+    {
+        // The exact Login key binds the verifier to the app and delivery kind.
+        // Each operation gets its own decoded copy, independent of Profile grants.
+        byte[] key = new byte[32];
+        return limiter != null && app != Guid.Empty
+            && configuration.Value.ResolvedTOTPKey is { Length: 44 } value
+            && Convert.TryFromBase64String(value, key, out int size) && size == key.Length
+            && key.Distinct().Count() > 1 ? key : null;
+    }
+
+    internal RateLimitLease? Acquire() => limiter?.AttemptAcquire();
+    public void Dispose() => limiter?.Dispose();
+
     public LoginLifecycleScope ObserveExistingScope(Guid application)
     {
         if (application == Guid.Empty)
             return LoginLifecycleScope.Denied;
-        if (policy.KeyFor(application) is not byte[] key)
+        if (KeyFor(application) is not byte[] key)
             return LoginLifecycleScope.Unknown;
         CryptographicOperations.ZeroMemory(key);
         return LoginLifecycleScope.Admitted;
@@ -33,7 +57,7 @@ internal sealed class DeliveredLoginProofPolicy(EmailRegistrationPolicy policy) 
 
     public LoginLifecyclePermit AcquireIssuancePermit()
     {
-        using RateLimitLease? lease = policy.Acquire();
+        using RateLimitLease? lease = Acquire();
         return lease?.IsAcquired switch
         {
             true => LoginLifecyclePermit.Granted,
@@ -82,5 +106,5 @@ internal sealed class DeliveredLoginProofPolicy(EmailRegistrationPolicy policy) 
         Login.TryReadPartitionKey(key.Partition, out AuthenticationKind kind, out Guid app)
         && kind is AuthenticationKind.Email or AuthenticationKind.SMS or AuthenticationKind.PhoneCall
         && !string.IsNullOrWhiteSpace(key.Row) && key.Row == Login.BuildRowKey(key.Row) && key.Row.All(char.IsAscii)
-            ? policy.KeyFor(app) : null;
+            ? KeyFor(app) : null;
 }

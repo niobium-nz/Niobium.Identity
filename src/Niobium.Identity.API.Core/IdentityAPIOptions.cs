@@ -9,8 +9,16 @@ namespace Niobium.Identity.API
         /// <summary>Local limit per worker process. Zero disables sign-up.</summary>
         public int SelfRegistrationLimitPerMinute { get; set; }
 
-        /// <summary>Independent random 256-bit key, held in this environment's Key Vault.</summary>
+        /// <summary>Independent 256-bit key for delivered codes. Never an authenticator enrollment seed.</summary>
+        public string? TOTPKey { get; set; }
+
+        /// <summary>Temporary binding for the deployed setting during the key-name migration.</summary>
         public string? EmailCodeKey { get; set; }
+
+        internal bool HasConsistentTOTPKey => TOTPKey is null || EmailCodeKey is null
+            || string.Equals(TOTPKey, EmailCodeKey, StringComparison.Ordinal);
+
+        internal string? ResolvedTOTPKey => HasConsistentTOTPKey ? TOTPKey ?? EmailCodeKey : null;
 
         /// <summary>Trusted workload clients have the granted operations across all Profile partitions in this environment.</summary>
         public ProfileWorkloadClient[] TrustedProfileClients { get; set; } = [];

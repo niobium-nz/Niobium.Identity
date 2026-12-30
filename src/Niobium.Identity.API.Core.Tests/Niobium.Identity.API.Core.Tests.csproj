@@ -10,7 +10,7 @@
     <PackageReference Include="FluentAssertions" Version="8.10.0" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.14" />
     <PackageReference Include="Moq" Version="4.20.72" />
-    <PackageReference Include="Niobium.Channel.Identity" Version="5.0.190" />
+    <PackageReference Include="Niobium.Channel.Identity" Version="5.0.192" />
   </ItemGroup>
 
   <ItemGroup>

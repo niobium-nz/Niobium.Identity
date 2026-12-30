@@ -32,12 +32,16 @@ namespace Niobium.Identity.API
                 .ValidateOnStart();
             Platform.Identity.DependencyModule.AddIdentity(builder);
 
-            builder.Services.Configure<IdentityAPIOptions>(o => options?.Invoke(o));
+            builder.Services.AddOptions<IdentityAPIOptions>()
+                .Configure(o => options?.Invoke(o))
+                .Validate(o => o.HasConsistentTOTPKey, "Conflicting delivered-code key configuration.")
+                .ValidateOnStart();
 
             builder.Services.AddSingleton<ProfileServiceAuthorizor>();
             builder.Services.AddTransient<IAuthenticator, Authenticator>();
             builder.Services.AddSingleton(TimeProvider.System);
-            builder.Services.AddSingleton<EmailRegistrationPolicy>();
+            // Both the deployed handler and the app-scoped factory share this worker's limiter.
+            builder.Services.AddSingleton<DeliveredLoginProofPolicy>();
             builder.Services.AddTransient<IEmailRegistration, EmailRegistration>();
             builder.Services.AddTransient<ILoginRequestHandler, EmailLoginRequestHandler>();
             builder.Services.AddTransient<ILoginRequestHandler, PasswordLoginRequestHandler>();
@@ -49,6 +53,29 @@ namespace Niobium.Identity.API
             AddIdentityDiscoveryClient(builder.Services);
 
             return builder;
+        }
+
+        private sealed class AppLoginHandlerRegistration { }
+
+        /// <summary>Compose the app-scoped login handlers after Core and the host's typed Notification broker.</summary>
+        public static IServiceCollection AddAppLoginHandlers(this IServiceCollection services)
+        {
+            if (!services.TryBeginModuleRegistration<AppLoginHandlerRegistration>())
+                return services;
+
+            services.AddTransient<PasswordLoginRequestHandler>();
+            services.AddTransient<InteractiveAppLogin>();
+            services.AddTransient<IDeliveredLoginChannel, DeliveredNotificationChannel>();
+            services.AddTransient<Func<CancellationToken, TOTPLoginLifecycle>>(sp =>
+            {
+                var tables = sp.GetRequiredService<IAzureTableClientFactory>();
+                var proofs = sp.GetRequiredService<DeliveredLoginProofPolicy>();
+                var channel = sp.GetRequiredService<IDeliveredLoginChannel>();
+                var clock = sp.GetRequiredService<TimeProvider>();
+                // AppLoginHttp links invocation cancellation and the HTTP disconnect per operation.
+                return token => TOTPLoginLifecycle.ForRepository(tables, proofs, channel, clock, token);
+            });
+            return services;
         }
 
         // Bicep supplies the data endpoint. Do not allow a stale higher-priority override

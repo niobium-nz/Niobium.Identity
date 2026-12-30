@@ -1,5 +1,4 @@
 using System.Net;
-using System.Reflection;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -7,14 +6,14 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Niobium.Channel.Identity;
 using Niobium.Identity;
+using Niobium.Platform.Identity;
 
 namespace Niobium.Identity.API.Core.Tests;
 
 public sealed partial class TOTPLoginLifecycleTests
 {
-    // Exercise the published internal client exactly as the framework's AppLoginTypedClientTests do.
     // Only TestServer handles these requests. No credential values cross into the test observations.
-    private static async Task WithAppClient(LoginIssuer fixture, Func<IAppLoginClient, Task> inspect)
+    private static async Task WithAppClient(LoginIssuer fixture, ServiceProvider issuer, Func<AppLoginClient, Task> inspect)
     {
         const string origin = "https://identity.example.invalid";
         var builder = WebApplication.CreateEmptyBuilder(new());
@@ -42,13 +41,12 @@ public sealed partial class TOTPLoginLifecycleTests
         await server.StartAsync();
         using var http = server.GetTestClient();
         http.DefaultRequestHeaders.Add("CF-Connecting-IP", TestIP);
-        var type = typeof(IAppLoginClient).Assembly.GetType("Niobium.Channel.Identity.AppLoginClient", throwOnError: true)!;
-        var client = (IAppLoginClient)Activator.CreateInstance(type, BindingFlags.Instance | BindingFlags.NonPublic,
-            binder: null, args: [http, new IdentityAssertionOptions(App, origin, "/legacy-only")], culture: null)!;
+        var client = new AppLoginClient(http, new IdentityAssertionOptions(App, origin, "/legacy-only"),
+            issuer.GetRequiredService<PrincipalParser>().ParseIdentityAssertionAsync);
         await inspect(client);
     }
 
-    private static async Task CheckAppResponse(IAppLoginClient client, AppLoginRequest request,
+    private static async Task CheckAppResponse(AppLoginClient client, AppLoginRequest request,
         HttpStatusCode status, AppLoginOutcome outcome)
     {
         var response = await client.AuthenticateAsync(request);
@@ -56,8 +54,20 @@ public sealed partial class TOTPLoginLifecycleTests
         Assert.AreEqual(outcome, response.Outcome);
         Assert.AreEqual(outcome == AppLoginOutcome.DeliveryAccepted ? AuthenticationKind.Email : (AuthenticationKind?)null,
             response.RequestedMethod);
-        // The structural client never authenticates a consumer, even for a real signed header.
-        Assert.IsNull(response.AssertionResponse);
+        if (outcome == AppLoginOutcome.InteractiveAssertionVerified)
+        {
+            var snapshot = response.AssertionResponse;
+            Assert.IsTrue(snapshot?.StatusCode == HttpStatusCode.OK && !string.IsNullOrWhiteSpace(snapshot.Token));
+            var validated = await client.ValidateBearerAsync(snapshot!.Token!);
+            Assert.AreEqual(HttpStatusCode.NoContent, validated.StatusCode);
+            Assert.AreEqual(AppLoginOutcome.ExistingBearerValidated, validated.Outcome);
+            Assert.IsNull(validated.AssertionResponse);
+            Assert.IsNull(validated.RequestedMethod);
+        }
+        else
+        {
+            Assert.IsNull(response.AssertionResponse);
+        }
     }
 
     [TestMethod]
@@ -65,18 +75,18 @@ public sealed partial class TOTPLoginLifecycleTests
     {
         using var issuer = IsolatedIssuer();
         using LoginIssuer fixture = new(issuer);
-        await WithAppClient(fixture, async client =>
+        await WithAppClient(fixture, issuer, async client =>
         {
             var delivery = AppLoginRequest.Create(AppLoginEntry.EmailDelivery(Mailbox));
             var verify = AppLoginRequest.Create(AppLoginEntry.EmailVerification(Mailbox, FictionalCode));
             await CheckAppResponse(client, delivery, HttpStatusCode.Accepted, AppLoginOutcome.DeliveryAccepted);
             await CheckAppResponse(client, delivery, HttpStatusCode.TooManyRequests, AppLoginOutcome.Throttled);
             Assert.IsEmpty(fixture.Calls);
-            await CheckAppResponse(client, verify, HttpStatusCode.OK, AppLoginOutcome.InteractiveAssertionCandidate);
+            await CheckAppResponse(client, verify, HttpStatusCode.OK, AppLoginOutcome.InteractiveAssertionVerified);
             await CheckAppResponse(client, verify, HttpStatusCode.Unauthorized, AppLoginOutcome.RejectedCredentials);
             Assert.HasCount(1, fixture.Email.Channel.Windows);
             Assert.AreEqual(1, fixture.Email.Policy.CheckCalls);
-            CollectionAssert.AreEqual(new[] { "account", "audit", "issue" }, fixture.Calls);
+            CollectionAssert.AreEqual(new[] { "account", "audit", "issue", "account" }, fixture.Calls);
         });
     }
 
@@ -85,7 +95,7 @@ public sealed partial class TOTPLoginLifecycleTests
     {
         using var issuer = IsolatedIssuer();
         using LoginIssuer fixture = new(issuer);
-        await WithAppClient(fixture, async client =>
+        await WithAppClient(fixture, issuer, async client =>
         {
             var primary = AppLoginEntry.Username(FixtureUsername, FixturePassword);
             var other = AppLoginEntry.Authenticator(FictionalCode);
@@ -96,8 +106,8 @@ public sealed partial class TOTPLoginLifecycleTests
                 fixture.Calls.Clear();
             }
             await CheckAppResponse(client, AppLoginRequest.Create(primary), HttpStatusCode.OK,
-                AppLoginOutcome.InteractiveAssertionCandidate);
-            CollectionAssert.AreEqual(new[] { "password", "account", "audit", "issue" }, fixture.Calls);
+                AppLoginOutcome.InteractiveAssertionVerified);
+            CollectionAssert.AreEqual(new[] { "password", "account", "audit", "issue", "account" }, fixture.Calls);
             Assert.IsEmpty(fixture.Email.Store.Calls);
         });
     }
@@ -107,7 +117,7 @@ public sealed partial class TOTPLoginLifecycleTests
     {
         using var issuer = IsolatedIssuer();
         using LoginIssuer fixture = new(issuer);
-        await WithAppClient(fixture, async client =>
+        await WithAppClient(fixture, issuer, async client =>
         {
             // The shared factory validates the request shape. Identity bounds encoded bytes separately.
             var oversized = AppLoginRequest.Create(AppLoginEntry.Username(FixtureUsername, new string('a', 65536)));
@@ -118,6 +128,27 @@ public sealed partial class TOTPLoginLifecycleTests
                 HttpStatusCode.ServiceUnavailable, AppLoginOutcome.DependencyUnavailable);
             Assert.HasCount(1, fixture.Email.Channel.Windows);
             Assert.IsEmpty(fixture.Calls);
+        });
+    }
+
+    [TestMethod]
+    public async Task AppLoginClientRefusesExistingBearerForDisabledAccountWithoutIssuingAnotherAssertion()
+    {
+        using var issuer = IsolatedIssuer();
+        using LoginIssuer fixture = new(issuer);
+        await WithAppClient(fixture, issuer, async client =>
+        {
+            var result = await fixture.SignIn();
+            Assert.AreEqual(AppLoginCandidateOutcome.AssertionIssued, result.Outcome);
+            Assert.IsFalse(string.IsNullOrEmpty(result.Assertion));
+            fixture.Calls.Clear();
+            fixture.Account!.Disabled = true;
+            var rejected = await client.ValidateBearerAsync(result.Assertion!);
+            Assert.AreEqual(HttpStatusCode.Unauthorized, rejected.StatusCode);
+            Assert.AreEqual(AppLoginOutcome.RejectedCredentials, rejected.Outcome);
+            Assert.IsNull(rejected.AssertionResponse);
+            Assert.IsNull(rejected.RequestedMethod);
+            CollectionAssert.AreEqual(new[] { "account" }, fixture.Calls);
         });
     }
 }

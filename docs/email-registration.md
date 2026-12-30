@@ -63,7 +63,7 @@ Accept any nonempty App GUID independently of Profile grants. Bind each proof to
 
 ## Operator setup
 
-The [registration policy](../src/Niobium.Identity.API.Core/EmailRegistration.cs)
+The [registration policy](../src/Niobium.Identity.API.Core/DeliveredLoginProofPolicy.cs)
 requires an enabled worker limit of 1 to 1000 requests per minute and a
 valid verification key. With those configured, every nonempty App GUID
 can start a challenge and redeem it for that same app. Both steps work
@@ -83,6 +83,57 @@ rejects stale registrations, extra indexes and incorrect vault references.
 Before publishing either tier the deployment checks the host's reference
 status, refreshes an unresolved reference and waits for resolution. This
 also runs when the key already exists. Unresolved references stop deployment. Rotating it invalidates outstanding codes.
+
+### Delivered-code key migration
+
+[Issue #49](https://github.com/niobium-nz/Niobium.Identity/issues/49)
+separates the configuration rename from the coordinated login protocol
+change. The [options reader](../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
+accepts `TOTPKey` and temporarily accepts the deployed `EmailCodeKey`.
+Either name can supply the same 32-byte value. If both names are present,
+the values must be identical. Conflicting bindings stop startup with a
+fixed diagnostic. Missing or invalid material leaves delivery disabled.
+The [delivered proof policy](../src/Niobium.Identity.API.Core/DeliveredLoginProofPolicy.cs)
+owns one issuance budget per worker. The current email handler and the
+app-scoped operation factory resolve the same singleton. Operation identifiers,
+Login rows, attempts and codes stay local to the individual request or row.
+
+The [host tests](../src/Niobium.Identity.API.Core.Tests/TOTPKeyOptionsTests.cs)
+use the standard environment provider with isolated synthetic inputs. They
+exercise a pending challenge under the old name, identical overlap, the
+new name and rollback. This stage preserves the existing challenge format.
+The tests also check the six-digit proof separately for email and a
+synthetic SMS Login, including rollback and rejection across kinds.
+No SMS sender or new production route is registered. The shared verifier
+binds each proof to the app, kind, Login and issuance. A channel-specific key
+would require its own migration and rotation procedure. Document the
+business requirement before proposing one. Authenticator enrollment,
+password verification and assertion signing remain separate.
+
+1. Deploy the compatibility reader with the current settings. The
+   [existing script](../scripts/email_registration.py) still supplies
+   `IDENTITYAPIOPTIONS__EMAILCODEKEY`, initializes the legacy vault
+   object when absent and checks the old setting inventory. Confirm
+   that the existing object is present before rollout. While the old
+   script is the sole writer, its input and host inventory checks reject
+   a premature `TOTPKey` setting by name, without reading its value.
+   The reader supports equal overlap for the later writer transition.
+2. Have the authorized custodian preserve each tier's existing material
+   in its own GitHub environment secret `APPSETTING_IDENTITYAPIOPTIONS__TOTPKEY`
+   and verify its provenance and rollback plan. Do not generate replacement
+   material during the rename. If preservation is impossible, obtain a
+   separate rotation decision covering pending sign-ins.
+3. In the subsequent deployment change, replace the old writer and its
+   inventory checks together. Include the [#34](https://github.com/niobium-nz/Niobium.Identity/issues/34)
+   placeholder and reference-refresh checks, including Publish runs that
+   skip provisioning. Pass `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY`
+   through the [shared deployment hook](development/deployment-settings.md).
+   The hook writes `IDENTITYAPIOPTIONS--TOTPKEY` and generates the
+   reference for `IDENTITYAPIOPTIONS__TOTPKEY`. Verify host resolution
+   privately. Preserve the old binding while any rollback target needs it.
+4. Remove the compatibility property after the rollback window. Retire
+   the old vault object separately under the retention policy. Expiring
+   old attempts at the API cutover is a distinct operation.
 
 ### TEST inspection
 
@@ -335,7 +386,7 @@ that a typed projection can silently default. A provider read timeout
 means unknown. Caller cancellation still propagates.
 
 The [delivered proof policy](../src/Niobium.Identity.API.Core/DeliveredLoginProofPolicy.cs)
-reuses the current worker permit and key source. A new issuance generates
+owns the worker permit and shared key source. A new issuance generates
 a private operation ID and a uniformly sampled six-digit string. Preserve
 leading zeros. The existing HMAC verifier binds the exact partition, row,
 operation and code. Compare in fixed time. Store only the verifier in the

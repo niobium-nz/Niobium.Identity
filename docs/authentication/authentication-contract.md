@@ -347,22 +347,21 @@ throttling, failed delivery and cancellation.
 ### Shared client interoperability
 
 The [in-memory HTTP tests](../../src/Niobium.Identity.API.Core.Tests/AppLoginClientInteropTests.cs)
-send the [shared client’s requests](https://github.com/niobium-nz/Niobium/blob/0cbc5f6a95cb7c81b111573598f8450a99ccf31b/Niobium.Channel.Identity/AppLoginClient.cs)
-to the handler through ASP.NET Core TestServer. Only the test project
-references `Niobium.Channel.Identity` 5.0.190. It uses the same
-`Niobium.Identity` 5.0.188 request types as Core. Follow the
-[framework fixture](https://github.com/niobium-nz/Niobium/blob/0cbc5f6a95cb7c81b111573598f8450a99ccf31b/tests/Niobium.Platform.Tests/AppLoginTypedClientTests.cs)
-to instantiate the internal implementation in tests only. Keep it out of
-application registration.
+use the [public app login client](https://github.com/niobium-nz/Niobium/blob/507a1ba1237169c369cb23cf58be93d7834892a9/Niobium.Channel.Identity/AppLoginClient.cs)
+from `Niobium.Channel.Identity` 5.0.192. Only the test project references
+the client. It uses the same `Niobium.Identity` 5.0.188 request types as
+Core. The test host maps the proposed route to the HTTP handler through
+ASP.NET Core TestServer. The deployed Functions host keeps its existing routes.
 
 The client recognizes the exact email prompt, preserves the submitted
 password and distinguishes rejected, throttled, malformed and unavailable
 requests. A structurally valid request can exceed the server’s 64 KiB
-encoded limit. A signed 200 header yields only
-`InteractiveAssertionCandidate` and no `AssertionResponse`. The client
-cannot yet validate an existing bearer or complete a sign-in. Keep the
-separate assertion checks and the current consumer routes until a supported
-shared client and the consumers verify the whole sign-in and exchange.
+encoded limit. The existing Platform assertion parser checks the signed
+response for the configured application. Only `InteractiveAssertionVerified`
+yields an assertion. The test then sends that assertion on a bodyless bearer
+request. Identity checks the account again and returns an empty 204 for
+an active user or a 401 for a disabled user. Neither operation renews the
+assertion. Consumers still own their session, eligibility and token exchange.
 
 ## Assertion contract
 

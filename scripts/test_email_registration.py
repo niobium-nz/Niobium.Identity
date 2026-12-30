@@ -139,6 +139,21 @@ class EmailRegistrationTests(unittest.TestCase):
             with self.assertRaises(BoundaryError):
                 registrations.check_test_route(env, Mock(return_value=invalid), wait)
 
+    def test_reader_rollout_rejects_early_shared_key_projection_and_stale_host_aliases(self):
+        for stage, row in json.loads(POLICY.read_text()).items():
+            env = {"AZURE_ENV_NAME": stage, "AZURE_RESOURCE_GROUP": row["resourceGroup"],
+                   "CUSTOM_DOMAIN_NAME": row["publicHost"]}
+            for name in ("IDENTITYAPIOPTIONS__TOTPKEY", "IdentityAPIOptions:TOTPKey"):
+                for prefix in ("APPSETTING_", "APPSETTING_KV_"):
+                    with self.assertRaises(BoundaryError):
+                        registrations.project(env | {prefix + name: "synthetic"})
+                names = [*registrations.settings(env), name]
+                read = Mock(return_value=Mock(returncode=0, stdout=json.dumps(names)))
+                with self.assertRaises(BoundaryError):
+                    registrations.verify(env, read)
+                read.assert_called_once()
+                self.assertEqual("[].name", read.call_args.args[0][-1])
+
     def test_reject_stale_registration_indexes_or_wrong_key(self):
         row = json.loads(POLICY.read_text())["test"]
         env = {"AZURE_ENV_NAME": "test", "AZURE_RESOURCE_GROUP": row["resourceGroup"],

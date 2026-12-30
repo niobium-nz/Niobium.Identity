@@ -7,6 +7,9 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Niobium.Database.StorageTable;
 using Niobium.Identity.API.Server;
+using Niobium.Messaging;
+using Niobium.Messaging.ServiceBus;
+using Niobium.Notification;
 using Niobium.Platform;
 using Niobium.Platform.Functions;
 
@@ -39,10 +42,11 @@ public sealed class EmailDeliveryCompositionTests
     [TestMethod]
     public async Task Actual_functions_bootstrap_in_a_credential_free_process()
     {
+        const string notificationWorkload = "f0000000-1111-4444-8888-000000000003";
         const string fixtureKey = "IDENTITY_FUNCTIONS_BOOTSTRAP_FIXTURE";
         const string fixtureDirectoryKey = "IDENTITY_FUNCTIONS_BOOTSTRAP_FIXTURE_DIRECTORY";
         string? fixture = Environment.GetEnvironmentVariable(fixtureKey);
-        if (fixture is "test" or "prod")
+        if (fixture is "test" or "prod" or "app-login")
         {
             // MTP may set the working directory to the test assembly directory.
             // Use the parent's explicit private absolute temp directory instead.
@@ -53,16 +57,20 @@ public sealed class EmailDeliveryCompositionTests
             Assert.AreEqual(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath())), absolute,
                 "Isolated fixture directory differs from child temp root.");
             Assert.IsTrue(Directory.Exists(absolute), "Isolated fixture directory is absent.");
-            string descriptor = fixture == "test" ? TestDescriptor : ProdDescriptor;
+            bool compose = fixture == "app-login";
+            string tier = compose ? "test" : fixture;
+            string descriptor = tier == "test" ? TestDescriptor : ProdDescriptor;
             var builder = FunctionsApplication.CreateBuilder([]).ConfigureFunctionsWebApplication();
             builder.AddIdentityAPI(workload => EmailDeliveryDescriptor.Parse(workload, Encoding.UTF8.GetBytes(descriptor)))
                 .UseIdentityAPI();
+            if (compose)
+                builder.AddAppLogin();
             IHost host = builder.Build();
             try
             {
-                Assert.AreEqual(fixture == "test", host.Services.GetRequiredService<EmailChallengeStoragePolicy>().Inspect);
+                Assert.AreEqual(tier == "test", host.Services.GetRequiredService<EmailChallengeStoragePolicy>().Inspect);
                 var sender = host.Services.GetRequiredService<IEmailCodeSender>();
-                Assert.IsTrue(fixture == "test" ? sender is OperatorAssistedEmailCodeSender : sender is NotificationEmailCodeSender);
+                Assert.IsTrue(tier == "test" ? sender is OperatorAssistedEmailCodeSender : sender is NotificationEmailCodeSender);
                 var tableFactory = host.Services.GetRequiredService<IAzureTableClientFactory>();
                 Assert.IsTrue(tableFactory.ReportSemanticFailures);
                 Assert.IsTrue(tableFactory.GuaranteesSingleAttemptWrites);
@@ -70,10 +78,10 @@ public sealed class EmailDeliveryCompositionTests
                 Assert.IsFalse(options.EnableInteractiveIdentity);
                 Assert.AreEqual(3, options.MaxRetries);
                 var configuration = host.Services.GetRequiredService<IConfiguration>();
-                Assert.AreEqual((fixture == "test" ? TestWorkload : ProdWorkload).ToString("D"),
+                Assert.AreEqual((tier == "test" ? TestWorkload : ProdWorkload).ToString("D"),
                     configuration["AzureWebJobsStorage:clientId"]);
                 // Construct SDK clients only. No service request or token acquisition.
-                Uri expected = new($"https://data-{fixture}.example.invalid/");
+                Uri expected = new($"https://data-{tier}.example.invalid/");
                 var read = await tableFactory.CreateClientAsync([DatabasePermissions.Query], "Login");
                 var write = await tableFactory.CreateClientAsync([DatabasePermissions.Add], "Login");
                 Assert.AreEqual(expected, read.Uri);
@@ -82,6 +90,22 @@ public sealed class EmailDeliveryCompositionTests
                 Assert.AreNotSame(read, write, "Mutation retry policy must have a separate SDK client.");
                 Assert.IsNotNull(host.Services.GetRequiredService<FunctionMiddlewareAdaptor<ErrorHandlingMiddleware>>(),
                     "The actual Functions host must retain the shared typed failure boundary.");
+                var broker = host.Services.GetService<IMessagingBroker<NotifyCommand>>();
+                if (compose)
+                {
+                    Assert.IsNotNull(broker);
+                    Assert.AreSame(typeof(ServiceBusOptions).Assembly, broker.GetType().Assembly);
+                    var queue = host.Services.GetRequiredService<IOptions<NotificationQueueOptions>>().Value;
+                    Assert.AreEqual("notification.example.invalid", queue.FullyQualifiedNamespace);
+                    Assert.AreEqual(notificationWorkload, configuration["AzureWebJobsServiceBus:clientId"]);
+                    Assert.IsNotNull(host.Services.GetRequiredService<InteractiveAppLogin>());
+                    Assert.IsNotNull(host.Services.GetRequiredService<Func<CancellationToken, TOTPLoginLifecycle>>()(default));
+                }
+                else
+                {
+                    Assert.IsNull(broker);
+                    Assert.IsNull(host.Services.GetService<IDeliveredLoginChannel>());
+                }
                 // Deliberately never start the host or invoke an actual sender or Table operation.
             }
             finally
@@ -106,8 +130,9 @@ public sealed class EmailDeliveryCompositionTests
         Assert.IsTrue(File.Exists(executable), "Missing installed .NET fixture runtime.");
         string filter = "FullyQualifiedName=" + typeof(EmailDeliveryCompositionTests).FullName
             + "." + nameof(Actual_functions_bootstrap_in_a_credential_free_process);
-        foreach (string tier in new[] { "test", "prod" })
+        foreach (string scenario in new[] { "test", "prod", "app-login" })
         {
+            string tier = scenario == "app-login" ? "test" : scenario;
             string scratch = Path.Combine(Path.GetTempPath(), "identity-bootstrap-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(scratch);
             try
@@ -138,7 +163,12 @@ public sealed class EmailDeliveryCompositionTests
                 start.Environment["TMPDIR"] = scratch;
                 start.Environment["TMP"] = scratch;
                 start.Environment["TEMP"] = scratch;
-                start.Environment[fixtureKey] = tier;
+                start.Environment[fixtureKey] = scenario;
+                if (scenario == "app-login")
+                {
+                    start.Environment["NOTIFICATIONQUEUEOPTIONS__FULLYQUALIFIEDNAMESPACE"] = "notification.example.invalid";
+                    start.Environment["AZUREWEBJOBSSERVICEBUS__CLIENTID"] = notificationWorkload;
+                }
                 start.Environment[fixtureDirectoryKey] = scratch;
                 start.Environment["WEBSITE_SITE_NAME"] = "unfamiliar-fixture";
                 start.Environment["AZURE_FUNCTIONS_ENVIRONMENT"] = tier == "test" ? "Development" : "Production";
@@ -163,7 +193,7 @@ public sealed class EmailDeliveryCompositionTests
                 Assert.AreEqual(0, child.ExitCode, "Isolated Functions bootstrap failed.");
                 string receipt = Path.Combine(scratch, "identity-bootstrap-fixture.receipt");
                 Assert.IsTrue(File.Exists(receipt), "Isolated bootstrap fixture did not produce its explicit receipt.");
-                Assert.AreEqual("fixture-compiled:" + tier, await File.ReadAllTextAsync(receipt));
+                Assert.AreEqual("fixture-compiled:" + scenario, await File.ReadAllTextAsync(receipt));
             }
             finally { Directory.Delete(scratch, recursive: true); }
         }

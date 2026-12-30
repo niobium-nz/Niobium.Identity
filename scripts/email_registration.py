@@ -16,6 +16,9 @@ from identity_startup_diagnostics import (report_startup_aggregate, report_test_
 
 KEY_NAME = "EMAIL-VERIFICATION-KEY"
 NAMES = ("IDENTITYAPIOPTIONS__SELFREGISTRATION", "IDENTITYAPIOPTIONS__EMAILCODEKEY")
+# Until the generic writer is enabled, a second binding is deployment drift.
+# Inspect the new name only. Never include its value in the reference query.
+RESERVED_NAMES = (*NAMES, "IDENTITYAPIOPTIONS__TOTPKEY")
 
 
 def settings(env):
@@ -30,7 +33,7 @@ def settings(env):
 def project(env):
     for key in env:
         field = key.upper().replace(":", "__")
-        require(not any(field.startswith(("APPSETTING_" + name, "APPSETTING_KV_" + name)) for name in NAMES),
+        require(not any(field.startswith(("APPSETTING_" + name, "APPSETTING_KV_" + name)) for name in RESERVED_NAMES),
                 "Unexpected email registration setting.")
     return "\n".join(f"APPSETTING_{key}={value}" for key, value in settings(env).items())
 
@@ -108,7 +111,7 @@ def verify(env, run=subprocess.run):
         return values
 
     mismatch = "Email registration differs. Check this environment and rerun with force_provision."
-    names = [name for name in read("[].name") if name.upper().replace(":", "__").startswith(NAMES)]
+    names = [name for name in read("[].name") if name.upper().replace(":", "__").startswith(RESERVED_NAMES)]
     require(sorted(names) == sorted(expected), mismatch)
     if expected:
         query = " || ".join(f"starts_with(name, '{prefix}')" for prefix in NAMES)
