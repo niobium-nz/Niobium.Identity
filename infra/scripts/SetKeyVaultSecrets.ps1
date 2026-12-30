@@ -115,15 +115,38 @@ if ($LASTEXITCODE -ne 0) {
     throw 'Failed to refresh Function App Key Vault references.'
 }
 
-# A cached previous version can also report Resolved. Require the exact version just written.
+# A reference without a write has no receipt. Its status must still be
+# Resolved. A managed setting also needs positive proof of the new version.
+$reported = 0
 foreach ($name in $requiredNames) {
     for ($attempt = 0; $attempt -lt 7; $attempt++) {
-        $active = az rest --method get --uri "$references/${name}?api-version=2022-09-01" `
-            --query "properties.status == 'Resolved' && properties.activeVersion" --output tsv --only-show-errors 2>$null
-        if ($LASTEXITCODE -eq 0 -and "$active" -match '^[0-9a-f]{32}$' -and
-            (-not $versions.ContainsKey($name) -or "$active" -eq $versions[$name])) { break }
-        if ($attempt -eq 6) { throw "Cannot confirm active reference version for '$name'." }
+        $json = az rest --method get --uri "$references/${name}?api-version=2024-11-01" `
+            --query "{status:properties.status, version:properties.activeVersion}" --output json --only-show-errors 2>$null
+        $reason = 'status request failed'
+        if ($LASTEXITCODE -eq 0) {
+            $reason = 'invalid status response'
+            try { $result = $json | ConvertFrom-Json -AsHashtable -NoEnumerate }
+            catch { $result = $null }
+            if ($result -is [System.Collections.IDictionary] -and $result.status -is [string]) {
+                $reason = 'reference unresolved'
+                if ($result.status -cin 'VaultNotFound', 'SecretNotFound', 'SecretVersionNotFound',
+                    'AccessToKeyVaultDenied', 'InvalidSyntax', 'MSINotEnabled', 'FetchTimedOut') {
+                    $reason = $result.status
+                }
+                if ($result.status -ceq 'Resolved') {
+                    $version = $result.version
+                    $known = $version -is [string] -and $version -match '^[0-9a-f]{32}$'
+                    if (-not $versions.ContainsKey($name) -or ($known -and $version -eq $versions[$name])) {
+                        if ($known) { $reported++ }
+                        break
+                    }
+                    $reason = if ($known) { 'version mismatch' } else { 'active version unavailable' }
+                }
+            }
+        }
+        if ($attempt -eq 6) { throw "Cannot confirm reference for '$name' ($reason)." }
         Start-Sleep -Seconds 5
     }
 }
 Write-Host "Verified $($requiredNames.Count) Function App Key Vault references after $($versions.Count) writes."
+Write-Host "App Service reported $reported comparable active versions."

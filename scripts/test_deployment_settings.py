@@ -115,11 +115,23 @@ elif args[:3] == ["rest", "--method", "post"]:
 elif args[:3] == ["rest", "--method", "get"]:
     assert opt("uri").startswith(refs + "/")
     name = opt("uri").split("?")[0].split("/")[-1]
-    assert opt("query") == "properties.status == 'Resolved' && properties.activeVersion"
+    assert opt("query") == "{status:properties.status, version:properties.activeVersion}"
+    assert opt("output") == "json"
     event("verify")
     if fail == "unresolved":
         failed()
-    print("f" * 32 if fail == "stale" else version(name))
+    if fail == "invalid-json":
+        print("fictional-provider-content")
+        raise SystemExit()
+    status = {"denied": "AccessToKeyVaultDenied", "unknown": "fictional-provider-content"}.get(fail, "Resolved")
+    active = version(name)
+    if fail == "stale" or (fail == "last-stale" and name == row["vaultSettings"][-1]):
+        active = "f" * 32
+    if fail == "missing-version":
+        active = None
+    if fail == "wrong-type":
+        active = [active]
+    print(json.dumps({"status": status, "version": active}))
 else:
     failed()
 '''
@@ -207,6 +219,21 @@ class DeploymentHookTests(unittest.TestCase):
             events = self.invoke(env | {"FAIL": fail}, success=False)
             self.assertNotIn("write", events)
             self.assertEqual(7 if fail == "unresolved" else 0, events.count("verify"))
+
+    def test_resolution_and_new_version_receipts_are_independent(self):
+        for args in ("", "-Existing"):
+            trial = self.inputs("test") | {"FAIL": "missing-version"}
+            events = self.invoke(trial, args=args)
+            self.assertEqual(3, events.count("verify"))
+            self.assertNotIn("write", events)
+            for stage, fail in (("test", "denied"), ("prod", "missing-version"), ("prod", "last-stale")):
+                with self.subTest(args=args, stage=stage, fail=fail):
+                    events = self.invoke(self.inputs(stage) | {"FAIL": fail}, args=args, success=False)
+                    self.assertEqual(8 if fail == "last-stale" else 7, events.count("verify"))
+                    self.assertEqual(1, events.count("refresh"))
+        for fail in ("invalid-json", "wrong-type", "unknown"):
+            events = self.invoke(self.inputs("prod") | {"FAIL": fail}, args="-Existing", success=False)
+            self.assertEqual(7, events.count("verify"))
 
     def test_invalid_inputs_stop_before_the_first_write(self):
         env = self.inputs("prod")
