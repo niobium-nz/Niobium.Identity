@@ -36,6 +36,10 @@ apply to documentation changes too.
 | Push to `main` after merge | TEST and PROD jobs can start independently. Both results matter. |
 | Manual Azure Deployment | TEST, plus PROD on `main`. Review the [provisioning effects](identity-profile-environments.md#scope-and-verification) first. |
 
+The [manual TEST login email request](development/messaging-reuse.md#request-one-test-login-email-from-ci)
+is independent of deployment. It runs only on a fresh confirmed dispatch
+from `main` after TEST readiness and leaves inbox receipt unverified.
+
 The older [Azure Pipelines definition](../azure-pipelines.yml) targets
 `master` and an earlier project name. Use the GitHub checks below for
 the current solution.

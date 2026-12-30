@@ -1,10 +1,10 @@
 using System.Diagnostics.CodeAnalysis;
+using Niobium.Database.StorageTable;
 
 namespace Niobium.Identity.API;
 
-// This held owning boundary is deliberately not registered. The future shared
-// repository binding must prove these exact outcomes; a nullable legacy read
-// or uncertain write is not an implementation of this contract.
+// Only a qualified point read can establish absence. An uncertain write
+// cannot authorize a later step, including after a lost response.
 internal enum LoginLifecycleReadOutcome { Unknown = 0, Missing, Present }
 internal enum LoginLifecycleWriteOutcome { Unknown = 0, Confirmed, Rejected }
 internal enum LoginLifecyclePermit { Unknown = 0, Granted, Limited }
@@ -61,7 +61,7 @@ internal sealed record DeliveredUserRead(Guid Requested, LoginLifecycleReadOutco
     public override string ToString() => nameof(DeliveredUserRead);
 }
 
-/// <summary>Future unregistered existing-repository boundary; all writes are create-only or exact conditional operations.</summary>
+/// <summary>Existing-repository boundary; all writes are create-only or exact conditional operations.</summary>
 // Confirmed requires one qualified exact-key operation and positive readback, not just a normal SDK return.
 // New rows carry the supplied UTC creation observation independently of original issuance, and omit legacy markers.
 // A scoped existing legacy reservation alone permits the matching User marker. A cross-table create does not
@@ -113,16 +113,25 @@ internal readonly record struct AppLoginLifecycleResult(LoginLifecycleStatus Sta
     public override string ToString() => nameof(AppLoginLifecycleResult);
 }
 
-/// <summary>Held common delivered-code lifecycle. No assertion, registered route, provider or real storage adapter.</summary>
+/// <summary>Common delivered-code lifecycle. No assertion or registered route.</summary>
 internal sealed class TOTPLoginLifecycle(
     IDeliveredLoginLifecycleStore store, IDeliveredLoginProofPolicy proofs, IDeliveredLoginChannel channel,
     TimeProvider clock, Func<Guid> newUserCandidate)
 {
-    private static readonly TimeSpan Validity = TimeSpan.FromMinutes(10);
-    private static readonly TimeSpan Cooldown = TimeSpan.FromMinutes(1);
+    internal static readonly TimeSpan Validity = TimeSpan.FromMinutes(10);
+    internal static readonly TimeSpan Cooldown = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan SendWindow = TimeSpan.FromHours(1);
     private const int Attempts = 5;
     private const int MaximumSends = 5;
+
+    // One coordinator operation owns one store. Bind the same host factory for
+    // both tables and retain no version or account observations across requests.
+    // A legacy or replaying factory is refused by the adapter before any I/O.
+    internal static TOTPLoginLifecycle ForRepository(IAzureTableClientFactory factory,
+        IDeliveredLoginProofPolicy proofs, IDeliveredLoginChannel channel, TimeProvider clock,
+        CancellationToken operationToken) =>
+        new(new DeliveredLoginRepositoryStore(new DeliveredLoginRepositoryOutcomeAdapter(factory), operationToken),
+            proofs, channel, clock, Guid.NewGuid);
 
     // The thin existing email-channel specialization is the only supported
     // public delivered kind in this rollout. No other production channel is registered.

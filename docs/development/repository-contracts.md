@@ -721,9 +721,14 @@ claim (not supported by this source until a separate positive
 qualification exists), or mismatched key/version/fields cannot be
 promoted to eligibility or fresh-row creation. No
 earlier preparation is reused on the later fresh consumed version.
-Actual owner-qualified legacy writer retirement/reconciliation and the
-trusted external preparation boundary are still missing; invented
-positive preparation does not establish them.
+For expired historical email sends with an omitted credential column,
+the [offline preparation](../model-contracts.md#preparing-historical-email-rows)
+uses the same signed point read and sparse ETag merge outside the login
+request. Only this separate inventory path examines the original
+`Challenge` GUID as an issuance identifier. It never consumes an old
+proof, promotes a missing credential to a fresh budget or completes a
+reservation. The ordinary read remains unchanged. Live retirement of old
+writers and reconciliation must be verified separately.
 
 ### Isolated representation-specific typed model parity
 

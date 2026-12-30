@@ -45,11 +45,17 @@ internal sealed class DeliveredLoginRepositoryOutcomeAdapter
 
     private bool Qualified() => factory.ReportSemanticFailures && factory.GuaranteesSingleAttemptWrites;
 
-    internal async Task<DeliveredLoginRead> ReadLoginAsync(DeliveredLoginKey key, CancellationToken token)
+    internal async Task<DeliveredLoginRead> ReadLoginAsync(DeliveredLoginKey key, CancellationToken token) =>
+        (await ReadLoginPointAsync(key, forMigration: false, token)).Read;
+
+    // Only the offline inventory reads an old issuance identifier. The public
+    // path cannot derive a proof or fresh budget from a missing column.
+    internal async Task<(DeliveredLoginRead Read, Guid? PriorIssuance)> ReadLoginPointAsync(
+        DeliveredLoginKey key, bool forMigration, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (!ValidKey(key) || !Qualified())
-            return UnknownLogin(key);
+            return (UnknownLogin(key), null);
 
         Dictionary<string, object>? row;
         try
@@ -59,18 +65,29 @@ internal sealed class DeliveredLoginRepositoryOutcomeAdapter
         catch (RepositoryFailureException)
         {
             token.ThrowIfCancellationRequested();
-            return UnknownLogin(key);
+            return (UnknownLogin(key), null);
         }
         catch (HttpRequestException)
         {
             // Legacy failure is not a semantic observation.
             token.ThrowIfCancellationRequested();
-            return UnknownLogin(key);
+            return (UnknownLogin(key), null);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            // An SDK timeout is unknown. Preserve caller cancellation.
+            return (UnknownLogin(key), null);
         }
         token.ThrowIfCancellationRequested();
         if (!Qualified())
-            return UnknownLogin(key);
-        return ObserveLogin(key, row);
+            return (UnknownLogin(key), null);
+        var read = ObserveLogin(key, row);
+        Guid? prior = forMigration && read.Outcome == LoginLifecycleReadOutcome.Present &&
+            row is not null && !row.ContainsKey(nameof(Login.Credentials)) &&
+            CanonicalFields(row, [nameof(Login.Challenge)]) &&
+            row.TryGetValue(nameof(Login.Challenge), out var value) && value is Guid id && id != Guid.Empty
+            ? id : null;
+        return (read, prior);
     }
 
     internal async Task<DeliveredUserRead> ReadUserAsync(Guid user, CancellationToken token)
@@ -92,6 +109,11 @@ internal sealed class DeliveredLoginRepositoryOutcomeAdapter
         catch (HttpRequestException)
         {
             token.ThrowIfCancellationRequested();
+            return UnknownUser(user);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            // An SDK timeout is unknown. Preserve caller cancellation.
             return UnknownUser(user);
         }
         token.ThrowIfCancellationRequested();
@@ -174,7 +196,7 @@ internal sealed class DeliveredLoginRepositoryOutcomeAdapter
     // Ordinary delivery row only. The caller supplies its positively
     // observed missing result for exactly the already-selected key. Neither
     // this observation nor an insert acknowledgement is account authority.
-    // The facet remains unregistered; the complete store binding is separate.
+    // The operation store checks this acknowledgement against its independent read.
     internal async Task<LoginLifecycleWriteOutcome> CreateLoginAsync(DeliveredLoginKey key,
         DeliveredLoginRead? absence, string opaque, int attemptsLeft, DateTimeOffset createdAt, CancellationToken token) =>
         (await CreateLoginObservedAsync(key, absence, opaque, attemptsLeft, createdAt, token)).Outcome;
@@ -623,7 +645,7 @@ internal sealed class DeliveredLoginRepositoryOutcomeAdapter
     // one canonical quoted entity tag, not a list or wildcard. Current
     // Table versions use ordinary ASCII opaque tags; do not normalize
     // a supplied conditional version or let the SDK interpret ambiguity.
-    private static bool HasVersion(string? version)
+    internal static bool HasVersion(string? version)
     {
         if (version is null || !EntityTagHeaderValue.TryParse(version, out var parsed) ||
             parsed.ToString() != version || parsed.Tag.Length <= 2 || parsed.Tag == "\"*\"")

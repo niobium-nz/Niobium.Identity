@@ -9,7 +9,7 @@ internal enum AppLoginEnrollmentEvidence { Unknown = 0, SupportedEnrolled, Unsup
 internal enum AppLoginAuditOutcome { Unknown = 0, RequiredWriteConfirmed, NoWriteRequiredByExistingContext, Refused }
 internal enum AppLoginCandidateOutcome
 {
-    Unknown = 0, Malformed, Rejected, Throttled, Unavailable, EmailDeliveryAccepted, AuthenticatorRequested, InteractiveCandidate,
+    Unknown = 0, Malformed, Rejected, Throttled, Unavailable, EmailDeliveryAccepted, AuthenticatorRequested, InteractiveCandidate, AssertionIssued,
 }
 
 internal readonly record struct AppLoginScopeObservation(Guid Application, AppLoginCheckOutcome Outcome)
@@ -33,13 +33,14 @@ internal readonly record struct AppLoginAuditObservation(Guid Application, Guid 
 {
     public override string ToString() => nameof(AppLoginAuditObservation);
 }
-internal readonly record struct AppLoginCandidateResult(AppLoginCandidateOutcome Outcome, Guid? Application = null, Guid? User = null)
+internal readonly record struct AppLoginCandidateResult(AppLoginCandidateOutcome Outcome, Guid? Application = null, Guid? User = null,
+    AppLoginLifecycleResult? EmailCandidate = null)
 {
     public override string ToString() => nameof(AppLoginCandidateResult);
 }
 
 /// <summary>Held boundary for existing owning checks, not another credential, authority, registration or token mechanism.</summary>
-/// <remarks>The future owning integration must preserve the existing app admission, password verifier, active User,
+/// <remarks>The owning integration must preserve the existing app admission, password verifier, active User,
 /// trusted policy and final audit semantics. An enrolled additional factor is available here only through a qualified
 /// existing implementation; no enrollment or verifier is provided by this source. The current active handlers remain unchanged.</remarks>
 internal interface IExistingAppLoginChecks
@@ -55,7 +56,7 @@ internal interface IExistingAppLoginChecks
 /// <summary>Nonregistered interactive owning coordination, ending in a candidate only.</summary>
 /// <remarks>The caller must separately admit the request mode, configured app, bounded JSON and transport contract.
 /// This source does not support bearer input, issue or attach an assertion, return an HTTP response, or retain a partial
-/// request. The existing bodyless bearer-validation boundary, actual policy/proof/authority adapters and route remain separate.</remarks>
+/// request. InteractiveAppLogin owns the final assertion checks and separate bodyless bearer validation.</remarks>
 internal sealed class AppLoginCoordinator(TOTPLoginLifecycle email, IExistingAppLoginChecks checks)
 {
     internal async Task<AppLoginCandidateResult> EvaluateInteractiveAsync(Guid application, JsonElement body, CancellationToken cancellationToken)
@@ -170,7 +171,7 @@ internal sealed class AppLoginCoordinator(TOTPLoginLifecycle email, IExistingApp
         if (emailCandidate is AppLoginLifecycleResult afterAudit && !email.IsCurrentCandidate(afterAudit))
             return Result(AppLoginCandidateOutcome.Rejected);
         // Candidate only. No token builder, assertion or header is present.
-        return new(AppLoginCandidateOutcome.InteractiveCandidate, application, user);
+        return new(AppLoginCandidateOutcome.InteractiveCandidate, application, user, emailCandidate);
     }
 
     private static AppLoginCandidateOutcome? SubjectFailure(Guid application, Guid user, AppLoginSubjectObservation observed)

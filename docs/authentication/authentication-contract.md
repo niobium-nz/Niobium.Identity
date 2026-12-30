@@ -169,15 +169,11 @@ required write must be confirmed. The current server's no-IP case can be
 represented as an explicit no-write disposition only from the existing
 trusted context, not inferred from missing/default/uncertain evidence or
 supplied by a client. Reject, uncertain, misbound and cancelled outcomes
-cannot produce a candidate. The candidate is an internal correlated app
-and User only. It is not an HTTP 200, assertion, session, authorization,
-header or token and does not call a token builder. The actual existing
-policy, credential and audit adapters, final assertion and current
-active-account checks at that boundary, bodyless bearer validation (no
-renewal), request-mode/content-type/header/query/no-store validation,
-registered route and consumer migration all require separate coherent
-implementation and acceptance. No production authentication or provider
-is changed by this held slice.
+cannot produce a candidate. The internal candidate carries the app,
+User and, for an email verification, its original expiry evidence. The
+coordinator never signs or emits a token. The [owning service](#app-login-issuance-and-bearer-validation)
+checks its own result against the same request before returning an
+assertion. HTTP admission and consumer migration remain separate.
 
 The [strict fictional coordinator tests](../../src/Niobium.Identity.API.Core.Tests/AppLoginCoordinatorTests.cs)
 exercise both valid pair orders, repeated independent requests, invalid
@@ -270,19 +266,103 @@ assertion, response authorization, actual credential, actual migrated
 legacy eligibility, real account/store or active integration. The
 separate operation-local instance is discarded on every owning exit.
 
-The remaining actual owning response boundary must qualify the current
-app, existing valid credential and exact active User, policy and final
-audit through their established trusted sources, not these supplied
-synthetic outcomes. Reuse the existing
-[owning active-account and issuer domain](../../src/Niobium.Identity.API.Core/AuthenticationDomain.cs)
-rather than introduce another assertion mechanism. The current internal
-candidate cannot become a signed assertion or HTTP 200 merely by mapping
-a status, nor can a structural client response be accepted as verified
-authority. Actual qualified store and legacy preparation, final existing
-issuer/active-account checks, request-mode/route admission, bodyless
-bearer validation without renewal, configured client and coordinated
-consumer acceptance all remain separate and unimplemented by this
-test-only composition.
+### App login issuance and bearer validation
+
+[InteractiveAppLogin](../../src/Niobium.Identity.API.Core/InteractiveAppLogin.cs)
+owns one complete request. It accepts any nonempty logical App ID
+independently of Profile grants. Pass only the server's existing
+`GetRemoteIP()` result as the audit context. Never take an audit
+disposition or User ID from JSON.
+
+- The [password handler](../../src/Niobium.Identity.API.Core/PasswordLoginRequestHandler.cs)
+  shares the existing UTF-8 verifier and exact username lookup with
+  Basic. The JSON credential passes through unchanged, including
+  whitespace, Unicode and a literal `PIN:` prefix. Only Basic strips
+  its transport prefix. Both paths now refuse an absent or empty
+  `PASSWORD_HASH_KEY` before any account lookup. The framework maps
+  `InternalError.ServiceUnavailable` to HTTP 503 without naming the
+  missing setting. Require a committed User link under the expected
+  app and username key. There is no enrolled authenticator implementation
+  in this service. An extra authenticator entry prevents success.
+- Use the [existing domain](../../src/Niobium.Identity.API.Core/AuthenticationDomain.cs)
+  for the exact linked User. Require an explicitly enabled account.
+  When the server has an IP, confirm one conditional update with its
+  original ETag and the matching audit result. A missing ETag must never
+  trigger a create. An uncertain result, cancellation or failed audit
+  stops issuance. When the server has no IP the existing policy skips
+  the write.
+- Sign through the same domain only after those checks. Validate the
+  signed output with the shared assertion parser for this App ID and
+  check the exact subject before returning it. Recheck the original
+  email window after signing. Delivery acceptance carries no assertion.
+- Bodyless bearer validation uses the same parser and reloads the exact
+  active User. It never selects an interactive handler, writes an audit
+  or renews an assertion.
+
+The [owning tests](../../src/Niobium.Identity.API.Core.Tests/InteractiveAppLoginTests.cs)
+use ephemeral signing keys, the shared builder and parser, and disposable
+loopback Table storage. They exercise first email use and a linked
+username account, audit failures, cancellation, disabled and incomplete
+rows, and rejection of a mismatched signed output. The first-use case
+passes HTTP requests through the real keyed policy with an ephemeral key
+and captures the Notification command in memory. It verifies the returned
+assertion, rejects reuse and signs in by password to the same account.
+This evidence does not establish inbox delivery or hosted acceptance.
+
+### HTTP handling for the coordinated cutover
+
+The [HTTP handler](../../src/Niobium.Identity.API.Core/AppLoginHttp.cs)
+implements the [approved contract](https://github.com/niobium-nz/Niobium.Identity/issues/45#issuecomment-8143623386)
+for `POST /applications/{app}/auth`. It is not yet a registered Function.
+Keep the existing routes until the shared client, consumers, historical
+Login rows, configuration and delivery checks can switch together.
+
+Supply the app from the path. Create a fresh repository lifecycle for
+each interactive request with the operation token passed to the factory.
+This token includes both the Functions invocation and HTTP disconnect.
+Bearer validation bypasses the factory. Use UTF-8 `application/json` with a single `logins` array.
+The handler limits the body to 64 KiB, checks the actual bytes even
+without Content-Length and delegates complete-set validation to the
+shared parser. A bearer request must have an empty body. Query parameters,
+Basic, the old X-IDT header, multiple authorization fields, mixed modes
+and malformed JSON fail before any login action.
+
+| Outcome | HTTP response |
+| --- | --- |
+| Delivery accepted | 202 with `{"method":"email"}` |
+| Supported enrolled factor required by policy | 403 with `{"method":"authenticator"}`. Resubmit all proofs together. No partial login is stored. |
+| Verified interactive login | 200 and one signed assertion in the Authorization bearer header |
+| Existing assertion and active account validated | 204 without a new assertion |
+| Malformed request, rejected credentials, limit or unavailable dependency | 400, 401 with a Bearer challenge, 429 or 503 respectively |
+
+Every response uses `Cache-Control: no-store`. Only a verified issuance
+can attach an assertion. Shared typed repository errors propagate to
+the existing Functions middleware. When a provider times out independently
+of the caller, return 503 without retrying the operation. Preserve caller
+cancellation, including a request aborted during an account lookup.
+The [HTTP tests](../../src/Niobium.Identity.API.Core.Tests/AppLoginHttpTests.cs)
+exercise actual request streams, response headers, no-effect validation,
+throttling, failed delivery and cancellation.
+
+### Shared client interoperability
+
+The [in-memory HTTP tests](../../src/Niobium.Identity.API.Core.Tests/AppLoginClientInteropTests.cs)
+send the [shared client’s requests](https://github.com/niobium-nz/Niobium/blob/0cbc5f6a95cb7c81b111573598f8450a99ccf31b/Niobium.Channel.Identity/AppLoginClient.cs)
+to the handler through ASP.NET Core TestServer. Only the test project
+references `Niobium.Channel.Identity` 5.0.190. It uses the same
+`Niobium.Identity` 5.0.188 request types as Core. Follow the
+[framework fixture](https://github.com/niobium-nz/Niobium/blob/0cbc5f6a95cb7c81b111573598f8450a99ccf31b/tests/Niobium.Platform.Tests/AppLoginTypedClientTests.cs)
+to instantiate the internal implementation in tests only. Keep it out of
+application registration.
+
+The client recognizes the exact email prompt, preserves the submitted
+password and distinguishes rejected, throttled, malformed and unavailable
+requests. A structurally valid request can exceed the server’s 64 KiB
+encoded limit. A signed 200 header yields only
+`InteractiveAssertionCandidate` and no `AssertionResponse`. The client
+cannot yet validate an existing bearer or complete a sign-in. Keep the
+separate assertion checks and the current consumer routes until a supported
+shared client and the consumers verify the whole sign-in and exchange.
 
 ## Assertion contract
 

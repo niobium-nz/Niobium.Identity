@@ -22,7 +22,12 @@ namespace Niobium.Identity.API
 
         public DateTimeOffset? Created { get; set; }
 
-        public bool Disabled { get; set; }
+        // The shared Table mapper assigns only returned properties. Preserve
+        // the public Boolean and its write default while distinguishing a
+        // missing activation field from an explicit enabled account on read.
+        private bool? disabled;
+        public bool Disabled { get => disabled.GetValueOrDefault(); set => disabled = value; }
+        internal bool HasDisabledValue => disabled.HasValue;
 
         public string? FirstIP { get; set; }
 

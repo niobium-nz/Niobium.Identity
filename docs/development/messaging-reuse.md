@@ -185,3 +185,50 @@ package behavior and real missing capability. Test actual shared composition
 with a captured synthetic command, stable identity, expiry, duplicate and
 failure behavior before replacement; review the consumer migration and
 separate deployed TEST delivery evidence.
+
+## Request one TEST login email from CI
+
+[The manual workflow](../../.github/workflows/request-test-email.yml)
+implements the request half of [#43](https://github.com/niobium-nz/Niobium.Identity/issues/43#issuecomment-8143531854).
+A passing request leaves **receipt unverified**. Keep it separate from the
+[deployment readiness probe](../../scripts/email_registration.py), which
+retries address-free requests. The new app-scoped route must be live on
+TEST before dispatch. The existing operator-assisted package cannot run
+this integration.
+
+1. Verify the reviewed TEST deployment and its public route, the workload's
+   TEST Notification queue access, the selected app's `EmailVerification`
+   template and the expected sender. Keep deployments and other sends
+   to this mailbox out of the observation window.
+2. In this repository's `test` environment, use the existing
+   `CUSTOM_DOMAIN_NAME` secret, set `TEST_IDENTITY_APP_ID` to the selected
+   logical app GUID as a variable and set the `TEST_NOTIFICATION_RECIPIENT`
+   secret to one approved reusable TEST mailbox. Follow Notification's
+   [recipient convention](https://github.com/niobium-nz/Niobium.Notification/blob/7ba6eb7d7da104a0f552d54f712cc1f647248b5a/docs/delivery-and-operations.md#real-test-integration).
+   Configure these inputs separately for Identity. Verify their scope
+   privately and exclude same-name repository or organization defaults.
+   No address, URL, app or code is a dispatch input.
+3. Have the recipient check the inbox baseline privately. Once no earlier
+   delivery is pending, select `main`, confirm readiness and dispatch once.
+   [The runner](../../scripts/request_test_email.py) checks the TEST origin
+   against the deployment map, then posts the single email entry with
+   `credential` omitted to `/applications/{app}/auth`. It checks for a
+   non-cacheable 202 with the email method prompt. It follows no redirects
+   and never resends, reads a Login or signs in. An existing account works.
+4. The recipient must independently confirm exactly one fresh message
+   from the expected sender with the expected template and six ASCII digits,
+   including any leading zeros. Use the dispatch time as a conservative
+   start for the ten-minute window. End the check on expiry. A stale,
+   ambiguous, missing or malformed message cannot pass. Report the run,
+   acceptance and receipt outcomes separately. Keep addresses, message
+   content, codes and screenshots out of evidence.
+5. The job serializes requests in this repository. The private observation
+   continues after the job exits. Never queue another dispatch during that
+   window or rerun an uncertain send. Check for delayed delivery first.
+   A fresh manual dispatch still observes the one-minute cooldown and
+   five-send hourly limit per app and address.
+
+[Offline tests](../../scripts/test_request_test_email.py) replace HTTPS
+with a local double. They cover the single request, TEST isolation,
+failure handling, prompt validation and private output. Account behavior
+belongs in the separate login tests. Keep production checks read-only.
