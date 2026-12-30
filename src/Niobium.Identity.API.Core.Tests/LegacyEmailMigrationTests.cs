@@ -164,6 +164,37 @@ public sealed partial class TOTPLoginLifecycleTests
         });
 
     [TestMethod]
+    [DataRow("disabled")]
+    [DataRow("missing-state")]
+    [DataRow("pending-marker-difference")]
+    [DataRow("completed-marker-difference")]
+    public Task LegacyEmailPreparationHoldsDisabledIncompleteOrMismatchedAccountEvidence(string kind) =>
+        Tables.WithTablesAsync(async tables =>
+        {
+            BoundLogin login = new(tables);
+            login.Clock.Now = Start.AddDays(1);
+            LegacyEmailMigration migration = new(new(tables.Factory.Object), login.Clock);
+            var key = Key(App, Original);
+            var row = HistoricalEmail();
+            if (kind == "completed-marker-difference") row["RegistrationPending"] = false;
+            await tables.RawLogin.AddEntityAsync(row);
+            var user = new TableEntity(User.BuildPartitionKey(Candidate), User.BuildRowKey(Candidate))
+            {
+                ["RegistrationID"] = kind.EndsWith("-difference", StringComparison.Ordinal) ? Guid.NewGuid() : Marker,
+            };
+            if (kind != "missing-state") user["Disabled"] = kind == "disabled";
+            await tables.RawUser.AddEntityAsync(user);
+            var original = await login.ReadLogin(Original);
+            var account = (await login.Users()).Single();
+            var review = await migration.InspectAsync(key, default);
+            Assert.IsFalse(review.Eligible);
+            Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await migration.PrepareAsync(key, review, default));
+            Assert.AreEqual(original.ETag, (await login.ReadLogin(Original)).ETag);
+            Assert.AreEqual(account.ETag, (await login.Users()).Single().ETag);
+            Assert.IsEmpty(login.Channel.Windows);
+        });
+
+    [TestMethod]
     public Task LegacyEmailMigrationBindsTheReviewedKeyRepositoryAndAccountEvidence() =>
         Tables.WithTablesAsync(async tables =>
         {
