@@ -136,7 +136,11 @@ inherited GitHub defaults. Preserve the password key to keep existing
 logins working. Follow the [environment boundary](../identity-profile-environments.md#rule-environment)
 and [delivery process](../pr-approval-handoff.md). The later
 [shared TOTP key change](https://github.com/niobium-nz/Niobium.Identity/issues/49)
-requires a separate handoff.
+requires a separate handoff. Its [approved Publish mapping](../email-registration.md#delivered-code-key-migration)
+uses `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY` for both the GitHub
+environment secret and the runner variable. Keep each environment's existing
+material. The current email key writer remains in place until that switch.
+The signing and password sources keep their existing names.
 
 Run the [hook tests](../../scripts/test_deployment_settings.py) and
 [Publish tests](../../scripts/test_identity_selected_package.py) with fictional

@@ -119,15 +119,22 @@ password verification and assertion signing remain separate.
    a premature `TOTPKey` setting by name, without reading its value.
    The reader supports equal overlap for the later writer transition.
 2. Have the authorized custodian preserve each tier's existing material
-   in its own GitHub environment secret `APPSETTING_IDENTITYAPIOPTIONS__TOTPKEY`
-   and verify its provenance and rollback plan. Do not generate replacement
-   material during the rename. If preservation is impossible, obtain a
-   separate rotation decision covering pending sign-ins.
+   in its own GitHub environment secret `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY`
+   and verify its provenance and rollback plan. If the entry contains a
+   newly generated value, stop before enabling the writer. Restore the
+   corresponding vault value through the authorized secret-management
+   process. Defer rotation to a separate change covering pending sign-ins.
 3. In the subsequent deployment change, replace the old writer and its
    inventory checks together. Include the [#34](https://github.com/niobium-nz/Niobium.Identity/issues/34)
    placeholder and reference-refresh checks, including Publish runs that
-   skip provisioning. Pass `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY`
-   through the [shared deployment hook](development/deployment-settings.md).
+   skip provisioning. Use the same name for the GitHub environment secret
+   and the Publish variable in both TEST and PROD. Pass it through the
+   [shared deployment hook](development/deployment-settings.md).
+
+   ```yaml
+   APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY: ${{ secrets.APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY }}
+   ```
+
    The hook writes `IDENTITYAPIOPTIONS--TOTPKEY` and generates the
    reference for `IDENTITYAPIOPTIONS__TOTPKEY`. Verify host resolution
    privately. Preserve the old binding while any rollback target needs it.
