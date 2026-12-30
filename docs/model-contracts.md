@@ -117,6 +117,51 @@ does not validate an active account, credentials or authority. It neither
 reads nor changes a Login/User, and does not change the current marker-aware
 recovery, model, runtime registration or migration state.
 
+### Preparing historical email rows
+
+[LegacyEmailMigration](../src/Niobium.Identity.API.Core/LegacyEmailMigration.cs)
+is an internal maintenance operation for #47 and #48. The old writer saved
+an issuance ID, send times and limits in separate columns and could leave
+`Credentials` absent. A regular login must continue to refuse that
+incomplete input. The maintenance operation can carry the expired send
+forward as an **inactive** record using the existing versioned format.
+
+1. Before any live use, retire incompatible writers and drain in-flight
+   requests. Review the inventory in the correct tier. Keep row keys,
+   ETags, identifiers and stored values private. Never derive a migration
+   list from a sign-in request. No HTTP endpoint, deployment step or
+   account scan invokes this operation.
+2. Call `InspectAsync` on the exact stored email key, preserving its spelling.
+   It reads the full Login and the exact referenced User when present,
+   then uses the classifier above. A missing reserved User can be
+   recovered after fresh proof. Preserve completed references, including
+   pre-marker links. Hold disabled or uncertain accounts, mismatched
+   markers, ambiguous unlinked rows and missing completed accounts for
+   reconciliation.
+3. A candidate needs an omitted `Credentials` column, the original nonempty
+   issuance GUID, complete send metadata and at least ten elapsed minutes
+   since that send. The first send must start the window. A pending,
+   consumed Login must already have a reservation. An empty or unrecognized
+   stored string, another login kind or incomplete history cannot qualify.
+   Resolve these cases separately without resetting the budget.
+4. Pass the eligible inspection and the same key to `PrepareAsync` on the
+   same instance. It repeats the reads, compares the account evidence
+   and conditionally merges `Credentials` and zero `AttemptsLeft` at the
+   reviewed ETag. Retain the old GUID as private operation identity, UTC
+   send time, window, count and original one-minute delay. The verifier is
+   null. The shared adapter checks the changed version and written fields
+   before the migration confirms unchanged link and reservation metadata.
+5. Stop on conflict or uncertainty and inspect again. Never replay the
+   merge or infer success from a timeout. Require a fresh request and
+   verified credential before resolving any pending reservation. No
+   messages, assertions or new Users are produced by the migration.
+
+A sparse merge leaves old columns in place. Retire old readers and arrange
+separate cleanup of historical readable fixture data. Do not resume an
+old writer over prepared rows. The [loopback tests](../src/Niobium.Identity.API.Core.Tests/LegacyEmailMigrationTests.cs)
+use the legacy typed writer and the same Table adapter. They do not
+establish that any deployed writer is retired or any live row is prepared.
+
 ## Versioned delivered-credential representation - pending coordinated adoption
 
 Under [#48](https://github.com/niobium-nz/Niobium.Identity/issues/48#issuecomment-8143627554),

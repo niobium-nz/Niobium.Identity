@@ -431,5 +431,5 @@ They check the stored link, replay, retry, competing requests, retained
 creation timestamps, disabled and missing accounts, and pending
 reservations with fresh credentials. Approval of a proof and delivery
 are simulated. A historical row missing `Credentials` still requires
-separate migration preparation before it can be used. Retire incompatible
+[separate migration preparation](model-contracts.md#preparing-historical-email-rows) before it can be used. Retire incompatible
 writers and reconcile those rows before switching the registered flow.

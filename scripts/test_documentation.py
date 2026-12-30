@@ -142,6 +142,7 @@ class DocumentationTests(unittest.TestCase):
             "InteractiveLoginRequestShape": ["login"],
             "typed logins array": ["login"],
             "LegacyRegistrationEvidence": ["models"],
+            "LegacyEmailMigration": ["models", "repository-reuse", "email"],
             "legacy marker compatibility": ["models"],
             "DeliveredCredentialRepresentation": ["models"],
             "DeliveredCredentialTableCompatibilityTests": ["models"],
@@ -196,6 +197,8 @@ class DocumentationTests(unittest.TestCase):
         cases = {
             "infra/scripts/SetKeyVaultSecrets.ps1": {"deployment-settings", "environment"},
             ".github/workflows/azure-deploy.yml": {"deployment-settings", "environment", "review"},
+            "src/Niobium.Identity.API.Core/LegacyEmailMigration.cs": {"models", "repository-reuse", "email"},
+            "src/Niobium.Identity.API.Core.Tests/LegacyEmailMigrationTests.cs": {"models", "repository-reuse", "email"},
             "src/Niobium.Identity.API.Core/ProfileRepository.cs": {"repository-reuse", "profile", "reuse-design"},
             "src/Niobium.Identity.API.Core/EmailRegistration.cs": {"repository-reuse", "email"},
             "src/Niobium.Identity.API.Core/Authenticator.cs": {"repository-reuse"},

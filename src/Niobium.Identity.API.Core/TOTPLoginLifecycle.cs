@@ -118,8 +118,8 @@ internal sealed class TOTPLoginLifecycle(
     IDeliveredLoginLifecycleStore store, IDeliveredLoginProofPolicy proofs, IDeliveredLoginChannel channel,
     TimeProvider clock, Func<Guid> newUserCandidate)
 {
-    private static readonly TimeSpan Validity = TimeSpan.FromMinutes(10);
-    private static readonly TimeSpan Cooldown = TimeSpan.FromMinutes(1);
+    internal static readonly TimeSpan Validity = TimeSpan.FromMinutes(10);
+    internal static readonly TimeSpan Cooldown = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan SendWindow = TimeSpan.FromHours(1);
     private const int Attempts = 5;
     private const int MaximumSends = 5;

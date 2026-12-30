@@ -45,11 +45,17 @@ internal sealed class DeliveredLoginRepositoryOutcomeAdapter
 
     private bool Qualified() => factory.ReportSemanticFailures && factory.GuaranteesSingleAttemptWrites;
 
-    internal async Task<DeliveredLoginRead> ReadLoginAsync(DeliveredLoginKey key, CancellationToken token)
+    internal async Task<DeliveredLoginRead> ReadLoginAsync(DeliveredLoginKey key, CancellationToken token) =>
+        (await ReadLoginPointAsync(key, forMigration: false, token)).Read;
+
+    // Only the offline inventory reads an old issuance identifier. The public
+    // path cannot derive a proof or fresh budget from a missing column.
+    internal async Task<(DeliveredLoginRead Read, Guid? PriorIssuance)> ReadLoginPointAsync(
+        DeliveredLoginKey key, bool forMigration, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (!ValidKey(key) || !Qualified())
-            return UnknownLogin(key);
+            return (UnknownLogin(key), null);
 
         Dictionary<string, object>? row;
         try
@@ -59,23 +65,29 @@ internal sealed class DeliveredLoginRepositoryOutcomeAdapter
         catch (RepositoryFailureException)
         {
             token.ThrowIfCancellationRequested();
-            return UnknownLogin(key);
+            return (UnknownLogin(key), null);
         }
         catch (HttpRequestException)
         {
             // Legacy failure is not a semantic observation.
             token.ThrowIfCancellationRequested();
-            return UnknownLogin(key);
+            return (UnknownLogin(key), null);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
             // An SDK timeout is unknown. Preserve caller cancellation.
-            return UnknownLogin(key);
+            return (UnknownLogin(key), null);
         }
         token.ThrowIfCancellationRequested();
         if (!Qualified())
-            return UnknownLogin(key);
-        return ObserveLogin(key, row);
+            return (UnknownLogin(key), null);
+        var read = ObserveLogin(key, row);
+        Guid? prior = forMigration && read.Outcome == LoginLifecycleReadOutcome.Present &&
+            row is not null && !row.ContainsKey(nameof(Login.Credentials)) &&
+            CanonicalFields(row, [nameof(Login.Challenge)]) &&
+            row.TryGetValue(nameof(Login.Challenge), out var value) && value is Guid id && id != Guid.Empty
+            ? id : null;
+        return (read, prior);
     }
 
     internal async Task<DeliveredUserRead> ReadUserAsync(Guid user, CancellationToken token)
