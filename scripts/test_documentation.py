@@ -200,6 +200,7 @@ class DocumentationTests(unittest.TestCase):
             "src/Niobium.Identity.API.Core/EmailRegistration.cs": {"repository-reuse", "email"},
             "src/Niobium.Identity.API.Core/Authenticator.cs": {"repository-reuse"},
             "src/Niobium.Identity.API.Core.Tests/RepositoryFailureAdoptionTests.cs": {"repository-reuse"},
+            "src/Niobium.Identity.API.Core.Tests/DeliveredLoginRepositoryBindingTests.cs": {"repository-reuse", "email"},
             "src/Niobium.Identity.API.Core.Tests/ProfileTypedFailureTests.cs": {"repository-reuse", "profile"},
             "src/Niobium.Identity.API.Server/NotificationEmailCodeSender.cs": {"notification", "messaging-reuse", "reuse-design"},
             "src/Niobium.Identity.API.Core/DeliveredNotificationChannel.cs": {"messaging-reuse"},

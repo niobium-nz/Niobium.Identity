@@ -67,6 +67,11 @@ internal sealed class DeliveredLoginRepositoryOutcomeAdapter
             token.ThrowIfCancellationRequested();
             return UnknownLogin(key);
         }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            // An SDK timeout is unknown. Preserve caller cancellation.
+            return UnknownLogin(key);
+        }
         token.ThrowIfCancellationRequested();
         if (!Qualified())
             return UnknownLogin(key);
@@ -92,6 +97,11 @@ internal sealed class DeliveredLoginRepositoryOutcomeAdapter
         catch (HttpRequestException)
         {
             token.ThrowIfCancellationRequested();
+            return UnknownUser(user);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            // An SDK timeout is unknown. Preserve caller cancellation.
             return UnknownUser(user);
         }
         token.ThrowIfCancellationRequested();
@@ -174,7 +184,7 @@ internal sealed class DeliveredLoginRepositoryOutcomeAdapter
     // Ordinary delivery row only. The caller supplies its positively
     // observed missing result for exactly the already-selected key. Neither
     // this observation nor an insert acknowledgement is account authority.
-    // The facet remains unregistered; the complete store binding is separate.
+    // The operation store checks this acknowledgement against its independent read.
     internal async Task<LoginLifecycleWriteOutcome> CreateLoginAsync(DeliveredLoginKey key,
         DeliveredLoginRead? absence, string opaque, int attemptsLeft, DateTimeOffset createdAt, CancellationToken token) =>
         (await CreateLoginObservedAsync(key, absence, opaque, attemptsLeft, createdAt, token)).Outcome;
