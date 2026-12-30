@@ -120,11 +120,24 @@ recovery, model, runtime registration or migration state.
 ### Preparing historical email rows
 
 [LegacyEmailMigration](../src/Niobium.Identity.API.Core/LegacyEmailMigration.cs)
-is an internal maintenance operation for #47 and #48. The old writer saved
-an issuance ID, send times and limits in separate columns and could leave
-`Credentials` absent. A regular login must continue to refuse that
-incomplete input. The maintenance operation can carry the expired send
-forward as an **inactive** record using the existing versioned format.
+is an internal maintenance operation for #47 and #48. The
+[original handler](https://github.com/niobium-nz/Niobium.Identity/blob/fbdd935543b9518b8ff34b36bb993bd84ee01036/src/Niobium.Identity.API.Core/TOTPLoginRequestHandler.cs)
+stored the code and UTC timestamp in `Credentials`. The
+[later writer](https://github.com/niobium-nz/Niobium.Identity/blob/69345aef68ebbf5c8961aeb2a179d537ada17c61/src/Niobium.Identity.API.Core/EmailRegistration.cs)
+merged a separate issuance ID, send times and limits into the same row.
+That merge can leave the earlier string intact. Only the later send can
+supply the metadata for an **inactive** record in the versioned format.
+
+| Observed email row | Offline handling |
+| --- | --- |
+| Original credential alone | Inspection records `RecognizedOriginalCredential` for the exact historical syntax. Hold the link for reconciliation. No issuance ID or send budget can be inferred from the timestamp. |
+| Later send with `Credentials` omitted | Apply the account, expiry and send checks below, including the pending reservation rules. |
+| Original credential retained alongside a later send | Also require an explicit false pending flag, a matching enabled User, no registration marker on either row and the original UTC timestamp strictly before the later send window. Replace the string with the inactive record using only the later metadata. |
+| Other stored value or incomplete evidence | Leave the row unchanged. This includes empty, malformed and already versioned values. |
+
+Recognition uses the shared TOTP syntax and the exact UTC format written
+by the original handler. It never validates the old digits as a login,
+emits them in the inspection or carries them into the new record.
 
 1. Before any live use, retire incompatible writers and drain in-flight
    requests. Review the inventory in the correct tier. Keep row keys,
@@ -138,8 +151,8 @@ forward as an **inactive** record using the existing versioned format.
    pre-marker links. Hold disabled or uncertain accounts, mismatched
    markers, ambiguous unlinked rows and missing completed accounts for
    reconciliation.
-3. A candidate needs an omitted `Credentials` column, the original nonempty
-   issuance GUID, complete send metadata and at least ten elapsed minutes
+3. Every candidate needs a nonempty issuance GUID from the later writer,
+   complete send metadata and at least ten elapsed minutes
    since that send. The first send must start the window. A pending,
    consumed Login must already have a reservation. An empty or unrecognized
    stored string, another login kind or incomplete history cannot qualify.
