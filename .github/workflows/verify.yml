@@ -32,6 +32,12 @@ jobs:
         env:
           IDENTITY_AZURITE: 'true'
         run: dotnet run --project src/Niobium.Identity.API.Core.Tests --configuration Release --no-build -- --report-trx --results-directory artifacts/identity-tests
+      - name: Check generated Functions routes without deployment settings
+        run: |
+          publish_dir="$(mktemp -d "$RUNNER_TEMP/identity-publish.XXXXXX")"
+          trap 'rm -r -- "$publish_dir"' EXIT
+          dotnet publish src/Niobium.Identity.API.Server/Niobium.Identity.API.Server.csproj --configuration Release --output "$publish_dir" --nologo
+          python3 -B scripts/verify_identity_publish.py --unconfigured-publish "$publish_dir"
       - name: Upload test evidence
         if: always()
         uses: actions/upload-artifact@v4

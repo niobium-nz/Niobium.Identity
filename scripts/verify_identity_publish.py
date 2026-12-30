@@ -80,6 +80,17 @@ def verify(directory):
     require(not descriptor.is_symlink() and descriptor.is_file() and 0 < descriptor.stat().st_size <= MAX_DESCRIPTOR_BYTES
             and (os.name != "posix" or stat.S_IMODE(descriptor.stat().st_mode) == DESCRIPTOR_MODE),
             DESCRIPTOR_ERROR)
+    verify_directory_metadata(directory)
+
+
+def verify_unconfigured_publish(directory):
+    """CI-only check. An unconfigured developer build is not a deployment package."""
+    require(not os.path.lexists(directory / DESCRIPTOR),
+            "Unexpected deployment descriptor in unconfigured Identity publish.")
+    verify_directory_metadata(directory)
+
+
+def verify_directory_metadata(directory):
     assembly = directory / ASSEMBLY
     require(assembly.is_file() and assembly.stat().st_size > 0)
     verify_metadata(read_json(directory / "host.json"), read_json(directory / "worker.config.json"),
@@ -306,6 +317,9 @@ def main():
         if len(sys.argv) == 2:
             verify(Path(sys.argv[1]))
             print("Verified Identity publish descriptor readability, host prefix, worker index and four required HTTP trigger contracts.")
+        elif len(sys.argv) == 3 and sys.argv[1] == "--unconfigured-publish":
+            verify_unconfigured_publish(Path(sys.argv[2]))
+            print("Verified unconfigured Identity publish: assembly, worker and HTTP trigger contracts. Not release evidence.")
         elif len(sys.argv) == 5 and sys.argv[1] == "--package":
             digest = verify_package(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4])
             print("Verified selected Identity package SHA256 " + digest + " and descriptor/worker/four HTTP trigger contracts.")

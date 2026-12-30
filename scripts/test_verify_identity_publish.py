@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from verify_identity_publish import PublishError, verify
+from verify_identity_publish import PublishError, verify, verify_unconfigured_publish
 from test_functions_metadata import current_functions
 
 HOST = {"version": "2.0", "extensions": {"http": {"routePrefix": ""}}}
@@ -16,7 +16,7 @@ CHALLENGE = FUNCTIONS[0]
 
 
 class PublishMetadataTests(unittest.TestCase):
-    def check(self, host=None, worker=None, functions=None, assembly=True, descriptor=True, descriptor_mode=0o644):
+    def check(self, host=None, worker=None, functions=None, assembly=True, descriptor=True, descriptor_mode=0o644, check=verify):
         with tempfile.TemporaryDirectory() as scratch:
             directory = Path(scratch)
             for name, value in (("host.json", HOST if host is None else host),
@@ -30,7 +30,7 @@ class PublishMetadataTests(unittest.TestCase):
                 nonsecret.write_bytes(b'{"stage":"test","mode":"operator-assisted","namespace":null,"workloadClientId":"f0000000-1111-4444-8888-000000000001"}')
                 if os.name == "posix":
                     nonsecret.chmod(descriptor_mode)
-            verify(directory)
+            check(directory)
 
     def test_exact_existing_trigger_metadata(self):
         self.check()
@@ -53,6 +53,17 @@ class PublishMetadataTests(unittest.TestCase):
                 self.check(functions=functions)
         with self.assertRaises(PublishError):
             self.check(assembly=False)
+
+    def test_unconfigured_publish_checks_generated_metadata_without_a_descriptor(self):
+        self.check(descriptor=False, check=verify_unconfigured_publish)
+        with self.assertRaises(PublishError):
+            self.check(descriptor=False, functions=FUNCTIONS[1:], check=verify_unconfigured_publish)
+        with self.assertRaises(PublishError):
+            self.check(descriptor=False, assembly=False, check=verify_unconfigured_publish)
+
+    def test_unconfigured_publish_rejects_projected_artifact(self):
+        with self.assertRaisesRegex(PublishError, "Unexpected deployment descriptor"):
+            self.check(descriptor=True, check=verify_unconfigured_publish)
 
     def test_missing_published_descriptor_refuses(self):
         with self.assertRaisesRegex(PublishError, "descriptor is absent or unreadable"):
