@@ -75,12 +75,17 @@ var storageSettings = [
     }
 ]
 
+// Use the same reviewed stage/resource boundary for the ordinary Notification
+// inputs as for the existing queue-scoped sender assignment below.
+var identityMatches = contains(['test', 'prod'], environmentName) && appShortName == 'niobiumidentity' && toLower(resourceGroup().name) == 'rg-niobium-identity-${environmentName}'
+
 module app 'function-app.bicep' = {
   params: {
     location: location
     appShortName: appShortName
     environmentName: environmentName
     appSettings: concat(appSettings, storageSettings)
+    notificationNamespace: identityMatches ? 'niobiumnotify-sb-${environmentName}.servicebus.windows.net' : ''
     customDomainName: customDomainName
     userIdentityPrincipalId: userIdentityPrincipalId
     isInteractiveDeployer: isInteractiveDeployer
@@ -96,7 +101,6 @@ module rbac 'rbac.bicep' = {
 }
 
 // Notification owns the existing queue. Grant send access only to its matching Identity workload.
-var identityMatches = contains(['test', 'prod'], environmentName) && appShortName == 'niobiumidentity' && toLower(resourceGroup().name) == 'rg-niobium-identity-${environmentName}'
 module notificationSender 'notification-sender.bicep' = if (identityMatches) {
   name: 'identity-email-notification-sender'
   scope: resourceGroup('rg-niobium-notify-${environmentName}')

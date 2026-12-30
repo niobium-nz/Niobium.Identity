@@ -51,35 +51,59 @@ class IdentityEnvironmentTests(unittest.TestCase):
         with self.assertRaises(check.BoundaryError):
             check.check_plan("test", env | {"AppSetting_KV_StorageTableOptions:FullyQualifiedDomainName": "unread"}, self.policy)
 
-    def test_table_selectors_are_owned_by_bicep_even_for_same_tier(self):
-        for key in check.TABLE_SETTINGS:
-            for prefix in ("APPSETTING_", "APPSETTING_KV_"):
-                name = prefix + key.lower().replace("__", ":")
-                with self.subTest(name=name), self.assertRaises(check.BoundaryError):
-                    check.check_plan("test", self.env("test") | {name: "unused"}, self.policy)
+    def test_workload_selectors_are_owned_by_bicep_even_for_same_tier(self):
+        for stage in self.policy:
+            for key in check.TABLE_SETTINGS | check.NOTIFICATION_SETTINGS:
+                for prefix in ("APPSETTING_", "APPSETTING_KV_"):
+                    name = prefix + key.lower().replace("__", ":")
+                    with self.subTest(stage=stage, name=name), self.assertRaises(check.BoundaryError):
+                        check.check_plan(stage, self.env(stage) | {name: "unused"}, self.policy)
 
-    def test_effective_table_readback_requires_only_the_expected_names_and_matches(self):
-        row = self.policy["test"]
-        names = [check.TABLE_URI, check.TABLE_CLIENT, check.TABLE_CREDENTIAL]
-        def verify(settings, matched):
-            def read(cmd):
-                self.assertEqual(["functionapp", "config", "appsettings", "list"], cmd[:4])
-                self.assertIn(row["resourceGroup"], cmd)
-                self.assertIn(row["functionApp"], cmd)
-                self.assertIn(row["dataAccount"] + ".table.core.windows.net", cmd[-1])
-                self.assertIn("value=='fixture'", cmd[-1])
-                self.assertIn("value=='managedidentity'", cmd[-1])
-                self.assertTrue(cmd[-1].endswith("].name}"))
-                return {"names": settings, "matched": matched}
-            check.verify_table_settings(row, "fixture", read)
-        verify(names + ["unrelated"], list(reversed(names)))
-        for bad in (names[1:], names + [check.TABLE_URI], names + ["AzureWebJobsStorage:ClientId"],
-                    names + ["STORAGETABLEOPTIONS__FULLYQUALIFIEDDOMAINNAME"],
-                    names + ["StorageTableOptions:EnableInteractiveIdentity"], None):
+    def test_effective_workload_readback_requires_the_five_expected_names_and_matches(self):
+        table = [check.TABLE_URI, check.TABLE_CLIENT, check.TABLE_CREDENTIAL]
+        notification = [check.NOTIFICATION_NAMESPACE, check.NOTIFICATION_CLIENT]
+        expected = table + notification
+        for stage, other in (("test", "prod"), ("prod", "test")):
+            row = self.policy[stage]
+            client = "30000000-1111-4444-8888-000000000001" if stage == "test" else "30000000-1111-4444-8888-000000000002"
+            def verify(settings, matched, total=None):
+                commands = []
+                def read(cmd):
+                    commands.append(cmd)
+                    self.assertEqual(["functionapp", "config", "appsettings", "list"], cmd[:4])
+                    self.assertIn(row["resourceGroup"], cmd)
+                    self.assertIn(row["functionApp"], cmd)
+                    query = cmd[-1]
+                    self.assertIn(row["dataAccount"] + ".table.core.windows.net", query)
+                    self.assertIn(f"(name=='{check.TABLE_CLIENT}' && value=='{client}')", query)
+                    self.assertIn("value=='managedidentity'", query)
+                    self.assertIn(f"(name=='{check.NOTIFICATION_NAMESPACE}' && value=='niobiumnotify-sb-{stage}.servicebus.windows.net')", query)
+                    self.assertIn(f"(name=='{check.NOTIFICATION_CLIENT}' && value=='{client}')", query)
+                    self.assertNotIn(f"niobiumnotify-sb-{other}.servicebus.windows.net", query)
+                    self.assertTrue(query.startswith("{total:length(@), names:[].name, matched:[?"))
+                    self.assertTrue(query.endswith("].name}"))
+                    return {"total": (len(settings) if isinstance(settings, list) else 0) if total is None else total,
+                            "names": settings, "matched": matched}
+                check.verify_workload_settings(stage, row, client, read)
+                self.assertEqual(1, len(commands))
+            verify(expected + ["unrelated"], list(reversed(expected)))
+            # Preserve the prior Table binding refusals and independently
+            # require both ordinary Notification settings (including aliases).
+            for bad in (expected[1:], expected + [check.TABLE_URI], expected + ["AzureWebJobsStorage:ClientId"],
+                        expected + ["STORAGETABLEOPTIONS__FULLYQUALIFIEDDOMAINNAME"],
+                        expected + ["StorageTableOptions:EnableInteractiveIdentity"],
+                        table, expected + [check.NOTIFICATION_NAMESPACE],
+                        expected + ["NotificationQueueOptions:FullyQualifiedNamespace"],
+                        expected + ["AzureWebJobsServiceBus:ClientId"], None):
+                with self.subTest(stage=stage, names=bad), self.assertRaises(check.BoundaryError):
+                    verify(bad, expected)
+            for missing in table + notification:
+                # CLI returns only setting names with exact expected values.
+                # A missing match represents absent or different configuration.
+                with self.subTest(stage=stage, missing=missing), self.assertRaises(check.BoundaryError):
+                    verify(expected, [name for name in expected if name != missing])
             with self.assertRaises(check.BoundaryError):
-                verify(bad, names)
-            with self.assertRaises(check.BoundaryError):
-                verify(names, bad)
+                verify(expected, expected, total=len(expected) + 1)
 
     def test_readback_uses_metadata_only_and_rejects_missing_or_crossed_resources(self):
         for stage, other in [("test", "prod"), ("prod", "test")]:
@@ -190,12 +214,15 @@ class IdentityEnvironmentTests(unittest.TestCase):
                 row = self.policy[stage]
                 subscription = "10000000-1111-4444-8888-000000000001"
                 tenant = "20000000-1111-4444-8888-000000000001"
-                client = "30000000-1111-4444-8888-000000000001"
-                principal = "40000000-1111-4444-8888-000000000001"
+                client = "30000000-1111-4444-8888-000000000001" if stage == "test" else "30000000-1111-4444-8888-000000000002"
+                principal = "40000000-1111-4444-8888-000000000001" if stage == "test" else "40000000-1111-4444-8888-000000000002"
                 identity = f"/subscriptions/{subscription}/resourceGroups/{row['resourceGroup']}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/niobiumidentity-id-{stage}"
                 queue = f"/subscriptions/{subscription}/resourceGroups/rg-niobium-notify-{stage}/providers/Microsoft.ServiceBus/namespaces/niobiumnotify-sb-{stage}/queues/notifycommand"
-                names = [check.TABLE_URI, check.TABLE_CLIENT, check.TABLE_CREDENTIAL]
-                env = self.env(stage) | {"MOCK_SETTINGS": json.dumps({"names": names, "matched": names}),
+                prior = [check.TABLE_URI, check.TABLE_CLIENT, check.TABLE_CREDENTIAL]
+                names = prior + [check.NOTIFICATION_NAMESPACE, check.NOTIFICATION_CLIENT]
+                # The previous deployment has its reviewed Table bindings
+                # but not the two staged ordinary Notification bindings.
+                env = self.env(stage) | {"MOCK_SETTINGS": json.dumps({"total": len(prior), "names": prior, "matched": prior}),
                     "PATH": str(temp) + os.pathsep + os.environ["PATH"],
                     "AZURE_SUBSCRIPTION_ID": subscription, "AZURE_TENANT_ID": tenant,
                     "MOCK_BINDINGS": json.dumps([row["publicHost"]]),
@@ -210,13 +237,25 @@ class IdentityEnvironmentTests(unittest.TestCase):
                 self.assertEqual(0, run(pre.group(1), env))
                 self.assertNotEqual(0, run(deploy_script, env))
                 projected = subprocess.run(["python3", "scripts/project_email_delivery.py"], cwd=fixture, env=env, capture_output=True)
+                # The actual prepackage projection must be able to succeed
+                # against the prior deployment before infrastructure changes.
                 self.assertEqual(0, projected.returncode)
+                # The same candidate is not yet eligible for predeploy until
+                # the ordinary Notification bindings are positively observed.
+                refusal = subprocess.run([sys.executable, "scripts/project_email_delivery.py", "--verify"],
+                                          cwd=fixture, env=env, capture_output=True, text=True)
+                self.assertNotEqual(0, refusal.returncode)
+                self.assertEqual("Identity email delivery projection failed (deployment-notification).", refusal.stderr.strip())
+                self.assertNotEqual(0, run(deploy_script, env))
+                # Simulate the fulfilled provisioning/skipped-binding contract:
+                # no provider action, only a new sanitized fixture snapshot.
+                env = env | {"MOCK_SETTINGS": json.dumps({"total": len(names), "names": names, "matched": names})}
                 self.assertEqual(0, run(deploy_script, env))
                 for other_queue in ({"id": queue, "status": "Disabled"},
                                     {"id": queue.replace("-" + stage, "-" + other), "status": "Active"}):
                     self.assertNotEqual(0, run(deploy_script, env | {"MOCK_QUEUE": json.dumps(other_queue)}))
                 self.assertNotEqual(0, run(deploy_script, env | {
-                    "MOCK_SETTINGS": json.dumps({"names": names, "matched": names[1:]})}))
+                    "MOCK_SETTINGS": json.dumps({"total": len(names), "names": names, "matched": names[1:]})}))
                 refused = subprocess.run([sys.executable, "scripts/project_email_delivery.py", "--verify"],
                     cwd=fixture, env=env | {"MOCK_ACCOUNT": json.dumps({
                         "id": subscription, "tenantId": tenant,

@@ -12,6 +12,9 @@ param appShortName string
 @description('App settings to project into the container app environment.')
 param appSettings array = []
 
+@description('Existing Notification namespace DNS name in the reviewed matching environment. Empty leaves the ordinary Notification inputs unstaged.')
+param notificationNamespace string = ''
+
 @description('Custom domain name bind to the container app.')
 param customDomainName string = ''
 
@@ -51,6 +54,10 @@ var allAppSettings = union(
       AzureWebJobsStorage__credential: 'managedidentity'
       AzureWebJobsStorage__clientId: sharedManagedIdentity.outputs.clientId
       AzureFunctionsJobHost__logging__logLevel__default: 'Information'
+    },
+    empty(notificationNamespace) ? {} : {
+      NotificationQueueOptions__FullyQualifiedNamespace: notificationNamespace
+      AzureWebJobsServiceBus__clientId: sharedManagedIdentity.outputs.clientId
     }
 )
 

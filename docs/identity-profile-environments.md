@@ -284,8 +284,15 @@ provides storage isolation. Keep local credentials scoped to disposable data.
 Until the consumer login migration the deployment still projects a
 [delivery descriptor](email-registration.md#configured-delivery-and-consumer-presentation).
 Packaging and predeploy verify the tier, subscription, tenant, workload
-and resources. Startup requires the packaged workload to match the
-configured client. Only the operator-assisted package selects existing
+and resources. The staged [ordinary Notification settings source](development/messaging-reuse.md#app-login-registration)
+uses the same matching stage guard and existing assigned identity, with a
+separate Service Bus selector and typed-broker namespace. Both inputs
+are infrastructure-owned; only predeploy after provisioning (or existing
+configuration on a skipped run) requires their positive metadata readback
+alongside the Table settings. Packaging before provisioning still uses
+the existing descriptor without requiring new host settings. The current
+host does not register the held broker merely because options are present.
+Startup requires the packaged workload to match the configured client. Only the operator-assisted package selects existing
 fixture keys and inspection. The descriptor cannot select the Table
 endpoint. Verify the [direct queue sender role](development/messaging-reuse.md#verify-access-to-the-existing-notification-queue)
 in each tier. The TEST grant alone does not enable delivery.
