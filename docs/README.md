@@ -30,7 +30,7 @@ python3 scripts/doc_context.py --task 'retry a Profile create' src/Niobium.Ident
 | [Verify release readiness across services](authentication/rollout-and-acceptance.md#rule-rollout) | `rollout` | [test_identity_environment.py](../scripts/test_identity_environment.py) |
 | [Hand off independent PR approval and delivery](pr-approval-handoff.md#rule-review) | `review` | [test_identity_environment.py](../scripts/test_identity_environment.py) |
 | [Update guidance and automatic reminders](development/agent-guidance.md#rule-documentation) | `documentation` | [test_documentation.py](../scripts/test_documentation.py) |
-| [Reuse generic deployment settings and vault references](development/deployment-settings.md#rule-deployment-settings) | `deployment-settings` | [test_documentation.py](../scripts/test_documentation.py) |
+| [Reuse generic deployment settings and vault references](development/deployment-settings.md#rule-deployment-settings) | `deployment-settings` | [test_deployment_settings.py](../scripts/test_deployment_settings.py) |
 | [Reuse repository operations and failure contracts](development/repository-contracts.md#rule-repository-reuse) | `repository-reuse` | [ProfileEndpointTests.cs](../src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs) |
 | [Reuse Notification typed broker and delivery responsibilities](development/messaging-reuse.md#rule-messaging-reuse) | `messaging-reuse` | [test_documentation.py](../scripts/test_documentation.py) |
 | [Review original design and shared reuse before replacement](development/agent-guidance.md#rule-reuse-design) | `reuse-design` | [test_documentation.py](../scripts/test_documentation.py) |

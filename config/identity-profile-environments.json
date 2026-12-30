@@ -3,12 +3,19 @@
     "resourceGroup": "rg-niobium-identity-test",
     "functionApp": "niobiumidentity-func-test",
     "publicHost": "test.api.identity.niobium.co.nz",
-    "dataAccount": "niobiumidentitystdtest"
+    "dataAccount": "niobiumidentitystdtest",
+    "keyVault": "niobiumidentity-kv-test",
+    "vaultSettings": []
   },
   "prod": {
     "resourceGroup": "rg-niobium-identity-prod",
     "functionApp": "niobiumidentity-func-prod",
     "publicHost": "api.identity.niobium.co.nz",
-    "dataAccount": "niobiumidentitystdprod"
+    "dataAccount": "niobiumidentitystdprod",
+    "keyVault": "niobiumidentity-kv-prod",
+    "vaultSettings": [
+      "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY",
+      "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE"
+    ]
   }
 }

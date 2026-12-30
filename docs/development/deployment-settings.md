@@ -1,7 +1,7 @@
 # Reuse the shared deployment settings convention
 
-This is the owner-required deployment pattern for Identity, not a claim that
-the current Identity workflow has already adopted it. The existing
+Identity uses the shared deployment pattern in stages. Check the
+[current rollout status](#identity-adoption-status) before changing inputs. The
 [Invoicing settings flow](https://github.com/niobium-nz/Niobium.Invoicing/blob/9ddad322b1d90d0335d5a256c2bc6f5cd1af72fa/docs/delivery-and-operations.md#provisioning-and-settings-flow)
 and [Notification provisioning guidance](https://github.com/niobium-nz/Niobium.Notification/blob/7ba6eb7d7da104a0f552d54f712cc1f647248b5a/docs/delivery-and-operations.md#provisioning-and-credentials)
 are the verified shared examples. [Identity #35](https://github.com/niobium-nz/Niobium.Identity/issues/35) tracks this documentation and routing correction.
@@ -83,19 +83,64 @@ production value selects a different runtime authority.
 
 ## Identity adoption status
 
-Identity's [current environment and registration guidance](../identity-profile-environments.md)
-and [existing registration setup](../email-registration.md#operator-setup)
-record its current accepted setting and reference checks. The [existing workflow](../../.github/workflows/azure-deploy.yml) is not evidence of adoption of this generic target.
-The reviewed current mismatch is documented in the [#34 investigation](https://github.com/niobium-nz/Niobium.Identity/issues/34#issuecomment-8143431226): the existing host module supports generic references, but Identity's preparation hook does not distinguish secret-backed values with the required empty-placeholder branch, its generic writer lacks the sibling reference-refresh behavior, and the Publish block can skip provisioning. The generic
-`APPSETTING_KV_` projection and synchronized Publish correction are
-tracked by [Identity #34](https://github.com/niobium-nz/Niobium.Identity/issues/34).
-This guide does not change or retire those current checks, move a secret,
-authorize a new permission, or attest that the new workflow has deployed.
+The [investigation for #34](https://github.com/niobium-nz/Niobium.Identity/issues/34#issuecomment-8143431226)
+found that the old preparation hook asked Bicep to read every value, even
+though the [Function App module](../../infra/function-app.bicep) builds a vault
+reference from the name alone. Identity now uses the
+[Invoicing placeholder branch](https://github.com/niobium-nz/Niobium.Invoicing/blob/d42054ed94f1d165b620158b2a09b621c4e55c76/infra/scripts/SetAppSettings.ps1#L43-L49).
+Ordinary settings still use the environment reader.
 
-Before that implementation is accepted, trace the current and proposed
-setting ownership and failure paths with [reuse-first review](agent-guidance.md#rule-reuse-design).
-Use fictional settings to prove parameter placeholders, consistent mapping,
-independent tier selection, skipped-provision updates, refresh failure and
-cleanup on both success and failure. Recheck the actual effective runtime configuration without exposing
-values; record exact release evidence separately. The [environment boundary](../identity-profile-environments.md#rule-environment)
-and [delivery process](../pr-approval-handoff.md) remain in force.
+### What the current workflow writes
+
+The [deployment map](../../config/identity-profile-environments.json) lists
+only the settings owned by the generic writer. The
+[Publish jobs](../../.github/workflows/azure-deploy.yml) retain their existing
+sources and vault names.
+
+| Tier | Inputs to the generic writer during provisioning | Other inputs |
+| --- | --- | --- |
+| TEST | None | Signing and password settings still use fixed vault references. |
+| PROD | `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY` and `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE` | The signing public key remains an ordinary setting. This writer has no PROD password input. |
+
+The two PROD runner inputs read the corresponding GitHub environment
+secrets named `APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY` and
+`APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE`. Keep their
+existing values. An ordinary provision can create new versions. Neither
+job changes ownership of the [email key](../email-registration.md#operator-setup).
+
+1. Publish excludes the `APPSETTING_KV_` inputs from the package command,
+   including the build and tests, and unsets them before deploying the selected ZIP.
+2. The [preprovision hooks](../../azure.yaml) check the selected environment
+   and validate the full set of vault inputs before
+   [generating parameters](../../infra/scripts/SetAppSettings.ps1).
+   A missing, empty, unexpected or conflicting source stops provisioning.
+3. The [postprovision writer](../../infra/scripts/SetKeyVaultSecrets.ps1)
+   checks the provisioned site and vault names before any write. It sends
+   each value as JSON on Azure CLI standard input and checks the versioned
+   secret ID returned by the vault. A failure can leave earlier writes in
+   place. Stop deployment and reconcile both values with their owners before
+   retrying. A write receipt alone cannot prove the app resolved the new version.
+4. [Cleanup](../../infra/scripts/ClearAppSettings.ps1) restores the original
+   parameters. Publish refuses a pre-existing backup and retries restoration
+   on shell exit if provisioning failed before cleanup. After a forced runner
+   termination or an interrupted standalone provision, inspect the workspace
+   and restore the original file before retrying. Keep temporary files private.
+
+### Remaining rollout work
+
+[Identity #34](https://github.com/niobium-nz/Niobium.Identity/issues/34) still
+covers the TEST sources, reference refresh and effective version checks.
+Skipping provisioning still skips the generic writer. Before changing
+sources, confirm each environment holds its existing material and exclude
+inherited GitHub defaults. Preserve the password key to keep existing
+logins working. Follow the [environment boundary](../identity-profile-environments.md#rule-environment)
+and [delivery process](../pr-approval-handoff.md). The later
+[shared TOTP key change](https://github.com/niobium-nz/Niobium.Identity/issues/49)
+requires a separate handoff.
+
+Run the [hook tests](../../scripts/test_deployment_settings.py) and
+[Publish tests](../../scripts/test_identity_selected_package.py) with fictional
+inputs and PowerShell. They cover parameter content and restoration, package
+isolation, input validation, the CLI request and partial failure. Keep
+[release evidence](../authentication/rollout-and-acceptance.md) separate
+from these local checks.

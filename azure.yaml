@@ -6,6 +6,8 @@ hooks:
     - shell: sh
       run: python3 scripts/check_identity_environment.py "$AZURE_ENV_NAME"
     - shell: pwsh
+      run: ./infra/scripts/SetKeyVaultSecrets.ps1 -ValidateOnly
+    - shell: pwsh
       run: ./infra/scripts/SetAppSettings.ps1
   predeploy:
     shell: sh

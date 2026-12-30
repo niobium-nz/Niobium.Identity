@@ -38,7 +38,8 @@ Use .NET 10 and Microsoft.Testing.Platform. Restore published packages with audi
 
 Use the .NET 10 SDK, Python 3.10 or newer, Bash, PowerShell (`pwsh`) and
 a disposable Azurite Table service on loopback port 10002. Without `pwsh`,
-the [settings projection test](../../scripts/test_profile_grants.py) skips.
+the [Profile settings test](../../scripts/test_profile_grants.py) and
+the [vault hook cases](../../scripts/test_deployment_settings.py) skip.
 Run the commands from the repository root. The [verify workflow](../../.github/workflows/verify.yml)
 uses Azurite 3.35.0. If Docker is available, start a temporary instance in
 a separate terminal and stop it with Ctrl+C after testing.

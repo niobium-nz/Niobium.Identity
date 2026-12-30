@@ -203,6 +203,8 @@ class DocumentationTests(unittest.TestCase):
     def test_refactoring_source_routes(self):
         cases = {
             "infra/scripts/SetKeyVaultSecrets.ps1": {"deployment-settings", "environment"},
+            "config/identity-profile-environments.json": {"deployment-settings", "environment"},
+            "scripts/test_deployment_settings.py": {"deployment-settings"},
             ".github/workflows/azure-deploy.yml": {"deployment-settings", "environment", "review"},
             "src/Niobium.Identity.API.Core/LegacyEmailMigration.cs": {"models", "repository-reuse", "email"},
             "src/Niobium.Identity.API.Core.Tests/LegacyEmailMigrationTests.cs": {"models", "repository-reuse", "email"},
