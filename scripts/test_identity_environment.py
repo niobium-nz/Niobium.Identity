@@ -9,6 +9,7 @@ import sys
 import unittest
 
 import check_identity_environment as check
+from test_identity_selected_package import publish_shell
 
 
 class IdentityEnvironmentTests(unittest.TestCase):
@@ -123,7 +124,7 @@ class IdentityEnvironmentTests(unittest.TestCase):
     def test_normal_pipelines_use_mandatory_azd_hooks(self):
         jobs = (self.root / ".github/workflows/azure-deploy.yml").read_text().split("\n  prod:", 1)
         self.assertEqual(len(jobs), 2)
-        publish = jobs[0].split("run: &publish |", 1)[1]
+        publish = publish_shell(jobs[0])
         self.assertEqual(1, jobs[1].count("run: *publish"))
         for stage, mode, job in zip(("test", "prod"), ("test-required", "prod-required"), jobs):
             lines = [s.strip() for s in job.splitlines()]
