@@ -82,11 +82,19 @@ supersedes earlier proposals to store client-to-partition pairs.
 
 The owner-approved [#47 recovery design](https://github.com/niobium-nz/Niobium.Identity/issues/47#issuecomment-8143626339)
 and [#48 model design](https://github.com/niobium-nz/Niobium.Identity/issues/48#issuecomment-8143627554)
-retain completed Login-to-User links and require separate classification of
+retain completed Login-to-User links and described separate classification of
 old pending, partially created and unresolved rows before retiring the
-marker-aware writers/readers. The existing implementation is unchanged: a
+marker-aware writers/readers. The owner has since excluded existing-data
+migration from the coordinated refactoring; the
+[key-cutover handoff](development/key-cutover-impact.md) supersedes the
+live inventory/preparation requirement. The evidence shapes and existing
+implementation are unchanged: a
 nonempty `Login.User` on a pending row can be a *reservation*, not a
-completed link. The current nonnullable `RegistrationPending` model alone
+completed link. The agreed target removes `Login.RegistrationPending`,
+`Login.RegistrationID` and `User.RegistrationID` from the model, keeps
+`Login.User` and `User.ID`, and makes the ID permanent when the link
+commits. No migration or reconciliation of existing rows is required.
+The current nonnullable `RegistrationPending` model alone
 cannot distinguish an absent stored flag from explicit false; the
 [actual shared mapper](https://github.com/niobium-nz/Niobium/blob/398a6c511eaf6dfcf256d30ff4d2c5cb75c51fb5/Niobium.Database.StorageTable/DBEntityHelper.cs)
 assigns observed stored properties and does not reconstruct missing markers.
@@ -109,9 +117,9 @@ absent User observations must name the exact requested User ID.
 | Missing/invalid or contradictory required evidence, mismatched/unknown User | Unresolved; preserve the evidence and existing reference, never infer absence, replacement or completion. |
 
 [Fictional tests](../src/Niobium.Identity.API.Core.Tests/LegacyRegistrationEvidenceTests.cs)
-exercise these distinctions and never access storage. A future actual
-inventory must separately prove row/key provenance, complete projections,
-read outcome and consistency, preserve unresolved evidence, and use the
+exercise these distinctions and never access storage. If a separate actual
+inventory is ever authorized, it must prove row/key provenance, complete
+projections, read outcome and consistency, preserve unresolved evidence, and use the
 actual adapter for compatibility and interruption checks. The classifier
 does not validate an active account, credentials or authority. It neither
 reads nor changes a Login/User, and does not change the current marker-aware
@@ -120,7 +128,12 @@ recovery, model, runtime registration or migration state.
 ### Preparing historical email rows
 
 [LegacyEmailMigration](../src/Niobium.Identity.API.Core/LegacyEmailMigration.cs)
-is an internal maintenance operation for #47 and #48. The
+is an existing internal maintenance implementation for the earlier #47/#48
+design, recorded here for source and synthetic regression context only.
+Under the [updated owner requirement](development/key-cutover-impact.md),
+the operation below is not a live migration plan or release prerequisite.
+Do not run it against existing data, infer completed links or perform
+cleanup as part of the refactoring. The
 [original handler](https://github.com/niobium-nz/Niobium.Identity/blob/fbdd935543b9518b8ff34b36bb993bd84ee01036/src/Niobium.Identity.API.Core/TOTPLoginRequestHandler.cs)
 stored the code and UTC timestamp in `Credentials`. The
 [later writer](https://github.com/niobium-nz/Niobium.Identity/blob/69345aef68ebbf5c8961aeb2a179d537ada17c61/src/Niobium.Identity.API.Core/EmailRegistration.cs)
@@ -138,6 +151,9 @@ supply the metadata for an **inactive** record in the versioned format.
 Recognition uses the shared TOTP syntax and the exact UTC format written
 by the original handler. It never validates the old digits as a login,
 emits them in the inspection or carries them into the new record.
+
+The following describes the pre-existing, now out-of-scope maintenance
+contract; it does not instruct execution during this cutover.
 
 1. Before any live use, retire incompatible writers and drain in-flight
    requests. Review the inventory in the correct tier. Keep row keys,
@@ -181,8 +197,12 @@ Under [#48](https://github.com/niobium-nz/Niobium.Identity/issues/48#issuecommen
 the owning delivered-code lifecycle must preserve its already established
 private operation identity, original UTC issuance instant and send budget in
 the existing `Login.Credentials` string, alongside only its protected verifier
-when one is usable. The current model and all readers/writers remain
-unchanged. Username and other kinds retain their own representations; the
+when one is usable. The current model and registered readers/writers remain
+unchanged. The approved target retains `AttemptsLeft` as the only additional
+verification column, retires the dedicated challenge/proof, timing, send
+counter, consumed and TEST inspection columns and reuses `Credentials`
+by kind. This does not delete physical columns from existing rows.
+Username and other kinds retain their own representations; the
 codec cannot establish the owning Login kind, application or identity.
 
 The internal [versioned representation](../src/Niobium.Identity.API.Core/DeliveredCredentialRepresentation.cs)
@@ -230,9 +250,12 @@ qualifies exact raw field-presence preservation, distinct row/table
 absence outcomes and sparse conditional merge in the disposable local
 emulator without materializing omitted legacy flags. Neither fixture
 establishes a registered outcome-port binding, production read authority
-or real business/credential state. Actual owning policy/audit, whole-host semantic qualification,
-legacy inventory and consumer migration remain separate gates before
-changing the model or activating any new path.
+or real business/credential state. Actual owning policy/audit, whole-host
+semantic qualification and consumer adoption remain separate gates before
+changing the model or activating any new path. Legacy inventory and
+existing-row migration are no longer required; report any incompatibility
+of actual source-defined row shapes to the owner. Do not infer absence,
+successful proof or a new account from unsupported legacy data.
 
 Any future rename of legacy public members requires its own compatibility
 rollout preserving lookup ranges, normalization, serialized values and

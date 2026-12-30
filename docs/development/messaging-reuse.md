@@ -214,8 +214,10 @@ remains shared. The [composition tests](../../src/Niobium.Identity.API.Core.Test
 resolve the signed broker without sending. Only a capturing double receives
 a synthetic message. The [Functions bootstrap](../../src/Niobium.Identity.API.Core.Tests/EmailDeliveryCompositionTests.cs)
 also checks separate workload selectors using ordinary settings. These
-checks leave the coordinated client and key migration, deployment and
-independent TEST mailbox receipt open.
+checks leave the coordinated client and key-setting transition, deployment
+and independent TEST mailbox receipt open. The
+[key-cutover requirements](key-cutover-impact.md) do not require preserving
+existing material or migrating existing data.
 
 Keep the current synthetic Login inspection fixtures and consuming
 presentation guidance labeled as the existing implementation until their

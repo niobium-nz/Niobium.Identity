@@ -278,6 +278,13 @@ normal native acceptance still require coordinated qualification.
 
 ### Held unregistered delivered-login outcome facet
 
+**Current release scope:** The legacy-preparation and compatibility cases below describe
+what the optional legacy reader would need to safely recognize an old row. Preparing,
+rewriting or migrating existing rows is not a release requirement. Unrecognized or
+incomplete rows still fail closed; do not relax proof, ownership or concurrency checks.
+Acceptance of the new path still requires native store, host and consumer verification.
+See the [table and field handoff](key-cutover-impact.md) for effects on existing users.
+
 The [partial outcome facet](../../src/Niobium.Identity.API.Core/DeliveredLoginRepositoryOutcomeAdapter.cs)
 uses the same supplied existing Table factory for two exact generic
 repositories with the existing Login and User table names. It is not
@@ -367,8 +374,8 @@ signed SDK path as the existing facet tests; no complete store, account,
 credential verification, registration, configured authority, live
 provider, runtime or migration behavior is established.
 
-The actual create/reserve/link adapter and legacy budget preparation still
-remain separate, unbound prerequisites. The current typed Login create
+The actual create/reserve/link adapter remains a separate implementation deliverable.
+The optional legacy budget reader requires positive preparation evidence; no rollout task prepares existing budgets. The current typed Login create
 writes a default false pending flag, while the unregistered lifecycle's
 new-row contract requires both legacy markers to be positively absent.
 Generic dictionary create does not automatically assign the typed
@@ -426,9 +433,9 @@ method, ordinary candidate-create/link pair and legacy reservation
 persistence-only facet below have synthetic signed mapper qualification.
 The later same-marker legacy persistence variants and unregistered
 operation-local port below have additional invented qualification.
-Actual external legacy preparation, hosted/provider acceptance, runtime
-selection, whole-host semantic admission and coordinated consumer
-acceptance remain separate.
+Hosted/provider acceptance, runtime selection, whole-host semantic admission and
+coordinated consumer acceptance remain separate. Actual preparation of existing legacy
+rows is outside the release scope.
 
 #### Unregistered complete-port persistence contract and remaining acceptance
 
@@ -488,9 +495,8 @@ separate final owning read may the existing capturing channel observe an
 invented delivery request. No real proof is generated or checked, User
 allocated, created or linked, email sent, provider accessed, authority
 granted, configuration changed, or mode activated. A persisted delivery
-row alone is neither a delivery outcome nor authentication. The complete
-owning store, external legacy preparation and native acceptance require
-their own coherent reviewed implementation.
+row alone is neither a delivery outcome nor authentication. The owning store and its native acceptance require their own reviewed implementation.
+External preparation of existing legacy data is not required.
 
 The later held ordinary candidate-create/link pair in the same
 [unregistered partial facet](../../src/Niobium.Identity.API.Core/DeliveredLoginRepositoryOutcomeAdapter.cs)
@@ -564,9 +570,7 @@ not retried. The [strict invented reservation cases](../../src/Niobium.Identity.
 exercise only this persistence boundary, no User create/read or
 completion, old proof inspection, budget derivation, actual migration,
 provider/account/authority or active binding. A reservation is not a
-completed link. External old-writer retirement/reconciliation,
-positive legacy preparation, actual store binding and hosted
-acceptance are separate prerequisites.
+completed link. The legacy compatibility path described here needs writer retirement and independently established preparation to operate on that historical shape. It is not required to run this path or reconcile existing rows for the refactoring. Leave unsupported states unaccepted and document their impact in the [owner handoff](key-cutover-impact.md). Actual binding and hosted acceptance remain separate.
 
 The later same-marker legacy persistence variants do not change those
 prerequisites. For the already independently qualified fresh consumed
@@ -700,9 +704,7 @@ fields can remain after a sparse merge; their mere presence is not a legacy
 credential discriminator. No second lookup, write, retry or authority is
 introduced. The [invented nonforwarding signed SDK cases](../../src/Niobium.Identity.API.Core.Tests/DeliveredLoginRepositoryOutcomeAdapterTests.cs)
 verify complete observations, refusal, exact ETag distinction and residual
-fields without real rows or provider. Actual prepared legacy acceptance,
-no-prior-send evidence, conditional migration and store binding remain
-separate and must never reset an unknown budget or reinterpret old proof.
+fields without real rows or provider. The optional legacy preparation path requires positive evidence before touching its historical shape. Do not migrate existing data for the cutover, reset an unknown budget, or reinterpret old proof. Actual store binding is a separate decision.
 The existing lifecycle only accepts externally and positively established
 `LegacyIssuancePreparation` for the same exact selected key and version.
 A confirmed no-prior-send case is distinct from a known preserved
@@ -727,8 +729,7 @@ uses the same signed point read and sparse ETag merge outside the login
 request. Only this separate inventory path examines the original
 `Challenge` GUID as an issuance identifier. It never consumes an old
 proof, promotes a missing credential to a fresh budget or completes a
-reservation. The ordinary read remains unchanged. Live retirement of old
-writers and reconciliation must be verified separately.
+reservation. The ordinary read remains unchanged. A coordinated route switch still requires compatible writers and clients. Live old-row inventory, reconciliation and migration are not prerequisites; do not invoke this offline preparation as part of the cutover.
 
 ### Isolated representation-specific typed model parity
 

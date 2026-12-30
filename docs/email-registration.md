@@ -82,7 +82,10 @@ consumer. Adding a logical app requires no Identity deployment. The [settings ch
 rejects stale registrations, extra indexes and incorrect vault references.
 Before publishing either tier the deployment checks the host's reference
 status, refreshes an unresolved reference and waits for resolution. This
-also runs when the key already exists. Unresolved references stop deployment. Rotating it invalidates outstanding codes.
+also runs when the key already exists. Unresolved references stop deployment.
+The current writer does not replace existing material. If different material
+is activated in the reviewed key cutover, outstanding proofs made under the
+previous material no longer validate. See the [owner handoff](development/key-cutover-impact.md).
 
 ### Delivered-code key migration
 
@@ -105,10 +108,11 @@ new name and rollback. This stage preserves the existing challenge format.
 The tests also check the six-digit proof separately for email and a
 synthetic SMS Login, including rollback and rejection across kinds.
 No SMS sender or new production route is registered. The shared verifier
-binds each proof to the app, kind, Login and issuance. A channel-specific key
-would require its own migration and rotation procedure. Document the
-business requirement before proposing one. Authenticator enrollment,
-password verification and assertion signing remain separate.
+binds each proof to the app, kind, Login and issuance. A future
+channel-specific key would require separate justification and scope
+approval. Do not introduce one or key-rotation machinery here.
+Authenticator enrollment, password verification and assertion signing
+remain separate.
 
 1. Deploy the compatibility reader with the current settings. The
    [existing script](../scripts/email_registration.py) still supplies
@@ -118,12 +122,15 @@ password verification and assertion signing remain separate.
    script is the sole writer, its input and host inventory checks reject
    a premature `TOTPKey` setting by name, without reading its value.
    The reader supports equal overlap for the later writer transition.
-2. Have the authorized custodian preserve each tier's existing material
-   in its own GitHub environment secret `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY`
-   and verify its provenance and rollback plan. If the entry contains a
-   newly generated value, stop before enabling the writer. Restore the
-   corresponding vault value through the authorized secret-management
-   process. Defer rotation to a separate change covering pending sign-ins.
+2. The prior preserve-existing-material instruction has been superseded.
+   Have the authorized custodian supply each tier's intended independent
+   material in its own GitHub environment secret
+   `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY` for the reviewed change.
+   Newly generated material may be used. Do not enable conflicting old/new
+   values simultaneously. Outstanding proofs made under different material
+   will require fresh requests within the existing attempt and rate policy.
+   Key rotation and existing-data migration are out of scope; see the
+   [owner handoff](development/key-cutover-impact.md).
 3. In the subsequent deployment change, replace the old writer and its
    inventory checks together. Include the [#34](https://github.com/niobium-nz/Niobium.Identity/issues/34)
    placeholder and reference-refresh checks, including Publish runs that
@@ -137,10 +144,12 @@ password verification and assertion signing remain separate.
 
    The hook writes `IDENTITYAPIOPTIONS--TOTPKEY` and generates the
    reference for `IDENTITYAPIOPTIONS__TOTPKEY`. Verify host resolution
-   privately. Preserve the old binding while any rollback target needs it.
-4. Remove the compatibility property after the rollback window. Retire
-   the old vault object separately under the retention policy. Expiring
-   old attempts at the API cutover is a distinct operation.
+   privately. A rollback with both names must satisfy the reader's equality
+   rule; do not assume that a rollback restores old proof validity.
+4. Remove the compatibility property in the reviewed transition when no
+   target depends on it. Deleting the old vault object or resetting stored
+   attempts is not part of this documentation or an implicit cutover task.
+   Do not claim cleanup or expiry of existing rows from a setting change.
 
 ### TEST inspection
 
@@ -401,7 +410,8 @@ versioned credential, then remove it on consumption or exhaustion. The
 [round-trip tests](../src/Niobium.Identity.API.Core.Tests/DeliveredLoginProofPolicyTests.cs)
 exercise the shared command, a capturing broker and disposable Table rows.
 The legacy route keeps its existing wire format until the coordinated
-switch. The separate TOTPKey rename must preserve the configured material.
+switch. The separate TOTPKey setting transition allows fresh independent
+material per the [owner decision](development/key-cutover-impact.md).
 An authenticator enrollment never uses this key.
 
 The store boundary distinguishes positively confirmed missing, exact
@@ -488,6 +498,11 @@ linking before submission and after the emulator acknowledges each write.
 They check the stored link, replay, retry, competing requests, retained
 creation timestamps, disabled and missing accounts, and pending
 reservations with fresh credentials. Approval of a proof and delivery
-are simulated. A historical row missing `Credentials` still requires
-[separate migration preparation](model-contracts.md#preparing-historical-email-rows) before it can be used. Retire incompatible
-writers and reconcile those rows before switching the registered flow.
+are simulated. The held implementation cannot use certain historical row
+shapes without the [earlier migration preparation](model-contracts.md#preparing-historical-email-rows).
+That preparation is now out of scope; no existing-data migration is a
+release requirement. Keep fail-closed behavior, retire incompatible
+writers through the reviewed transition, and qualify the new normal flow
+without assuming existing rows have been rewritten. Hand any unresolved
+legacy-row limitation to the owner in the
+[key-cutover handoff](development/key-cutover-impact.md).

@@ -83,8 +83,42 @@ class DocumentationTests(unittest.TestCase):
         self.assertCountEqual([(name, name) for name in [*expected, expected[1]]], mappings)
         self.assertCountEqual(expected[:3], re.findall(
             r'^gh secret set (\w+) --repo "\$repo" --env test < "\$keydir/[^"]+"$', guide, re.M))
-        self.assertIn("Preserve the existing keys", guide)
+        self.assertIn("does not require preserving the previous material", " ".join(guide.split()))
+        self.assertNotIn("Preserve the existing keys", guide)
         self.assertIn("APPSETTING_KV_", self.docs["AGENTS.md"])
+
+    def test_owner_key_cutover_requirements_and_schema_handoff(self):
+        guide = self.docs["docs/development/key-cutover-impact.md"]
+        rule = next(r["rule"] for r in self.routes if r["id"] == "key-cutover")
+        self.assertIn("Existing cryptographic key material need not be preserved", rule)
+        self.assertIn("Key rotation and migration of existing data are out of scope", rule)
+        for field in ("Credentials", "Proof", "protectedVerifier", "RegistrationPending",
+                      "RegistrationID", "EmailChallengeConsumed", "AttemptsLeft", "LastIP",
+                      "PartitionKey", "RowKey", "Disabled"):
+            with self.subTest(field=field):
+                self.assertRegex(guide, r"`(?:[A-Z][A-Za-z0-9]*\.)?" + re.escape(field) + r"`")
+        self.assertIn("not a live-data inventory", guide)
+        self.assertIn("held, not current registered route", guide)
+        self.assertIn("not necessarily invalidated", guide)
+        for path in ("docs/development/deployment-settings.md", "docs/email-registration.md",
+                     "docs/model-contracts.md", "docs/authentication/rollout-and-acceptance.md",
+                     "AGENTS.md", "src/AGENTS.md"):
+            with self.subTest(path=path):
+                self.assertIn("key-cutover-impact.md", self.docs[path])
+        for phrase in ("new keys", "key rotation", "no existing data migration", "affected tables",
+                       "password reset", "TOTPKey", "LegacyEmailMigration"):
+            with self.subTest(phrase=phrase):
+                self.assertIn("key-cutover", {r["id"] for r in context.lookup(self.routes, phrase)})
+        for path in ("src/Niobium.Identity.API.Core/PasswordLoginRequestHandler.cs",
+                     "src/Niobium.Identity.API.Core/Login.Email.cs",
+                     "src/Niobium.Identity.API.Core/EmailRegistration.cs",
+                     "src/Niobium.Identity.API.Core/DeliveredLoginRepositoryStore.cs",
+                     "src/Niobium.Identity.API.Core/DeliveredLoginRepositoryOutcomeAdapter.cs",
+                     "docs/development/repository-contracts.md",
+                     "docs/authentication/authentication-contract.md",
+                     "docs/development/deployment-settings.md"):
+            with self.subTest(path=path):
+                self.assertIn("key-cutover", {r["id"] for r in context.lookup(self.routes, paths=[path])})
 
     def test_selected_package_release_history(self):
         guide = self.docs["docs/development/build-and-test.md"]
