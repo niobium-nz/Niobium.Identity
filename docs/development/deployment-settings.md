@@ -128,12 +128,19 @@ job changes ownership of the [email key](../email-registration.md#operator-setup
    Azure CLI standard input. It requests the versioned ID for each write.
    After all writes succeed it refreshes the site's Key Vault references
    once and polls the [App Service reference status](https://learn.microsoft.com/rest/api/appservice/web-apps/get-app-setting-key-vault-reference).
-   Every binding must report `Resolved`. For each write the active version
-   must also match the vault receipt. A missing version or an older
-   cached version stops delivery. A reference checked without a write has
-   no corresponding receipt. Its status confirms resolution only. The
-   number of available version IDs is reported separately. No check
-   reads key material from the vault or proves individual worker usage.
+   Every binding must report `Resolved`. A reference checked without a
+   write has no receipt. For writes, compare the active version with the
+   vault receipt whenever App Service provides it. A stale or malformed
+   version requires a subsequent exact match.
+
+   If App Service omits the active version or returns an empty string,
+   check [vault version metadata](https://learn.microsoft.com/cli/azure/keyvault/secret#az-keyvault-secret-list-versions)
+   for that managed secret. Require a unique newest creation time, an
+   enabled version and an exact match to the full receipt ID. A competing
+   version, an ambiguous timestamp or a failed lookup stops publication.
+   Report this evidence separately. It confirms the latest vault write.
+   It cannot confirm which version App Service cached. Neither check
+   reads secret material or proves individual worker usage.
 5. Stop on a partial or uncertain write, a failed refresh or an unconfirmed
    version. Some versions can already have changed. Reconcile the entire
    set with the owners before retrying. [Cleanup](../../infra/scripts/ClearAppSettings.ps1)
