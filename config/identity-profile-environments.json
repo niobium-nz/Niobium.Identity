@@ -5,7 +5,12 @@
     "publicHost": "test.api.identity.niobium.co.nz",
     "dataAccount": "niobiumidentitystdtest",
     "keyVault": "niobiumidentity-kv-test",
-    "vaultSettings": []
+    "vaultSettings": [],
+    "referenceOnlySettings": [
+      "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY",
+      "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY",
+      "PASSWORD_HASH_KEY"
+    ]
   },
   "prod": {
     "resourceGroup": "rg-niobium-identity-prod",
@@ -16,6 +21,7 @@
     "vaultSettings": [
       "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY",
       "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE"
-    ]
+    ],
+    "referenceOnlySettings": []
   }
 }

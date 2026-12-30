@@ -1,5 +1,7 @@
+[CmdletBinding(DefaultParameterSetName = 'Provisioned')]
 param(
-    [switch]$ValidateOnly
+    [Parameter(ParameterSetName = 'Validation')][switch]$ValidateOnly,
+    [Parameter(ParameterSetName = 'Existing')][switch]$Existing
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,12 +30,73 @@ foreach ($name in $row.vaultSettings) {
         throw "Missing, ambiguous or invalid deployment input for '$name'."
     }
 }
-if ($ValidateOnly -or $variables.Count -eq 0) { return }
+$vault = "https://$($row.keyVault).vault.azure.net/secrets"
+function Get-SettingReference($name) {
+    return "@Microsoft.KeyVault(SecretUri=$vault/$($name.Replace('_', '-'))/)"
+}
 
-if ($env:functionAppName -ne $row.functionApp -or $env:keyVaultName -ne $row.keyVault) {
+# Check existing references through the same path without transferring write ownership.
+$requiredNames = $row.vaultSettings + $row.referenceOnlySettings
+if ($row.referenceOnlySettings -isnot [array] -or -not $requiredNames.Count -or
+    @($requiredNames | Sort-Object -Unique).Count -ne $requiredNames.Count) {
+    throw 'Invalid deployment reference set.'
+}
+foreach ($name in $row.referenceOnlySettings) {
+    $aliases = @($settingNames | Where-Object { $_ -eq "APPSETTING_$name" })
+    if ($name -cnotmatch '^[A-Z0-9_]+$' -or $aliases.Count -ne 1 -or
+        [Environment]::GetEnvironmentVariable("APPSETTING_$name") -cne (Get-SettingReference $name)) {
+        throw "Missing, ambiguous or invalid reference for '$name'."
+    }
+}
+if ($ValidateOnly) { return }
+
+# A skipped run has no fresh Bicep outputs. Use only its reviewed tier and
+# subscription, and require the actual site and vault to match before writing.
+if (-not $Existing -and ($env:functionAppName -ne $row.functionApp -or $env:keyVaultName -ne $row.keyVault)) {
     throw 'The provisioning outputs do not match the selected site and vault.'
 }
-$vault = "https://$($row.keyVault).vault.azure.net/secrets"
+
+function Resolve-DeploymentResource($name, $type, $api) {
+    $id = az resource show --subscription $subscription --resource-group $row.resourceGroup --name $name `
+        --resource-type $type --api-version $api --query id --only-show-errors --output tsv 2>$null
+    $expectedId = "/subscriptions/$subscription/resourceGroups/$($row.resourceGroup)/providers/$type/$name"
+    if ($LASTEXITCODE -ne 0 -or "$id" -ne $expectedId) {
+        throw 'Cannot verify the selected deployment resource.'
+    }
+    return $expectedId
+}
+
+$siteId = Resolve-DeploymentResource $row.functionApp 'Microsoft.Web/sites' '2024-11-01'
+$null = Resolve-DeploymentResource $row.keyVault 'Microsoft.KeyVault/vaults' '2023-07-01'
+$references = "https://management.azure.com$siteId/config/configreferences/appsettings"
+
+# Match references and detect .NET aliases from the same snapshot, as in the
+# Table readback. Only names leave the CLI, including for mismatched settings.
+$conditions = foreach ($name in $requiredNames) {
+    $reference = Get-SettingReference $name
+    "(name=='$name' && value=='$reference')"
+}
+$query = "{names:[].name, matched:[?$($conditions -join ' || ')].name}"
+$bindingsJson = az functionapp config appsettings list --subscription $subscription `
+    --resource-group $row.resourceGroup --name $row.functionApp --only-show-errors --output json `
+    --query $query 2>$null
+if ($LASTEXITCODE -ne 0) { throw 'Cannot verify deployed app settings.' }
+try {
+    $bindings = $bindingsJson | ConvertFrom-Json -AsHashtable -NoEnumerate
+}
+catch { throw 'Invalid deployed app setting metadata.' }
+if ($bindings -isnot [System.Collections.IDictionary] -or $bindings.names -isnot [array] -or
+    $bindings.matched -isnot [array] -or $bindings.matched.Count -ne $requiredNames.Count) {
+    throw 'Invalid or incomplete deployed references. Reconcile before publishing.'
+}
+foreach ($name in $requiredNames) {
+    $aliases = @($bindings.names | Where-Object { $_.Replace(':', '__') -eq $name })
+    if ($aliases.Count -ne 1 -or $aliases[0] -cne $name -or $bindings.matched -cnotcontains $name) {
+        throw "Missing, ambiguous or incorrect reference for '$name'. Reconcile before publishing."
+    }
+}
+
+$versions = @{}
 foreach ($name in $row.vaultSettings) {
     $secretUri = "$vault/$($name.Replace('_', '-'))"
     # Pass the JSON body on standard input. A raw CLI --value argument can
@@ -44,6 +107,46 @@ foreach ($name in $row.vaultSettings) {
     if ($LASTEXITCODE -ne 0 -or "$id" -notmatch "^$([regex]::Escape($secretUri))/([0-9a-f]{32})$") {
         throw "Failed to confirm the vault write for '$name'. Reconcile the entire set before retrying."
     }
+    $versions[$name] = $Matches[1]
 }
 
-Write-Host "Confirmed $($variables.Count) Key Vault write(s)."
+az rest --method post --uri "$references/refresh?api-version=2022-03-01" --only-show-errors --output none 2>$null
+if ($LASTEXITCODE -ne 0) {
+    throw 'Failed to refresh Function App Key Vault references.'
+}
+
+# A reference without a write has no receipt. Its status must still be
+# Resolved. A managed setting also needs positive proof of the new version.
+$reported = 0
+foreach ($name in $requiredNames) {
+    for ($attempt = 0; $attempt -lt 7; $attempt++) {
+        $json = az rest --method get --uri "$references/${name}?api-version=2024-11-01" `
+            --query "{status:properties.status, version:properties.activeVersion}" --output json --only-show-errors 2>$null
+        $reason = 'status request failed'
+        if ($LASTEXITCODE -eq 0) {
+            $reason = 'invalid status response'
+            try { $result = $json | ConvertFrom-Json -AsHashtable -NoEnumerate }
+            catch { $result = $null }
+            if ($result -is [System.Collections.IDictionary] -and $result.status -is [string]) {
+                $reason = 'reference unresolved'
+                if ($result.status -cin 'VaultNotFound', 'SecretNotFound', 'SecretVersionNotFound',
+                    'AccessToKeyVaultDenied', 'InvalidSyntax', 'MSINotEnabled', 'FetchTimedOut') {
+                    $reason = $result.status
+                }
+                if ($result.status -ceq 'Resolved') {
+                    $version = $result.version
+                    $known = $version -is [string] -and $version -match '^[0-9a-f]{32}$'
+                    if (-not $versions.ContainsKey($name) -or ($known -and $version -eq $versions[$name])) {
+                        if ($known) { $reported++ }
+                        break
+                    }
+                    $reason = if ($known) { 'version mismatch' } else { 'active version unavailable' }
+                }
+            }
+        }
+        if ($attempt -eq 6) { throw "Cannot confirm reference for '$name' ($reason)." }
+        Start-Sleep -Seconds 5
+    }
+}
+Write-Host "Verified $($requiredNames.Count) Function App Key Vault references after $($versions.Count) writes."
+Write-Host "App Service reported $reported comparable active versions."

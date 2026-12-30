@@ -21,7 +21,12 @@ class DeploymentContractTests(unittest.TestCase):
         required = {"test": set(), "prod": {private, private + "PASSCODE"}}
         for (stage, expected), job in zip(required.items(), workflow.split("\n  prod:"), strict=True):
             self.assertEqual(expected, set(MAP[stage]["vaultSettings"]))
+            fixed = {private, "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY", "PASSWORD_HASH_KEY"} if stage == "test" else set()
+            self.assertCountEqual(fixed, MAP[stage]["referenceOnlySettings"])
             publish = job.split("      - name: Publish\n", 1)[1].split("\n        run:", 1)[0]
+            for name in fixed:
+                ref = f"@Microsoft.KeyVault(SecretUri=https://{MAP[stage]['keyVault']}.vault.azure.net/secrets/{name.replace('_', '-')}/)"
+                self.assertIn(f"APPSETTING_{name}: '{ref}'", publish)
             mappings = [line.strip() for line in publish.splitlines() if line.strip().startswith(PREFIX)]
             approved = [PREFIX + name + ": ${{ secrets.APPSETTING_" + name + " }}" for name in expected]
             self.assertCountEqual(approved, mappings)
@@ -54,11 +59,45 @@ def failed():
     print("fictional-provider-content", file=sys.stderr)
     raise SystemExit(13)
 def version(name):
-    return f"{1 + row['vaultSettings'].index(name):032x}"
+    return f"{1 + (row['vaultSettings'] + row['referenceOnlySettings']).index(name):032x}"
+group = f"/subscriptions/{e['AZURE_SUBSCRIPTION_ID']}/resourceGroups/{row['resourceGroup']}/providers/"
 vault = "https://" + row["keyVault"] + ".vault.azure.net/secrets/"
+refs = "https://management.azure.com" + group + "Microsoft.Web/sites/" + row["functionApp"] + "/config/configreferences/appsettings"
 assert "--only-show-errors" in args
 assert "fictional-runner-content" not in str(args)
-if args[:3] == ["rest", "--method", "put"]:
+if args[:2] == ["resource", "show"]:
+    kind = opt("resource-type")
+    assert opt("resource-group") == row["resourceGroup"] and opt("subscription") == e["AZURE_SUBSCRIPTION_ID"]
+    assert opt("name") == row[{"Microsoft.Web/sites": "functionApp", "Microsoft.KeyVault/vaults": "keyVault"}[kind]]
+    event("resolve")
+    print(group + kind + "/" + opt("name") + ("-other" if fail == "resource" else ""))
+elif args[:4] == ["functionapp", "config", "appsettings", "list"]:
+    assert opt("resource-group") == row["resourceGroup"] and opt("name") == row["functionApp"]
+    assert opt("subscription") == e["AZURE_SUBSCRIPTION_ID"]
+    assert opt("output") == "json"
+    names = row["vaultSettings"] + row["referenceOnlySettings"]
+    conditions = [f"(name=='{n}' && value=='@Microsoft.KeyVault(SecretUri={vault}{n.replace('_','-')}/)')" for n in names]
+    assert opt("query") == "{names:[].name, matched:[?" + " || ".join(conditions) + "].name}"
+    event("bindings")
+    matched = names[::-1]
+    if e["AZURE_ENV_NAME"] == "prod":
+        names.extend(["IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY", "PASSWORD_HASH_KEY"])
+    if fail == "case-alias":
+        names.append(names[0].lower())
+    elif fail == "colon-alias":
+        names.append(names[0].replace("__", ":"))
+    elif fail == "noncanonical":
+        names[0] = names[0].lower()
+    elif fail == "names":
+        failed()
+    elif fail == "binding":
+        matched.pop()
+    elif fail == "wrong-match":
+        matched[0] = "OTHER_SETTING"
+    elif fail == "invalid":
+        matched = None
+    print(json.dumps({"names": names + ["OTHER_SETTING"], "matched": matched}, indent=2))
+elif args[:3] == ["rest", "--method", "put"]:
     assert opt("uri").startswith(vault) and opt("resource") == "https://vault.azure.net"
     name = opt("uri").split("?")[0].split("/")[-1].replace("-", "_")
     assert opt("body") == "@-" and opt("query") == "id" and opt("output") == "tsv"
@@ -68,6 +107,31 @@ if args[:3] == ["rest", "--method", "put"]:
     if fail == "write" and name == row["vaultSettings"][1]:
         failed()
     print("fictional-provider-content" if fail == "receipt" else opt("uri").split("?")[0] + "/" + version(name))
+elif args[:3] == ["rest", "--method", "post"]:
+    assert opt("uri") == refs + "/refresh?api-version=2022-03-01"
+    event("refresh")
+    if fail == "refresh":
+        failed()
+elif args[:3] == ["rest", "--method", "get"]:
+    assert opt("uri").startswith(refs + "/")
+    name = opt("uri").split("?")[0].split("/")[-1]
+    assert opt("query") == "{status:properties.status, version:properties.activeVersion}"
+    assert opt("output") == "json"
+    event("verify")
+    if fail == "unresolved":
+        failed()
+    if fail == "invalid-json":
+        print("fictional-provider-content")
+        raise SystemExit()
+    status = {"denied": "AccessToKeyVaultDenied", "unknown": "fictional-provider-content"}.get(fail, "Resolved")
+    active = version(name)
+    if fail == "stale" or (fail == "last-stale" and name == row["vaultSettings"][-1]):
+        active = "f" * 32
+    if fail == "missing-version":
+        active = None
+    if fail == "wrong-type":
+        active = [active]
+    print(json.dumps({"status": status, "version": active}))
 else:
     failed()
 '''
@@ -94,11 +158,14 @@ class DeploymentHookTests(unittest.TestCase):
             env["DOTNET_ROOT"] = os.environ["DOTNET_ROOT"]
         for name in row["vaultSettings"]:
             env[PREFIX + name] = f'@fictional-runner-content "{tier}"\r\n{name}\n'
+        for name in row["referenceOnlySettings"]:
+            env["APPSETTING_" + name] = f"@Microsoft.KeyVault(SecretUri=https://{row['keyVault']}.vault.azure.net/secrets/{name.replace('_', '-')}/)"
         return env
 
     def invoke(self, env, script="SetKeyVaultSecrets", args="", success=True):
         self.events.unlink(missing_ok=True)
-        command = f"& '{HOOKS / script}.ps1' {args}"
+        # Substitute only the polling delay. The hook must still observe a matching version.
+        command = f"function Start-Sleep {{ param($Seconds) }}; & '{HOOKS / script}.ps1' {args}"
         run = subprocess.run(["pwsh", "-NoProfile", "-Command", command], cwd=self.root, env=env,
                              capture_output=True, text=True, timeout=30)
         self.assertNotIn("fictional-runner-content", run.stderr + run.stdout)
@@ -122,14 +189,51 @@ class DeploymentHookTests(unittest.TestCase):
         self.assertEqual(original, param.read_bytes())
         self.assertFalse((self.root / "main.bicepparam.backup").exists())
 
-    def test_only_the_existing_projection_is_written_after_provisioning(self):
+    def test_sync_each_tier_after_provision_and_against_existing_bindings(self):
         for stage, row in MAP.items():
             env = self.inputs(stage)
             self.assertEqual([], self.invoke(env, args="-ValidateOnly"))
-            self.assertEqual(["write"] * len(row["vaultSettings"]), self.invoke(env))
-        unexpected = self.inputs("test") | {PREFIX + "EXAMPLE": "fictional-runner-content"}
-        self.assertEqual([], self.invoke(unexpected, args="-ValidateOnly", success=False))
-        self.assertEqual([], self.invoke(unexpected, success=False))
+            count = len(row["vaultSettings"])
+            events = ["resolve"] * 2 + ["bindings"] + ["write"] * count + ["refresh"] + ["verify"] * (count + len(row["referenceOnlySettings"]))
+            self.assertEqual(events, self.invoke(env))
+            del env["keyVaultName"], env["functionAppName"]
+            self.assertEqual(events, self.invoke(env, args="-Existing"))
+
+    def test_ambiguous_or_unverified_deployed_names_stop_both_publish_paths_before_writes(self):
+        for args in ("", "-Existing"):
+            for fail in ("case-alias", "colon-alias", "noncanonical", "names", "binding", "wrong-match",
+                         "invalid"):
+                with self.subTest(args=args, fail=fail):
+                    events = self.invoke(self.inputs("prod") | {"FAIL": fail}, args=args, success=False)
+                    self.assertEqual(["resolve", "resolve", "bindings"], events)
+
+    def test_reference_only_inputs_cannot_become_writes(self):
+        env = self.inputs("test")
+        name = MAP["test"]["referenceOnlySettings"][0]
+        setting = "APPSETTING_" + name
+        for extra in ({PREFIX + name: "fictional-runner-content"}, {setting: "fictional-runner-content"},
+                      {setting.replace("__", ":"): env[setting]}, {setting: env[setting].replace("-test.", "-prod.")}):
+            self.assertEqual([], self.invoke(env | extra, args="-ValidateOnly", success=False))
+            self.assertEqual([], self.invoke(env | extra, args="-Existing", success=False))
+        for fail in ("binding", "refresh", "unresolved"):
+            events = self.invoke(env | {"FAIL": fail}, success=False)
+            self.assertNotIn("write", events)
+            self.assertEqual(7 if fail == "unresolved" else 0, events.count("verify"))
+
+    def test_resolution_and_new_version_receipts_are_independent(self):
+        for args in ("", "-Existing"):
+            trial = self.inputs("test") | {"FAIL": "missing-version"}
+            events = self.invoke(trial, args=args)
+            self.assertEqual(3, events.count("verify"))
+            self.assertNotIn("write", events)
+            for stage, fail in (("test", "denied"), ("prod", "missing-version"), ("prod", "last-stale")):
+                with self.subTest(args=args, stage=stage, fail=fail):
+                    events = self.invoke(self.inputs(stage) | {"FAIL": fail}, args=args, success=False)
+                    self.assertEqual(8 if fail == "last-stale" else 7, events.count("verify"))
+                    self.assertEqual(1, events.count("refresh"))
+        for fail in ("invalid-json", "wrong-type", "unknown"):
+            events = self.invoke(self.inputs("prod") | {"FAIL": fail}, args="-Existing", success=False)
+            self.assertEqual(7, events.count("verify"))
 
     def test_invalid_inputs_stop_before_the_first_write(self):
         env = self.inputs("prod")
@@ -145,9 +249,15 @@ class DeploymentHookTests(unittest.TestCase):
         for output in ("keyVaultName", "functionAppName"):
             self.assertEqual([], self.invoke(env | {output: "unexpected"}, success=False))
 
-    def test_failed_write_stops_without_revealing_values(self):
-        self.assertEqual(["write"], self.invoke(self.inputs("prod") | {"FAIL": "receipt"}, success=False))
-        self.assertEqual(["write", "write"], self.invoke(self.inputs("prod") | {"FAIL": "write"}, success=False))
+    def test_partial_write_refresh_and_resolution_errors_block_publishing(self):
+        env = self.inputs("prod")
+        for fail, writes, refreshes in (("resource", 0, 0), ("receipt", 1, 0), ("write", 2, 0),
+                                      ("refresh", 2, 1), ("stale", 2, 1)):
+            with self.subTest(fail=fail):
+                events = self.invoke(env | {"FAIL": fail}, args="-Existing", success=False)
+                self.assertEqual(writes, events.count("write"))
+                self.assertEqual(refreshes, events.count("refresh"))
+                self.assertEqual(7 if fail == "stale" else 0, events.count("verify"))
 
 
 if __name__ == "__main__":
