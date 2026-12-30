@@ -414,16 +414,15 @@ public sealed class EmailRegistrationTests
     {
         if (Environment.GetEnvironmentVariable("IDENTITY_AZURITE") != "true")
             Assert.Inconclusive("Run with IDENTITY_AZURITE=true and Azurite on loopback.");
-        TableServiceClient storage = new("UseDevelopmentStorage=true");
+        TableServiceClient storage = new("UseDevelopmentStorage=true", new TableClientOptions { Retry = { MaxRetries = 0 } });
         string loginTable = $"SignUpLogin{Guid.NewGuid():N}", userTable = $"SignUpUser{Guid.NewGuid():N}";
         await storage.CreateTableAsync(loginTable);
         try
         {
             await storage.CreateTableAsync(userTable);
             Mock<IAzureTableClientFactory> factory = new(MockBehavior.Strict);
-            // The shared package queries this flag even in legacy mode. Keep the
-            // fixture strict and explicitly preserve the existing mode.
-            factory.SetupGet(f => f.ReportSemanticFailures).Returns(false);
+            factory.SetupGet(f => f.ReportSemanticFailures).Returns(true);
+            factory.SetupGet(f => f.GuaranteesSingleAttemptWrites).Returns(true);
             foreach (string table in new[] { loginTable, userTable })
                 factory.Setup(f => f.CreateClientAsync(It.IsAny<IEnumerable<DatabasePermissions>>(), table,
                     It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(storage);

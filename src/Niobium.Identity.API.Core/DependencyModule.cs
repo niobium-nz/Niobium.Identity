@@ -2,7 +2,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Niobium.Platform;
-using Niobium.Platform.Identity;
+using Niobium.Database.StorageTable;
+using TableSettings = Niobium.Database.StorageTable.Constants;
 
 namespace Niobium.Identity.API
 {
@@ -11,25 +12,24 @@ namespace Niobium.Identity.API
         public static TBuilder AddCore<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
             => builder.AddCore(builder.Configuration.GetSection(nameof(IdentityAPIOptions)).Bind);
 
-        public static TBuilder AddCoreForAuthority<TBuilder>(this TBuilder builder, IdentityHostAuthority authority) where TBuilder : IHostApplicationBuilder
-            => builder.AddCore(builder.Configuration.GetSection(nameof(IdentityAPIOptions)).Bind, authority);
+        private sealed class CoreRegistration { }
 
         public static TBuilder AddCore<TBuilder>(this TBuilder builder, Action<IdentityAPIOptions>? options) where TBuilder : IHostApplicationBuilder
-            => builder.AddCore(options, IdentityHostAuthority.Capture(builder.Configuration));
-
-        private static TBuilder AddCore<TBuilder>(this TBuilder builder, Action<IdentityAPIOptions>? options, IdentityHostAuthority authority) where TBuilder : IHostApplicationBuilder
         {
-            authority.RequireSame(builder.Configuration);
-            if (builder.Services.Any(d => d.ServiceType == typeof(IdentityHostAuthority)))
-            {
-                authority.RequireRegistered(builder.Services);
+            if (!builder.Services.TryBeginModuleRegistration<CoreRegistration>())
                 return builder;
-            }
-            builder.Services.AddSingleton(authority);
-            builder.Services.AddSingleton(new EmailChallengeStoragePolicy(authority.Stage == "test"));
 
-            Platform.StorageTable.DependencyModule.AddDatabase(builder);
-            authority.BindStorageFactory(builder.Services);
+            // The framework's builder overload enables interactive credentials in Development.
+            // Use the service overload so the same worker configuration applies everywhere.
+            IConfiguration configuration = builder.Configuration;
+            Platform.StorageTable.DependencyModule.AddDatabase(builder.Services,
+                configuration.GetSection(nameof(StorageTableOptions)).Bind);
+            builder.Services.AddOptions<StorageTableOptions>()
+                .PostConfigure(o => o.ReportSemanticFailures = true)
+                .Validate(o => o.ReportSemanticFailures && !o.EnableInteractiveIdentity
+                    && String.IsNullOrWhiteSpace(o.FullyQualifiedDomainName)
+                    && ValidTableSettings(configuration), "Invalid Identity Table configuration.")
+                .ValidateOnStart();
             Platform.Identity.DependencyModule.AddIdentity(builder);
 
             builder.Services.Configure<IdentityAPIOptions>(o => options?.Invoke(o));
@@ -49,6 +49,23 @@ namespace Niobium.Identity.API
             AddIdentityDiscoveryClient(builder.Services);
 
             return builder;
+        }
+
+        // Bicep supplies the data endpoint. Do not allow a stale higher-priority override
+        // or accidentally enter the framework's delegated resource-token path.
+        private static bool ValidTableSettings(IConfiguration configuration)
+        {
+            if (!Uri.TryCreate(configuration[TableSettings.DefaultTableServiceUriSetting], UriKind.Absolute, out Uri? uri)
+                || !String.IsNullOrEmpty(uri.UserInfo) || !String.IsNullOrEmpty(uri.Query)
+                || !String.IsNullOrEmpty(uri.Fragment))
+                return false;
+
+            string? client = configuration[TableSettings.ManagedIdentitySetting];
+            if (uri.IsLoopback && String.IsNullOrEmpty(client))
+                return uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps;
+
+            return uri.Scheme == Uri.UriSchemeHttps && uri.HostNameType == UriHostNameType.Dns
+                && uri.AbsolutePath == "/" && Guid.TryParseExact(client, "D", out Guid id) && id != Guid.Empty;
         }
     }
 }

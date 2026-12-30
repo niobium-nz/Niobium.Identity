@@ -7,7 +7,7 @@ import stat
 import tempfile
 import subprocess
 
-from check_identity_environment import BoundaryError, check_plan
+from check_identity_environment import BoundaryError, check_plan, verify_table_settings
 from email_delivery_resource_binding import ProjectionFailure, guid, projection_step, workload_binding
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,9 +36,7 @@ def deployment_plan(stage, env, policy):
         "Unexpected Identity resource group.": "deployment-group",
         "Unexpected Identity resource prefix.": "deployment-prefix",
         "Incorrect Identity custom domain for this environment.": "deployment-domain",
-        "Table endpoints must not depend on unresolved Key Vault references.": "deployment-table",
-        "Ambiguous projected Table configuration.": "deployment-table",
-        "Incorrect projected Table endpoint for this environment.": "deployment-table",
+        "Table routing is owned by infrastructure.": "deployment-table",
     }
     with projection_step("deployment-inputs"):
         try:
@@ -102,6 +100,9 @@ def main():
             policy = json.loads(POLICY.read_text())
         row = deployment_plan(stage, os.environ, policy)
         client_id = workload_binding(stage, os.environ, row)
+        if args.verify:
+            with projection_step("deployment-table"):
+                verify_table_settings(row, client_id)
         with projection_step("descriptor-readback" if args.verify else "descriptor-output"):
             project(stage, os.environ, policy, DESCRIPTORS, OUTPUT, client_id, args.verify)
     except ProjectionFailure as exc:

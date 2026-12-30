@@ -9,7 +9,7 @@ This guide covers the Identity provider. Check the consumer separately.
 <a id="rule-environment"></a>
 
 <!-- rule:environment -->
-Keep the workload, endpoint, grants, data and fixtures in one tier. Check the hosted site and both Table routes against the reviewed map. Use the std account for application data and sts for packages. Fail closed on mismatches. Never borrow production data or credentials to repair TEST. Preserve the existing host and Table selector through composition and independent email delivery package until a reviewed compatible replacement is delivered.
+Keep the workload, endpoint, grants, data and fixtures in one tier. Deployment checks the environment map and supplies the data account and workload identity. The worker validates ordinary settings and uses the shared Table factory. Keep authorization independent. Use the std account for application data and sts for packages. Never borrow production data or credentials to repair TEST.
 <!-- /rule -->
 
 The consumer selects the Identity URL. Its workload obtains an Entra
@@ -22,8 +22,8 @@ cannot select the data account.
 | TEST | `test.api.identity.niobium.co.nz` | `niobiumidentity-func-test` in `rg-niobium-identity-test` | `niobiumidentitystdtest` | `niobiumidentityststest` |
 | PROD | `api.identity.niobium.co.nz` | `niobiumidentity-func-prod` in `rg-niobium-identity-prod` | `niobiumidentitystdprod` | `niobiumidentitystsprod` |
 
-Deployment preflight and the compiled provider use the same
-[environment map](../config/identity-profile-environments.json).
+Deployment preflight uses the [environment map](../config/identity-profile-environments.json).
+The worker has no site catalog.
 The [Profile Function](../src/Niobium.Identity.API.Server/Profile.cs)
 uses the logical App ID as partition and the consumer's Profile ID as row key.
 The same keys in different accounts can address unrelated rows. Preserve
@@ -41,7 +41,7 @@ and [current DevOps documentation](https://github.com/niobium-nz/Niobium.DevOps/
 [Bicep](../infra/main.bicep) supplies the `AzureWebJobsStorage` Blob and
 Table endpoints from the data account. The [5.0.182 Table client factory](https://github.com/niobium-nz/Niobium/blob/398a6c511eaf6dfcf256d30ff4d2c5cb75c51fb5/Niobium.Database.StorageTable/AzureTableClientFactory.cs)
 prefers a nonblank `StorageTableOptions:FullyQualifiedDomainName` over
-`AzureWebJobsStorage:tableServiceUri`. Verify both routes at startup.
+`AzureWebJobsStorage:tableServiceUri`. Identity rejects that override at startup.
 DNS and ARM metadata alone cannot establish the effective SDK endpoint.
 
 ## Successful request
@@ -58,7 +58,7 @@ sequenceDiagram
     C->>H: GET TEST hostname /profile/{tenant}/{user}
     H->>H: Verify signature, issuer, audience, lifetime and app-only claims
     H->>H: Match caller client ID, Read and any required role
-    H->>T: Read App ID and Profile ID from TEST account fixed at startup
+    H->>T: Read App ID and Profile ID from TEST configured account
     T-->>H: Fixture row, or missing
     H-->>C: 200 for a valid row, ordinary 404 for absence or ordinary 409 for ambiguity
 ```
@@ -187,7 +187,7 @@ flowchart TD
     B -- No --> X[Stop before provisioning]
     B -- Yes --> C{Expected hostname bound and expected data endpoint exists?}
     C -- No --> Y[Stop before publishing code]
-    C -- Yes --> D{Hosted site and both configured Table routes match?}
+    C -- Yes --> D{Valid data endpoint, single route and workload settings?}
     D -- No --> Z[Worker refuses startup before Profile access]
     D -- Yes --> I{Bearer present and valid for the exact operation?}
     I -- No --> F[401 for missing bearer or 403 for denied access]
@@ -212,14 +212,17 @@ flowchart TD
    before provisioning and again in `predeploy`, even on code-only runs.
    Before publication it checks ARM hostname bindings and storage metadata.
    A missing expected binding, an opposite-tier binding or a wrong data
-   endpoint stops publication.
-2. The [startup guard](../src/Niobium.Identity.API.Core/ProfileEnvironmentBoundary.cs)
-   pins the site name to the map even without an explicit tier label.
-   Unknown hosted sites fail. An explicit TEST or PROD Functions environment
-   must agree. Both Table routes must point to the expected HTTPS root.
-   Only the optional SDK override also accepts the bare account hostname.
-   Unhosted local development can use an emulator or a separate development
-   account. Either hosted data account is forbidden locally.
+   endpoint stops publication. The existing predeploy hook also compares
+   configured setting names and matches for the data URI, managed
+   credential and attached client ID. A stale override, alias or mismatch
+   blocks both code-only and provisioned releases. Only names leave the
+   CLI and the check prints no values. It cannot establish effective grants.
+2. [Core registration](../src/Niobium.Identity.API.Core/DependencyModule.cs)
+   validates the data endpoint and selector before serving requests. A
+   renamed Function App uses the same settings. A wrong account with
+   effective permissions can still accept a request. Restrict each
+   workload to its intended account and check inherited permissions.
+   An access failure does not authorize trying another account.
 3. The provider checks the token against the selected environment's policy.
    A denied request cannot redirect the lookup to another tier. Distinguish
    401 and 403 from the [ordinary GET 404](profile-applications.md#reading-and-creating-a-profile),
@@ -233,7 +236,7 @@ flowchart TD
    Establish how external grants survive reprovisioning. Keep app settings,
    bearer tokens, identities, profile contents and mailboxes out of evidence.
 2. Run the [Python and Core checks](development/build-and-test.md#reproduce-verification-locally).
-   Test mismatched hosts and Table overrides, missing grants, cross-tier
+   Test mismatched deployment plans, invalid settings, Table overrides, missing grants, cross-tier
    callers with a common audience and unauthorized writes.
 3. Coordinate shared TEST use. Inspect the [delivery triggers](pr-approval-handoff.md#deployment-triggers)
    and [project hooks](../azure.yaml). Provisioning can change settings,
@@ -258,32 +261,30 @@ active grants, deployed binaries, app settings and Profile data unverified.
 See [later release evidence](authentication/rollout-and-acceptance.md#registration-release-evidence)
 for TEST usage and remaining checks.
 
-## Retained runtime authority and packaged delivery
+## Runtime settings and packaged delivery
 
-The normal hosted application captures its existing process deployment
-identity before building the host. Composed settings must select the same
-approved Table origin and workload selector. Raw process keys use the same
-case-insensitive and double-underscore normalization as the .NET environment
-provider, retain only the known non-secret selectors, and refuse conflicting
-spellings. Hosted development aliases
-(Development, Dev, Local) cannot select an interactive credential path.
-Core receives that exact authority,
-including the existing Table endpoint and client identity, and the signed
-5.0.182 Table factory is constructed with retained values instead of rereading
-mutable routing configuration. Conflicting current configuration or effective
-Table options refuse a new factory. An already-created factory retains its
-selected values. The existing shared credential implementation is unchanged;
-this does not claim new ambient-credential exclusion or role assignments.
+Bicep supplies `AzureWebJobsStorage__tableServiceUri` and
+`AzureWebJobsStorage__clientId`. The Functions providers bind the corresponding
+sections. Only the deployment hooks should transform runner setting names.
+The HTTPS data endpoint must be a service root with no credentials, query
+or fragment. The workload selector is a nonempty GUID. A local loopback
+endpoint can omit the managed identity. Keep the client noninteractive and
+remove any `StorageTableOptions__FullyQualifiedDomainName` override before
+release. The worker uses the signed Table factory directly. Reads retain
+the configured retry policy and writes use one attempt. See
+[the repository contract](development/repository-contracts.md).
 
-The code package contains an explicitly reviewed non-secret email delivery
-descriptor; see [delivery configuration](email-registration.md#configured-delivery-and-consumer-presentation).
-The descriptor does not select the data authority or Login layout. Current
-site/data checks and existing production sender scope remain independent.
-Before the package and again before deployment, require the enabled AzureCloud
-account matching the configured subscription and tenant. The existing Function
-resource declaration enables a system identity and exactly one user-assigned
-identity; the descriptor binds only that approved user-assigned identity. The
-deployment checks its existing resources; production sender-role readback
-remains separate.
-The ordinary code package/hook change does not change infra or workflow
-paths, so the normal existing release does not provision infrastructure.
+Apply configuration changes with a normal worker restart. The shared
+factory reads the provider when constructing clients and can select a
+different cache entry after a change. Its credential chain can include
+ambient identities. Verify the effective workload and its account-scoped
+grants separately. No environment name or Profile authorization rule
+provides storage isolation. Keep local credentials scoped to disposable data.
+
+Until the consumer login migration the deployment still projects a
+[delivery descriptor](email-registration.md#configured-delivery-and-consumer-presentation).
+Packaging and predeploy verify the tier, subscription, tenant, workload
+and resources. Startup requires the packaged workload to match the
+configured client. Only the operator-assisted package selects existing
+fixture keys and inspection. The descriptor cannot select the Table
+endpoint. Verify the production sender role separately.

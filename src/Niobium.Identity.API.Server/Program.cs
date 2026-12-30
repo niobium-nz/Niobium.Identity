@@ -1,3 +1,10 @@
+using Microsoft.Azure.Functions.Worker.Builder;
+using Microsoft.Extensions.Hosting;
 using Niobium.Identity.API.Server;
 
-IdentityStartup.Run(args);
+FunctionsApplication.CreateBuilder(args)
+    .ConfigureFunctionsWebApplication()
+    .AddIdentityAPI()
+    .UseIdentityAPI()
+    .Build()
+    .Run();

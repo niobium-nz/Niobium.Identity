@@ -189,8 +189,12 @@ choose a winner or migrate the row automatically. See the
 After 412 or an uncertain response, have a caller with GET permission read
 the same authorized pair. Validate the current contents against the consumer's
 schema before proceeding. Never switch a registration retry to a merge.
-A failed storage lookup returns 503, as does a merge without a usable stored
-ETag. Treat a received Profile GET 404 as Missing for that observation,
+A failed storage lookup or missing stored ETag during a merge returns 503.
+A confirmed absent row on the merge pre-read returns 404. If the row
+disappears during the write, the [repository contract](development/repository-contracts.md#strict-profile-retrieval-in-identity)
+cannot distinguish a missing row from missing infrastructure at that point.
+The shared handler returns 503 for this ambiguity and for any potentially
+committed write failure. Treat a received Profile GET 404 as Missing for that observation,
 not as proof that an earlier uncertain write definitely failed or may be repeated.
 A PUT 404 is a failure of that requested write; conflict, unavailable
 dependency, denial and malformed responses remain distinct. Check HTTP status

@@ -64,12 +64,11 @@ Two concrete review examples:
   Identity flow and the common expiry gap. Follow [messaging reuse](messaging-reuse.md),
   including the old TEST no-send history, current deployment and owner
   target separately.
-- An inherited retrieval in the actual consumed package does not yet
-  establish the missing-table versus missing-row behavior required by the
-  Profile tests. Trace that evidence in [repository contracts](repository-contracts.md),
-  agree the smallest shared improvement and verify its released package
-  before removing the workaround. A test that only covers a new local
-  adapter is insufficient.
+- Profile previously needed a local lookup because a legacy point read
+  could treat a missing table as a missing row. The shared strict operation
+  now owns that distinction. Trace the [repository contract](repository-contracts.md),
+  verify the resolved factory and exercise the signed adapter and HTTP
+  boundary together. Test both an absent row and a missing table.
 
 A documentation-only correction or small compatible change need not invent
 a design document. Record the actual affected rule and evidence in the

@@ -32,8 +32,8 @@ class StartupDiagnosticTests(unittest.TestCase):
         self.account = {"id": SUBSCRIPTION, "tenantId": TENANT, "environmentName": "AzureCloud", "state": "Enabled"}
 
     def test_exact_native_test_resource_and_closed_aggregate(self):
-        read = Mock(side_effect=[self.account, response([["descriptor-permission", 2], ["raw-authority", 1]])])
-        self.assertEqual({"descriptor-permission": 2, "raw-authority": 1}, diagnostics.startup_aggregate(self.env, read))
+        read = Mock(side_effect=[self.account, response([["descriptor-permission", 2], ["table-configuration", 1]])])
+        self.assertEqual({"descriptor-permission": 2, "table-configuration": 1}, diagnostics.startup_aggregate(self.env, read))
         commands = [call.args[0] for call in read.call_args_list]
         self.assertEqual(["account", "show", "--query", "{id:id,tenantId:tenantId,environmentName:environmentName,state:state}"], commands[0])
         self.assertEqual(["rest", "--method", "post"], commands[1][:3])

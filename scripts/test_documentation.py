@@ -96,7 +96,7 @@ class DocumentationTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/azure-deploy.yml").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r"^\s*IDENTITY_SELECTED_PACKAGE_MODE: '([^']+)'$", workflow, re.M),
                          ["test-required", "prod-required"])
-        self.assertIn("mandatory Python", guide)
+        self.assertIn("selected ZIP", guide)
         self.assertNotIn("not an active workflow", guide)
 
     def test_relative_links_and_reachability(self):
@@ -166,7 +166,7 @@ class DocumentationTests(unittest.TestCase):
             "DeliveredNotificationChannel": ["messaging-reuse"],
             "DeliveredNotificationChannelTests": ["messaging-reuse"],
             "EmailDeliveryDescriptor": ["email", "messaging-reuse"],
-            "IdentityHostAuthority.cs": ["environment"],
+            "StorageTableOptions": ["environment"],
             "Profile grant": [
                 "grants"
             ],
@@ -205,7 +205,7 @@ class DocumentationTests(unittest.TestCase):
             "src/Niobium.Identity.API.Core/DeliveredNotificationChannel.cs": {"messaging-reuse"},
             "src/Niobium.Identity.API.Core.Tests/DeliveredNotificationChannelTests.cs": {"messaging-reuse"},
             "src/Niobium.Identity.API.Server/EmailDeliveryDescriptor.cs": {"email", "messaging-reuse"},
-            "src/Niobium.Identity.API.Server/IdentityStartup.cs": {"environment", "build", "reuse-design"},
+            "src/Niobium.Identity.API.Server/Program.cs": {"environment", "build", "reuse-design"},
         }
         for path, expected in cases.items():
             with self.subTest(path=path):

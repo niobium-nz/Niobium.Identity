@@ -7,24 +7,22 @@ and [project inventory](project-inventory.md) for the current package graph.
 
 The [Functions worker](../../src/Niobium.Identity.API.Server/Program.cs)
 calls [AddIdentityAPI and UseIdentityAPI](../../src/Niobium.Identity.API.Server/DependencyModule.cs).
-It wires the platform, Core and the selected email delivery adapter. Core and
-server service registration retain the same host authority per builder;
-repeated registration must match. The existing Functions middleware use flag
-remains process-wide. Test multiple host registrations separately. The
-[email composition tests](../../src/Niobium.Identity.API.Core.Tests/EmailDeliveryCompositionTests.cs)
-also execute the real Functions startup builder in two fresh credential-free
-fixture processes, with fictional matching selectors and a parsed descriptor;
-they build and dispose the host without running an endpoint or sending data.
-The fixture verifies the actual registered Table factory remains in legacy
-mode and the shared Functions error adaptor is present. The independent
-[typed repository fixtures](../../src/Niobium.Identity.API.Core.Tests/RepositoryFailureAdoptionTests.cs)
-exercise the shared boundary without running a host or selecting a real
-provider. See [the staged caller inventory](repository-contracts.md#active-caller-preparation-before-semantic-mode-adoption).
+It wires the standard Functions middleware, Core and the selected email
+delivery adapter. Module registration is scoped to each builder. The
+[composition tests](../../src/Niobium.Identity.API.Core.Tests/EmailDeliveryCompositionTests.cs)
+build and dispose the Functions host in two fresh processes with fictional
+settings under an unfamiliar site name. They check the real Table factory,
+separate SDK clients for reads and single-attempt mutations, middleware and
+the legacy packaged sender without sending data. The
+[typed repository tests](../../src/Niobium.Identity.API.Core.Tests/RepositoryFailureAdoptionTests.cs)
+exercise the shared failure boundary. Follow the
+[caller inventory](repository-contracts.md#active-caller-preparation-before-semantic-mode-adoption)
+when adding a handler.
 
 | Boundary | Inspect | Preserve |
 | --- | --- | --- |
 | Login | [Contracts](../../src/Niobium.Identity.API.Abstractions/ILoginRequestHandler.cs), [Core registration](../../src/Niobium.Identity.API.Core/DependencyModule.cs), [authenticator](../../src/Niobium.Identity.API.Core/Authenticator.cs) | Exactly one handler per supported credential. Test both password and email. Abstract provider tests alone cannot establish an enabled login method. |
-| Storage | [Environment guard](../../src/Niobium.Identity.API.Core/ProfileEnvironmentBoundary.cs), [model contracts](../model-contracts.md), [Profile repository](../../src/Niobium.Identity.API.Core/ProfileRepository.cs) | Validate the Table route before repository registration. Use the existing adapters and exact keys. Check [repository and failure contracts](repository-contracts.md) before changing persistence. |
+| Storage | [Table configuration](../identity-profile-environments.md#runtime-settings-and-packaged-delivery), [model contracts](../model-contracts.md), [Profile repository](../../src/Niobium.Identity.API.Core/ProfileRepository.cs) | Validate the data endpoint and client settings at startup. Use the existing adapters and exact keys. Check [repository and failure contracts](repository-contracts.md) before changing persistence. |
 | HTTP | [Host settings](../../src/Niobium.Identity.API.Server/host.json), [Profile](../../src/Niobium.Identity.API.Server/Profile.cs), [email challenges](../../src/Niobium.Identity.API.Server/EmailChallenges.cs) | The route prefix is empty. Review each anonymous trigger's own input and authorization checks. Verify status, headers and persistence together. |
 
 ## Reproduce verification locally
@@ -66,20 +64,20 @@ include the full verify job.
 ## Selected package verification - #38
 
 Under [the approved #38 startup/package design](https://github.com/niobium-nz/Niobium.Identity/issues/38#issuecomment-8143557478),
-inspect the artifact actually selected for deployment, not a different
-publish directory or a second build. The current
+inspect the artifact actually selected for deployment. The
 [Server project](../../src/Niobium.Identity.API.Server/Niobium.Identity.API.Server.csproj)
-still validates the publish descriptor existence and hash and runs the
-existing Python directory verifier at Publish. The
-[ordinary Azure workflow](../../.github/workflows/azure-deploy.yml) on
-current main uses the explicit selected ZIP path independently in TEST and
-PROD since #56. Its [service hooks](../../azure.yaml) still project the
-non-secret descriptor, execute tests and perform mandatory deployment
-resource/descriptor checks. The historical #54 and #55 releases selected an
-explicit ZIP only in TEST. The dated evidence below distinguishes that
-history, the deployed #56 change, and the remaining #38 work. Neither the
-existing startup behavior nor the mandatory Python Publish check has been
-retired.
+publishes with the .NET SDK alone. Local publish works without a descriptor.
+The [Azure workflow](../../.github/workflows/azure-deploy.yml) has used a
+separate selected ZIP in each tier since #56. Its [hooks](../../azure.yaml)
+project the non-secret descriptor and verify the configured resources.
+The [package check](../../scripts/identity_selected_package.py) calls
+[the verifier](../../scripts/verify_identity_publish.py) on that exact ZIP
+at selection and again through deployment. It checks the projected bytes,
+permissions, assembly, root HTTP prefix, isolated worker metadata and
+all four current routes. A missing or stale projection fails this check.
+Keep the selected-package checks mandatory until the coordinated consumer
+cutover changes the route and delivery contracts. Historical release
+evidence below describes the project targets then in effect.
 
 The historical #53 merged-main [native TEST packaging evidence](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52360544298)
 records successful installation using `Azure/setup-azd@v2` with `latest`.
@@ -276,7 +274,7 @@ provider operation.
 The separate, local build-only qualification of unchanged then-current source
 `b4b80779c963bdb65c7f06ab43a8b95b529a88c0` used SDK 10.0.405,
 41 exact native build-input blobs, an invented non-secret projection and
-the normal then-current Publish target. The current mandatory Python check and
+the normal then-current Publish target. The then-current mandatory Python check and
 the held corrected directory check both passed the actual generated four
 required HTTP trigger entries, host and worker metadata and identical
 119-byte descriptor with mode 0644. The ordinary local output has 96
@@ -335,8 +333,7 @@ or next selected native package.
    Create one fresh private per-run/attempt directory and choose one
    ordinary, absent absolute path ending in `.zip`. The intended
    documented selection is `azd package niobiumidentity --output-path <explicit-zip> --no-prompt`.
-   Preserve the service prepackage projection and solution tests and
-   the existing mandatory Server.csproj Publish check. When the package
+   Preserve the service prepackage projection and solution tests. When the package
    command returns successfully, require that exact newly created file,
    not a glob, staging directory, postpackage temporary path or second
    publish. Bind its size, ordinary file identity and SHA256 to the
@@ -400,12 +397,10 @@ or next selected native package.
    metadata, hook ordering, custody or native outcome fail, retain the
    refusal and diagnose the actual evidence; do not use an implicit
    package/deploy fallback. Independently qualify both ordinary native
-   selected-artifact paths for every new material comparison. Any
-   consideration of relocating the existing Publish-time Python
-   validation is separate from the released #56 path; the mandatory
-   check stays in this source. Coordinate descriptor/startup retirement and eventual
+   selected-artifact paths for every new material comparison. The selected ZIP check now
+   owns deployment validation. Coordinate descriptor retirement and the
    environment-neutral artifact with #36/#37/#43 and route changes
-   with #45, preserving existing authorization and readiness. Two exact
+   with #45, preserving authorization and readiness. Two exact
    per-tier selected ZIPs are not yet one reusable cross-tier package.
 
 The [evidence tests](../../scripts/test_identity_selected_package.py)
@@ -423,7 +418,7 @@ ephemeral hosted runner; cleanup removes only the matching checkout
 marker, not an arbitrary path or unrelated file. No raw package or
 descriptor contents are uploaded.
 
-The deployed #56 workflow preserves the existing Server.csproj mandatory
+The deployed #56 workflow preserved the existing Server.csproj mandatory
 Python check, service prepackage tests/projection, project predeploy
 resource/descriptor checks, workflow-change provisioning detector,
 registration/grant ordering and distinct TEST no-code and PROD sender
@@ -431,9 +426,8 @@ readiness. The historical evidence above establishes separate selected
 ZIPs, installed CLI/flags and ordinary successful native releases in both
 tiers. Do not infer provider-side digest attestation, actual email
 delivery, effective per-instance runtime mode or broader credential and
-authority acceptance. The remaining #38 startup/descriptor and mandatory
-Publish-check changes remain separate and unaccepted; this factual audit
-reconciliation authorizes no change to them.
+authority acceptance. Those releases predate the startup and Publish changes above.
+The packaged descriptor still awaits consumer migration.
 
 ## Upgrade framework dependencies
 

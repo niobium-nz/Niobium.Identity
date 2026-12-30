@@ -16,7 +16,7 @@ a new sender from the current procedure.
 <a id="rule-email"></a>
 
 <!-- rule:email -->
-Accept any nonempty App GUID independently of Profile grants. Bind each proof to the same Login row, app and challenge. Consume with the exact ETag before resolving the user. Check legacy address spelling first and reject replay. Never store readable codes outside the current isolated TEST inspection fixture. Preserve the existing descriptor and host authority until reviewed migration; follow shared messaging guidance for the corrected delivery design.
+Accept any nonempty App GUID independently of Profile grants. Bind each proof to the same Login row, app and challenge. Consume with the exact ETag before resolving the user. Check legacy address spelling first and reject replay. Never store readable codes outside the current isolated TEST inspection fixture. Keep the descriptor bound to its configured workload until consumer migration. Follow shared messaging guidance for the corrected delivery design.
 <!-- /rule -->
 
 1. Select an app your service supports in this environment. Bind it to the
@@ -119,11 +119,11 @@ contains fixed categories plus HTTP status/no-store, no returned hostname, URL
 or content. None proves original route readiness. The native
 no-address smoke checks a three-minute monotonic observation budget between
 bounded requests, but still requires the original root route, all exact status
-codes and no-store with no late success. The hosted publish target verifies
-the actual publish output contains the expected root-prefix host configuration,
+codes and no-store with no late success. After packaging, the deployment workflow verifies
+the selected ZIP contains the expected root-prefix host configuration,
 .NET isolated worker index and all four existing required function entries,
 including the exact challenge trigger. It refuses a missing or different
-required route manifest before ordinary packaging.
+required route manifest before upload and repeats validation at predeploy.
 
 The approved TEST host uses the same verification and identity rules.
 It never invokes Notification or Resend for sign-up. The operator retrieves
@@ -133,10 +133,10 @@ If that row does not exist, use the address with the domain in lowercase.
 For reserved generated addresses use only `synthetic|<email>`.
 Read `TestEmailCode` privately and enter it in the original UI. The code
 cannot be obtained through a public HTTP response. The runtime selects delivery from the explicit packaged descriptor described
-below. Existing readable fixture storage and the reserved synthetic key
-range are independent of that delivery option, and require the independently
-admitted isolated TEST data authority. A request, a mutable App setting or a
-setting called `TEST_ENVIRONMENT` cannot select inspection or redirect storage.
+below. The deployed operator-assisted package selects existing fixture keys
+and readable inspection. That package must match the configured workload.
+Keep that workload restricted to the TEST data account. Neither a request
+nor a setting called `TEST_ENVIRONMENT` can enable inspection.
 
 The [Invoicing TEST workflow](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/.github/workflows/azure-deploy.yml)
 uses the existing Actions OIDC identity on separate candidate and trusted
@@ -189,12 +189,12 @@ named resource/client/principal, and (for PROD only) the existing Notification
 queue. The system assignment is not selected by the delivery descriptor. The existing direct production queue-grant check remains
 post-deployment; package admission itself is not an attestation of effective
 sender permission or delivery.
-The .NET publish target copies and checks its exact bytes as `identity-email-delivery.json`.
+The .NET project copies the projected file as `identity-email-delivery.json`.
 On POSIX the projection explicitly sets mode `0644` on this one non-secret
 file before atomic replacement: a deployment worker is not the packaging
-account. The existing predeploy verification and actual publish-output test
-require that mode, the same exact bytes, and a regular file; neither rewrites
-an unsafe artifact. A hosted publish without the generated descriptor refuses.
+account. The deployment checks the selected ZIP for a regular file with that mode
+and the exact projected bytes. A missing descriptor fails deployment.
+Local .NET publish does not require one.
 This corrects the observed TEST startup access-denied errors on this file;
 normal private key, secret and other file modes are not changed.
 The predeploy hook repeats this metadata binding without rewriting the descriptor.
@@ -204,11 +204,10 @@ values, resource identifiers or provider error text.
 This hosted packaging path expects existing matched resources (as in the current
 TEST and PROD); a first new environment is provisioned separately by its normal
 reviewed infrastructure process. There is no new appsettings write, infrastructure
-provision or secret projection required for this change. The same application code validates
-the selected config once against the independent actual host/Table/workload
-binding and then retains the exact authority through host registration and
-adapter construction. A missing, wrong-tier, inconsistent or
-ambiguous descriptor refuses hosted startup. Local tooling without a hosted
+provision or secret projection required for this change. The worker checks the packaged client ID against the configured workload.
+A missing, mismatched or ambiguous descriptor fails startup when a workload
+is configured. Deployment validates the package against the selected tier.
+Local tooling without a hosted
 descriptor has no configured delivery adapter and cannot gain an isolated
 inspection capability from mutable configuration. After packaging, remove
 the generated untracked descriptor before running a non-hosted local app.

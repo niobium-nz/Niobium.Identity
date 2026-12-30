@@ -37,19 +37,6 @@
     </None>
   </ItemGroup>
 
-  <Target Name="VerifyEmailDeliveryPackage" AfterTargets="Publish" Condition="'$(AZURE_ENV_NAME)' == 'test' Or '$(AZURE_ENV_NAME)' == 'prod' Or Exists('$(MSBuildProjectDirectory)/identity-email-delivery.generated.json')">
-    <Error Condition="!Exists('$(MSBuildProjectDirectory)/identity-email-delivery.generated.json')" Text="Identity email delivery descriptor is missing from the hosted publish input." />
-    <Error Condition="!Exists('$(PublishDir)identity-email-delivery.json')" Text="Identity email delivery descriptor is missing from the publish output." />
-    <GetFileHash Files="$(MSBuildProjectDirectory)/identity-email-delivery.generated.json" Algorithm="SHA256">
-      <Output TaskParameter="Hash" PropertyName="ProjectedEmailDeliveryHash" />
-    </GetFileHash>
-    <GetFileHash Files="$(PublishDir)identity-email-delivery.json" Algorithm="SHA256">
-      <Output TaskParameter="Hash" PropertyName="PublishedEmailDeliveryHash" />
-    </GetFileHash>
-    <Error Condition="'$(ProjectedEmailDeliveryHash)' == '' Or '$(ProjectedEmailDeliveryHash)' != '$(PublishedEmailDeliveryHash)'" Text="Published Identity email delivery descriptor does not match the current projection." />
-    <Exec Command="python3 &quot;$(MSBuildProjectDirectory)/../../scripts/verify_identity_publish.py&quot; &quot;$(PublishDir)&quot;" />
-  </Target>
-
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.Azure.Functions.Worker" Version="2.52.0" />

@@ -95,7 +95,7 @@ public sealed class CurrentAuditRepositoryModeTests
     {
         private readonly CancellationTokenSource cancellation = new();
         private readonly Mock<IAzureTableClientFactory> factory = new(MockBehavior.Strict);
-        private readonly Mock<IDomainRepository<AuthenticationDomain, User>> domains = new(MockBehavior.Strict);
+        private readonly GenericDomainRepository<AuthenticationDomain, User> domains;
         private readonly Mock<ITokenBuilder> placeholder = new(MockBehavior.Strict);
         private readonly Mock<ILoginRequestHandler> handler = new(MockBehavior.Strict);
         private readonly InventedHandler transport;
@@ -125,13 +125,9 @@ public sealed class CurrentAuditRepositoryModeTests
                 .ReturnsAsync(new LoginResult { App = ApplicationId, User = UserId });
             placeholder.Setup(b => b.BuildAsync(ApplicationId, UserId.ToKey(), null, ApplicationId.ToString(), null))
                 .ReturnsAsync(Placeholder);
-            domains.Setup(d => d.GetAsync(Partition, RowKey, false, Token)).ReturnsAsync(() =>
-            {
-                AuthenticationDomain domain = new(new(() => repository), [], new(() => placeholder.Object));
-                domain.Initialize(Partition, RowKey);
-                return domain;
-            });
-            authenticator = new(new(() => domains.Object), [handler.Object]);
+            domains = new(() => new AuthenticationDomain(new(() => repository), [], new(() => placeholder.Object)),
+                new(() => repository));
+            authenticator = new(new(() => domains), [handler.Object]);
             Context.Request.Headers.Authorization = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("fictional:placeholder"));
             Context.Request.Headers["CF-Connecting-IP"] = NewLastIP;
         }
@@ -140,20 +136,20 @@ public sealed class CurrentAuditRepositoryModeTests
 
         internal void AssertExactComposition()
         {
-            Assert.AreEqual(2, transport.Reads);
+            Assert.AreEqual(1, transport.Reads);
             Assert.AreEqual(1, transport.Writes);
-            Assert.AreEqual(3, transport.Total);
+            Assert.AreEqual(2, transport.Total);
             factory.Verify(f => f.CreateClientAsync(It.Is<IEnumerable<DatabasePermissions>>(p => p.SequenceEqual(new[] { DatabasePermissions.Query })),
-                Table, Partition, It.IsAny<CancellationToken>()), Times.Exactly(2));
+                Table, Partition, It.IsAny<CancellationToken>()), Times.Once);
             factory.Verify(f => f.CreateClientAsync(It.Is<IEnumerable<DatabasePermissions>>(p => p.SequenceEqual(new[] { DatabasePermissions.Update })),
                 Table, null, It.IsAny<CancellationToken>()), Times.Once);
-            domains.Verify(d => d.GetAsync(Partition, RowKey, false, Token), Times.Exactly(2));
             placeholder.Verify(b => b.BuildAsync(ApplicationId, UserId.ToKey(), null, ApplicationId.ToString(), null), Times.Once);
             handler.Verify(h => h.HandleAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), NewLastIP), Times.Once);
         }
 
         public void Dispose()
         {
+            domains.Dispose();
             transport.Dispose();
             cancellation.Dispose();
         }
@@ -174,7 +170,7 @@ public sealed class CurrentAuditRepositoryModeTests
             Assert.AreEqual($"/{Table}(PartitionKey='{Partition}',RowKey='{RowKey}')", Uri.UnescapeDataString(request.RequestUri.AbsolutePath));
             Assert.IsNull(request.Headers.Authorization);
             Assert.IsFalse(context.Response.Headers.ContainsKey("Authorization"));
-            if (Total is 1 or 2)
+            if (Total == 1)
             {
                 Reads++;
                 Assert.AreEqual(HttpMethod.Get, request.Method);
@@ -189,7 +185,7 @@ public sealed class CurrentAuditRepositoryModeTests
                 response.Headers.TryAddWithoutValidation("ETag", Before);
                 return response;
             }
-            Assert.AreEqual(3, Total, "No additional SDK operation is permitted.");
+            Assert.AreEqual(2, Total, "No additional SDK operation is permitted.");
             Writes++;
             Assert.AreEqual(HttpMethod.Put, request.Method);
             Assert.AreEqual(Before, request.Headers.GetValues("If-Match").Single());

@@ -50,6 +50,36 @@ class IdentityEnvironmentTests(unittest.TestCase):
         with self.assertRaises(check.BoundaryError):
             check.check_plan("test", env | {"AppSetting_KV_StorageTableOptions:FullyQualifiedDomainName": "unread"}, self.policy)
 
+    def test_table_selectors_are_owned_by_bicep_even_for_same_tier(self):
+        for key in check.TABLE_SETTINGS:
+            for prefix in ("APPSETTING_", "APPSETTING_KV_"):
+                name = prefix + key.lower().replace("__", ":")
+                with self.subTest(name=name), self.assertRaises(check.BoundaryError):
+                    check.check_plan("test", self.env("test") | {name: "unused"}, self.policy)
+
+    def test_effective_table_readback_requires_only_the_expected_names_and_matches(self):
+        row = self.policy["test"]
+        names = [check.TABLE_URI, check.TABLE_CLIENT, check.TABLE_CREDENTIAL]
+        def verify(settings, matched):
+            def read(cmd):
+                self.assertEqual(["functionapp", "config", "appsettings", "list"], cmd[:4])
+                self.assertIn(row["resourceGroup"], cmd)
+                self.assertIn(row["functionApp"], cmd)
+                self.assertIn(row["dataAccount"] + ".table.core.windows.net", cmd[-1])
+                self.assertIn("value=='fixture'", cmd[-1])
+                self.assertIn("value=='managedidentity'", cmd[-1])
+                self.assertTrue(cmd[-1].endswith("].name}"))
+                return {"names": settings, "matched": matched}
+            check.verify_table_settings(row, "fixture", read)
+        verify(names + ["unrelated"], list(reversed(names)))
+        for bad in (names[1:], names + [check.TABLE_URI], names + ["AzureWebJobsStorage:ClientId"],
+                    names + ["STORAGETABLEOPTIONS__FULLYQUALIFIEDDOMAINNAME"],
+                    names + ["StorageTableOptions:EnableInteractiveIdentity"], None):
+            with self.assertRaises(check.BoundaryError):
+                verify(bad, names)
+            with self.assertRaises(check.BoundaryError):
+                verify(names, bad)
+
     def test_readback_uses_metadata_only_and_rejects_missing_or_crossed_resources(self):
         for stage, other in [("test", "prod"), ("prod", "test")]:
             r, o = self.policy[stage], self.policy[other]
@@ -140,10 +170,10 @@ class IdentityEnvironmentTests(unittest.TestCase):
         self.assertEqual(["set -e", "python3 scripts/project_email_delivery.py --verify",
                           'python3 scripts/check_identity_environment.py "$AZURE_ENV_NAME" --verify-resources',
                           "python3 scripts/identity_selected_package.py project-predeploy"], deploy_script.splitlines())
-        # Execute the registered shell commands against synthetic ARM metadata only.
+        # Execute the registered shell commands against synthetic metadata only.
         with tempfile.TemporaryDirectory() as temp:
             temp = Path(temp)
-            (temp / "az").write_text("#!/bin/sh\ncase \"$1 $2 $3\" in\n'functionapp config hostname') echo \"$MOCK_BINDINGS\";;\n'functionapp identity show') echo \"$MOCK_ATTACHMENT\";;\n'storage account show') echo \"$MOCK_TABLE\";;\n'account show --query') echo \"$MOCK_ACCOUNT\";;\n'identity show --resource-group') echo \"$MOCK_IDENTITY\";;\n'servicebus queue show') echo \"$MOCK_QUEUE\";;\n*) exit 1;;\nesac\n")
+            (temp / "az").write_text("#!/bin/sh\ncase \"$1 $2 $3\" in\n'functionapp config hostname') echo \"$MOCK_BINDINGS\";;\n'functionapp config appsettings') echo \"$MOCK_SETTINGS\";;\n'functionapp identity show') echo \"$MOCK_ATTACHMENT\";;\n'storage account show') echo \"$MOCK_TABLE\";;\n'account show --query') echo \"$MOCK_ACCOUNT\";;\n'identity show --resource-group') echo \"$MOCK_IDENTITY\";;\n'servicebus queue show') echo \"$MOCK_QUEUE\";;\n*) exit 1;;\nesac\n")
             (temp / "az").chmod(0o700)
             # The package projection is generated only in a disposable source fixture,
             # never in the actual checkout during verify-only CI.
@@ -160,7 +190,9 @@ class IdentityEnvironmentTests(unittest.TestCase):
                 principal = "40000000-1111-4444-8888-000000000001"
                 identity = f"/subscriptions/{subscription}/resourceGroups/{row['resourceGroup']}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/niobiumidentity-id-{stage}"
                 queue = f"/subscriptions/{subscription}/resourceGroups/rg-niobium-notify-prod/providers/Microsoft.ServiceBus/namespaces/niobiumnotify-sb-prod/queues/notifycommand"
-                env = self.env(stage) | {"PATH": str(temp) + os.pathsep + os.environ["PATH"],
+                names = [check.TABLE_URI, check.TABLE_CLIENT, check.TABLE_CREDENTIAL]
+                env = self.env(stage) | {"MOCK_SETTINGS": json.dumps({"names": names, "matched": names}),
+                    "PATH": str(temp) + os.pathsep + os.environ["PATH"],
                     "AZURE_SUBSCRIPTION_ID": subscription, "AZURE_TENANT_ID": tenant,
                     "MOCK_BINDINGS": json.dumps([row["publicHost"]]),
                     "MOCK_TABLE": json.dumps("https://" + row["dataAccount"] + ".table.core.windows.net/"),
@@ -176,6 +208,8 @@ class IdentityEnvironmentTests(unittest.TestCase):
                 projected = subprocess.run(["python3", "scripts/project_email_delivery.py"], cwd=fixture, env=env, capture_output=True)
                 self.assertEqual(0, projected.returncode)
                 self.assertEqual(0, run(deploy_script, env))
+                self.assertNotEqual(0, run(deploy_script, env | {
+                    "MOCK_SETTINGS": json.dumps({"names": names, "matched": names[1:]})}))
                 refused = subprocess.run([sys.executable, "scripts/project_email_delivery.py", "--verify"],
                     cwd=fixture, env=env | {"MOCK_ACCOUNT": json.dumps({
                         "id": subscription, "tenantId": tenant,
