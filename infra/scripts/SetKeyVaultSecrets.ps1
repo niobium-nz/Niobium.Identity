@@ -48,6 +48,9 @@ foreach ($name in $row.referenceOnlySettings) {
         throw "Missing, ambiguous or invalid reference for '$name'."
     }
 }
+# The Identity-specific direct signing inputs must be usable and matching
+# before either validation-only success or the generic synchronization.
+& "$PSScriptRoot/AssertIdentitySigningInputs.ps1" -Stage $env:AZURE_ENV_NAME -SettingNames $settingNames
 if ($ValidateOnly) { return }
 
 # A skipped run has no fresh Bicep outputs. Use only its reviewed tier and

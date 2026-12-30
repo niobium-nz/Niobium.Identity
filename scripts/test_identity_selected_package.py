@@ -423,6 +423,13 @@ args = sys.argv[1:]
 tool = pathlib.Path(sys.argv[0]).name
 events = pathlib.Path(os.environ["FIXTURE_EVENTS"])
 tier = os.environ["AZURE_ENV_NAME"]
+required = {
+    "test": ("IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY", "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY", "PASSWORD_HASH_KEY"),
+    "prod": ("IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY", "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE"),
+}[tier]
+expected = {"APPSETTING_KV_" + name: "fixture-only-" + tier + "-" + name for name in required}
+def projected():
+    return {name: value for name, value in os.environ.items() if name.startswith("APPSETTING_KV_")}
 def record(name):
     with events.open("a") as f:
         f.write(name + "\n")
@@ -442,7 +449,7 @@ if tool == "azd":
         path.write_bytes(b"fictional selected archive bytes")
         record("package")
     elif args == ["provision", "--no-state", "--no-prompt"]:
-        insist(os.environ.get("APPSETTING_KV_EXAMPLE") == ("fictional" if tier == "prod" else None))
+        insist(projected() == expected)
         record("provision")
         if os.environ.get("FIXTURE_REFUSE") == "provision":
             pathlib.Path("infra").mkdir()
@@ -463,8 +470,12 @@ elif tool == "pwsh":
         record("restore-parameters")
     else:
         insist(args[2] == "./infra/scripts/SetKeyVaultSecrets.ps1" and args[3:] in (["-ValidateOnly"], ["-Existing"]))
-        insist(os.environ.get("APPSETTING_KV_EXAMPLE") == ("fictional" if tier == "prod" else None))
         record(args[3])
+        if args[3] == "-ValidateOnly" and projected() != expected:
+            # Model refusal only; the separate real PowerShell hook fixtures
+            # exercise exact input validation against a non-forwarding CLI.
+            raise SystemExit(19)
+        insist(projected() == expected)
         if os.environ.get("FIXTURE_REFUSE") == args[3]:
             raise SystemExit(19)
 elif tool == "python3":
@@ -478,6 +489,8 @@ elif tool == "python3":
         phase = args[1]
         insist(phase in ("prepare", "select", "workflow-predeploy", "complete", "cleanup"))
         record(phase)
+        if phase != "cleanup":
+            insist(not projected())
         if phase == "prepare":
             insist(os.environ["IDENTITY_SELECTED_PACKAGE_MODE"] == tier + "-required"
                     and os.environ["GITHUB_JOB"] == tier
@@ -489,6 +502,8 @@ elif tool == "python3":
     elif args in (["scripts/profile_grants.py", "--reconcile"], ["scripts/profile_grants.py", "--verify"],
                   ["scripts/email_registration.py", "--ensure-key"], ["scripts/email_registration.py", "--verify"],
                   ["scripts/email_registration.py", "--check-test-route"]):
+        if args[0] == "scripts/email_registration.py":
+            insist(not projected())
         record(pathlib.Path(args[0]).stem + ":" + args[1])
     else:
         raise SystemExit(91)
@@ -499,13 +514,19 @@ else:
         changed = "${{ steps.infra-changes.outputs.changed }}"
         self.assertEqual(1, publish.count(forced))
         self.assertEqual(1, publish.count(changed))
-        for tier, provision, refuse in (("test", False, None), ("test", True, None),
-                                         ("prod", False, None), ("prod", True, None),
-                                         ("test", False, "prepare"), ("prod", False, "prepare"),
-                                         ("test", False, "-ValidateOnly"), ("test", True, "provision"),
-                                         ("prod", False, "-Existing"), ("prod", True, "provision"),
-                                         ("prod", True, "existing-backup")):
-            with self.subTest(tier=tier, provision=provision, refuse=refuse), tempfile.TemporaryDirectory() as tmp:
+        required = {
+            "test": ("IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY", "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY", "PASSWORD_HASH_KEY"),
+            "prod": ("IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY", "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE"),
+        }
+        scenarios = [(tier, provision, None, False) for tier in required for provision in (False, True)]
+        scenarios += [(tier, True, None, True) for tier in required]
+        scenarios += [(tier, True, "missing-input", False) for tier in required]
+        scenarios += [("test", False, "prepare", False), ("prod", False, "prepare", False),
+                      ("test", False, "-ValidateOnly", False), ("test", True, "provision", False),
+                      ("prod", False, "-Existing", False), ("prod", True, "provision", False),
+                      ("prod", True, "existing-backup", False)]
+        for tier, provision, refuse, force in scenarios:
+            with self.subTest(tier=tier, provision=provision, refuse=refuse, force=force), tempfile.TemporaryDirectory() as tmp:
                 tmp = Path(tmp).resolve()
                 tools = tmp / "bin"; tools.mkdir()
                 runner = tmp / "runner"; runner.mkdir()
@@ -516,19 +537,24 @@ else:
                     target.chmod(0o700)
                 env = {"PATH": str(tools) + ":/usr/bin:/bin", "HOME": str(tmp),
                        "RUNNER_TEMP": str(runner), "FIXTURE_EVENTS": str(events),
-                       "APPSETTING_KV_EXAMPLE": "fictional", "APPSETTING_KV_ANOTHER": "placeholder",
                        "IDENTITY_SELECTED_PACKAGE_MODE": tier + "-required", "AZURE_ENV_NAME": tier,
                        "GITHUB_JOB": tier, "GITHUB_REF": "refs/heads/main" if tier == "prod" else "refs/heads/fictional"}
-                if tier == "test":
-                    del env["APPSETTING_KV_EXAMPLE"], env["APPSETTING_KV_ANOTHER"]
+                env.update({ "APPSETTING_KV_" + name: "fixture-only-" + tier + "-" + name
+                             for name in required[tier] })
+                if refuse == "missing-input":
+                    # Earlier source names are not a fallback when the new
+                    # exact environment projection is incomplete.
+                    name = required[tier][0]
+                    env["APPSETTING_" + name] = env.pop("APPSETTING_KV_" + name)
                 if refuse == "existing-backup":
                     (tmp / "infra").mkdir()
                     backup = tmp / "infra/main.bicepparam.backup"
                     backup.write_text("unrelated")
                 if refuse:
                     env["FIXTURE_REFUSE"] = refuse
-                shell = publish.replace(forced, "false").replace(changed, "true" if provision else "false")
+                shell = publish.replace(forced, "true" if force else "false").replace(changed, "true" if provision and not force else "false")
                 result = subprocess.run(["/bin/bash", "-ec", shell], cwd=tmp, env=env, capture_output=True, text=True)
+                self.assertNotIn("fixture-only-", result.stdout + result.stderr)
                 if refuse == "existing-backup":
                     self.assertNotEqual(0, result.returncode)
                     self.assertEqual("unrelated", backup.read_text())
@@ -541,11 +567,12 @@ else:
                              "workflow-predeploy", "deploy", "complete"]
                 if tier == "test":
                     expected.append("email_registration:--check-test-route")
-                if refuse:
-                    expected = expected[:expected.index(refuse) + 1]
-                if refuse == "provision":
+                failure_phase = "-ValidateOnly" if refuse == "missing-input" else refuse
+                if failure_phase:
+                    expected = expected[:expected.index(failure_phase) + 1]
+                if failure_phase == "provision":
                     expected.append("restore-parameters")
-                if refuse != "-ValidateOnly":
+                if failure_phase != "-ValidateOnly":
                     expected.append("cleanup")
                 self.assertEqual(expected, events.read_text().splitlines())
 

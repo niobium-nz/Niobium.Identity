@@ -17,37 +17,63 @@ PREFIX = "APPSETTING_KV_"
 class DeploymentContractTests(unittest.TestCase):
     def test_publish_projects_the_reviewed_environment_secret_names(self):
         workflow = (ROOT / ".github/workflows/azure-deploy.yml").read_text()
-        private = "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY"
-        required = {"test": set(), "prod": {private, private + "PASSCODE"}}
-        # Retire these two exceptions together when the existing PROD signing
-        # pair is available under the matching environment names (#34).
-        existing_sources = {
-            ("prod", private): "APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY",
-            ("prod", private + "PASSCODE"): "APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE",
+        required = {
+            "test": ["IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY",
+                     "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY", "PASSWORD_HASH_KEY"],
+            "prod": ["IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY",
+                     "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE"],
         }
         for (stage, expected), job in zip(required.items(), workflow.split("\n  prod:"), strict=True):
-            self.assertEqual(expected, set(MAP[stage]["vaultSettings"]))
-            fixed = {private, "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY", "PASSWORD_HASH_KEY"} if stage == "test" else set()
-            self.assertCountEqual(fixed, MAP[stage]["referenceOnlySettings"])
+            self.assertCountEqual(expected, MAP[stage]["vaultSettings"])
+            # All #34 settings are managed in the candidate: no reference-only
+            # or legacy source fallback is present.
+            self.assertEqual([], MAP[stage]["referenceOnlySettings"])
             publish = job.split("      - name: Publish\n", 1)[1].split("\n        run:", 1)[0]
-            for name in fixed:
-                ref = f"@Microsoft.KeyVault(SecretUri=https://{MAP[stage]['keyVault']}.vault.azure.net/secrets/{name.replace('_', '-')}/)"
-                self.assertIn(f"APPSETTING_{name}: '{ref}'", publish)
+            for name in expected:
+                self.assertNotIn(f"APPSETTING_{name}:", publish)
             mappings = [line.strip() for line in publish.splitlines() if line.strip().startswith(PREFIX)]
-            approved = [PREFIX + name + ": ${{ secrets." + existing_sources.get((stage, name), PREFIX + name) + " }}"
+            approved = [PREFIX + name + ": $" + "{{ secrets." + PREFIX + name + " }}"
                         for name in expected]
             self.assertCountEqual(approved, mappings)
-            # Permit the prefix on both sides of each approved mapping. Elsewhere
+            if stage == "prod":
+                self.assertIn("APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY:", publish)
+                self.assertNotIn("APPSETTING_PASSWORD_HASH_KEY:", publish)
+            self.assertNotIn("APPSETTING_IDENTITYSERVICEOPTIONS__ACCESSTOKENSECRET:", publish)
+            self.assertNotIn("IDENTITYAPIOPTIONS__TOTPKEY", publish)
+            self.assertNotIn("IDENTITYAPIOPTIONS__EMAILCODEKEY", publish)
+            # Permit the prefix on both sides of each exact mapping. Elsewhere
             # in the job only the existing shell cleanup may reference it.
             remaining = job.replace('unset "${!APPSETTING_KV_@}"', "")
             for mapping in approved:
                 remaining = remaining.replace(mapping, "", 1)
             self.assertEqual(0, remaining.count(PREFIX), stage)
+            for name in expected:
+                self.assertNotIn("secrets.APPSETTING_" + name + " }}", job)
         hooks = (ROOT / "azure.yaml").read_text()
         self.assertIn("postprovision:\n    - shell: pwsh\n      run: ./infra/scripts/SetKeyVaultSecrets.ps1\n"
                       "    - shell: pwsh\n      run: ./infra/scripts/ClearAppSettings.ps1", hooks)
         bicep = (ROOT / "infra/function-app.bicep").read_text()
         self.assertIn("replace(substring(nextItem.name, 3), '_', '-')", bicep)
+
+    def test_signing_preflight_precedes_any_managed_write_or_provider_call(self):
+        hook = (HOOKS / "SetKeyVaultSecrets.ps1").read_text()
+        helper = (HOOKS / "AssertIdentitySigningInputs.ps1").read_text()
+        check = hook.index("AssertIdentitySigningInputs.ps1")
+        validation_done = hook.index("if ($ValidateOnly) { return }")
+        resource_lookup = hook.index("az resource show")
+        write = hook.index("az rest --method put")
+        self.assertTrue(check < validation_done < resource_lookup < write)
+        self.assertTrue(helper.index("[IdentitySigningInputPreflight]::Match(") <
+                        helper.index("if (-not $matchingSigningInputs)"))
+        for operation in ("ImportFromPem", "ImportFromEncryptedPem", "ExportSubjectPublicKeyInfo"):
+            self.assertIn(operation, helper)
+            self.assertNotIn(operation, hook)
+        self.assertNotIn("ExportPkcs8PrivateKey", helper)
+        self.assertNotIn("ExportRSAPrivateKey", helper)
+        self.assertNotIn("az rest", helper)
+        self.assertNotIn("WriteAll", helper)
+        self.assertIn("Identity signing configuration validation unavailable.", helper)
+        self.assertEqual(1, hook.count("az rest --method put"))
 
 
 AZ = r'''
@@ -185,6 +211,34 @@ else:
 
 @unittest.skipUnless(shutil.which("pwsh"), "PowerShell required for the deployment hooks")
 class DeploymentHookTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Create only invented fixture keys in process memory. OpenSSL is
+        # used only for fixture creation; the actual hook uses .NET libraries.
+        # No files contain the keys and no subprocess output is displayed.
+        binary = shutil.which("openssl")
+        if binary is None:
+            raise RuntimeError("OpenSSL is required to prepare synthetic signing inputs.")
+        cls.fixture_passcode = "fixture-only-encrypted-passcode"
+        def openssl(args, payload=b"", extra=None):
+            env = {"PATH": os.environ["PATH"]}
+            if extra:
+                env.update(extra)
+            run = subprocess.run([binary, *args], input=payload, env=env,
+                                 capture_output=True, timeout=30, check=False)
+            if run.returncode != 0:
+                raise RuntimeError("Synthetic signing inputs could not be prepared.")
+            return run.stdout
+        cls.signing_inputs = {}
+        for stage in ("test", "prod"):
+            private = openssl(["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"])
+            public = openssl(["pkey", "-pubout"], private)
+            if stage == "prod":
+                private = openssl(["pkcs8", "-topk8", "-v2", "aes-256-cbc", "-passout",
+                                   "env:FIXTURE_SIGNING_PASSCODE"], private,
+                                  {"FIXTURE_SIGNING_PASSCODE": cls.fixture_passcode})
+            cls.signing_inputs[stage] = (private.decode("ascii"), public.decode("ascii"))
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -206,6 +260,14 @@ class DeploymentHookTests(unittest.TestCase):
             env[PREFIX + name] = f'@fictional-runner-content "{tier}"\r\n{name}\n'
         for name in row["referenceOnlySettings"]:
             env["APPSETTING_" + name] = f"@Microsoft.KeyVault(SecretUri=https://{row['keyVault']}.vault.azure.net/secrets/{name.replace('_', '-')}/)"
+        private, public = self.signing_inputs[tier]
+        env[PREFIX + "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY"] = private
+        if tier == "test":
+            env[PREFIX + "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY"] = public
+        else:
+            # The current PROD ordinary public setting is a compact PEM.
+            env["APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY"] = "".join(public.splitlines())
+            env[PREFIX + "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE"] = self.fixture_passcode
         return env
 
     def invoke(self, env, script="SetKeyVaultSecrets", args="", success=True):
@@ -214,26 +276,35 @@ class DeploymentHookTests(unittest.TestCase):
         command = f"function Start-Sleep {{ param($Seconds) }}; & '{HOOKS / script}.ps1' {args}"
         run = subprocess.run(["pwsh", "-NoProfile", "-Command", command], cwd=self.root, env=env,
                              capture_output=True, text=True, timeout=30)
-        self.assertNotIn("fictional-runner-content", run.stderr + run.stdout)
-        self.assertNotIn("fictional-provider-content", run.stderr + run.stdout)
-        self.assertEqual(success, run.returncode == 0, run.stderr)
+        output = run.stderr + run.stdout
+        # Do not include captured output in assertion messages, even if a
+        # regression emits a synthetic value or PEM block.
+        self.assertFalse(any(marker in output for marker in
+                             ("fictional-runner-content", "fictional-provider-content",
+                              "fixture-only-", "-----BEGIN", "-----END")),
+                         "Hook emitted synthetic input or provider content.")
+        self.assertEqual(success, run.returncode == 0, "Unexpected hook outcome.")
         return self.events.read_text().splitlines() if self.events.exists() else []
 
     def test_parameter_generation_and_cleanup(self):
-        env = self.inputs("prod")
-        param = self.root / "main.bicepparam"
-        original = (ROOT / "infra/main.bicepparam").read_bytes()
-        param.write_bytes(original)
-        self.invoke(env, "SetAppSettings", "-OutputPath ./main.bicepparam")
-        generated = param.read_text()
-        self.assertIn("readEnvironmentVariable('APPSETTING_ORDINARY')", generated)
-        self.assertNotIn(PREFIX, generated)
-        self.assertNotIn("fictional-runner-content", generated)
-        for name in MAP["prod"]["vaultSettings"]:
-            self.assertRegex(generated, f"name: 'KV_{name}'" + r"\s+value: ''")
-        self.invoke(env, "ClearAppSettings", "-OutputPath ./main.bicepparam")
-        self.assertEqual(original, param.read_bytes())
-        self.assertFalse((self.root / "main.bicepparam.backup").exists())
+        for tier, row in MAP.items():
+            with self.subTest(tier=tier):
+                env = self.inputs(tier)
+                param = self.root / "main.bicepparam"
+                original = (ROOT / "infra/main.bicepparam").read_bytes()
+                param.write_bytes(original)
+                self.invoke(env, "SetAppSettings", "-OutputPath ./main.bicepparam")
+                generated = param.read_text()
+                self.assertIn("readEnvironmentVariable('APPSETTING_ORDINARY')", generated)
+                self.assertFalse(any(marker in generated for marker in
+                                     (PREFIX, "fictional-runner-content", "fixture-only-encrypted-passcode",
+                                      "-----BEGIN", "-----END")),
+                                 "Generated parameters include a secret source or value.")
+                for name in row["vaultSettings"]:
+                    self.assertRegex(generated, f"name: 'KV_{name}'" + r"\s+value: ''")
+                self.invoke(env, "ClearAppSettings", "-OutputPath ./main.bicepparam")
+                self.assertEqual(original, param.read_bytes())
+                self.assertFalse((self.root / "main.bicepparam.backup").exists())
 
     def test_sync_each_tier_after_provision_and_against_existing_bindings(self):
         for stage, row in MAP.items():
@@ -246,41 +317,45 @@ class DeploymentHookTests(unittest.TestCase):
             self.assertEqual(events, self.invoke(env, args="-Existing"))
 
     def test_ambiguous_or_unverified_deployed_names_stop_both_publish_paths_before_writes(self):
-        for args in ("", "-Existing"):
-            for fail in ("case-alias", "colon-alias", "noncanonical", "names", "binding", "wrong-match",
-                         "invalid"):
-                with self.subTest(args=args, fail=fail):
-                    events = self.invoke(self.inputs("prod") | {"FAIL": fail}, args=args, success=False)
-                    self.assertEqual(["resolve", "resolve", "bindings"], events)
+        for stage in MAP:
+            for args in ("", "-Existing"):
+                for fail in ("case-alias", "colon-alias", "noncanonical", "names", "binding", "wrong-match",
+                             "invalid"):
+                    with self.subTest(stage=stage, args=args, fail=fail):
+                        events = self.invoke(self.inputs(stage) | {"FAIL": fail}, args=args, success=False)
+                        self.assertEqual(["resolve", "resolve", "bindings"], events)
 
-    def test_reference_only_inputs_cannot_become_writes(self):
-        env = self.inputs("test")
-        name = MAP["test"]["referenceOnlySettings"][0]
-        setting = "APPSETTING_" + name
-        for extra in ({PREFIX + name: "fictional-runner-content"}, {setting: "fictional-runner-content"},
-                      {setting.replace("__", ":"): env[setting]}, {setting: env[setting].replace("-test.", "-prod.")}):
-            self.assertEqual([], self.invoke(env | extra, args="-ValidateOnly", success=False))
-            self.assertEqual([], self.invoke(env | extra, args="-Existing", success=False))
-        for fail in ("binding", "refresh", "unresolved"):
-            events = self.invoke(env | {"FAIL": fail}, success=False)
-            self.assertNotIn("write", events)
-            self.assertEqual(7 if fail == "unresolved" else 0, events.count("verify"))
+    def test_legacy_inputs_do_not_silently_satisfy_the_new_source_mapping(self):
+        for stage, row in MAP.items():
+            env = self.inputs(stage)
+            for name in row["vaultSettings"]:
+                old = "APPSETTING_" + name
+                legacy_value = (f"@Microsoft.KeyVault(SecretUri=https://{row['keyVault']}.vault.azure.net/secrets/"
+                                f"{name.replace('_', '-')}/)" if stage == "test" else "fictional-runner-content")
+                missing = env.copy()
+                del missing[PREFIX + name]
+                # An earlier workflow may have used a fixed reference or a
+                # different secret source name. The candidate must not accept
+                # either as a substitute or alongside the required projection.
+                for args in ("-ValidateOnly", "-Existing", ""):
+                    with self.subTest(stage=stage, name=name, args=args):
+                        for invalid in (missing | {old: legacy_value}, env | {old: legacy_value}):
+                            self.assertEqual([], self.invoke(invalid, args=args, success=False))
 
     def test_resolution_and_new_version_receipts_are_independent(self):
-        for args in ("", "-Existing"):
-            trial = self.inputs("test") | {"FAIL": "missing-version"}
-            events = self.invoke(trial, args=args)
-            self.assertEqual(3, events.count("verify"))
-            self.assertNotIn("write", events)
-            for stage, fail in (("test", "denied"), ("prod", "last-stale")):
-                with self.subTest(args=args, stage=stage, fail=fail):
-                    events = self.invoke(self.inputs(stage) | {"FAIL": fail}, args=args, success=False)
-                    self.assertEqual(8 if fail == "last-stale" else 7, events.count("verify"))
-                    self.assertEqual(1, events.count("refresh"))
-        for fail in ("invalid-json", "wrong-type", "unknown", "bad-version", "stale-then-missing"):
-            events = self.invoke(self.inputs("prod") | {"FAIL": fail}, args="-Existing", success=False)
-            self.assertEqual(7, events.count("verify"))
-            self.assertNotIn("metadata", events)
+        for stage, row in MAP.items():
+            count = len(row["vaultSettings"])
+            for args in ("", "-Existing"):
+                for fail, verifies in (("denied", 7), ("last-stale", count + 6)):
+                    with self.subTest(args=args, stage=stage, fail=fail):
+                        events = self.invoke(self.inputs(stage) | {"FAIL": fail}, args=args, success=False)
+                        self.assertEqual(count, events.count("write"))
+                        self.assertEqual(verifies, events.count("verify"))
+                        self.assertEqual(1, events.count("refresh"))
+            for fail in ("invalid-json", "wrong-type", "unknown", "bad-version", "stale-then-missing"):
+                events = self.invoke(self.inputs(stage) | {"FAIL": fail}, args="-Existing", success=False)
+                self.assertEqual(7, events.count("verify"))
+                self.assertNotIn("metadata", events)
 
     def test_unresolved_version_disagreement_requires_a_later_resolved_match(self):
         for fail in ("unresolved-stale", "unresolved-bad"):
@@ -292,39 +367,97 @@ class DeploymentHookTests(unittest.TestCase):
         self.assertNotIn("metadata", events)
 
     def test_resolved_without_an_active_version_requires_the_newest_enabled_vault_receipt(self):
-        for args in ("", "-Existing"):
-            for fail in ("missing-version", "empty-version"):
-                events = self.invoke(self.inputs("prod") | {"FAIL": fail}, args=args)
-                self.assertEqual(["resolve"] * 2 + ["bindings", "write", "write", "refresh"] +
-                                 ["verify", "metadata"] * 2, events)
-            for error in ("failure", "stale", "tie", "wrong-vault", "disabled", "malformed", "ambiguous", "empty"):
-                with self.subTest(args=args, error=error):
-                    events = self.invoke(self.inputs("prod") | {"FAIL": "metadata-" + error}, args=args, success=False)
-                    self.assertEqual(["refresh", "verify", "metadata"], events[-3:])
+        for stage, row in MAP.items():
+            count = len(row["vaultSettings"])
+            for args in ("", "-Existing"):
+                for fail in ("missing-version", "empty-version"):
+                    with self.subTest(stage=stage, args=args, fail=fail):
+                        events = self.invoke(self.inputs(stage) | {"FAIL": fail}, args=args)
+                        self.assertEqual(["resolve"] * 2 + ["bindings"] + ["write"] * count + ["refresh"] +
+                                         ["verify", "metadata"] * count, events)
+                for error in ("failure", "stale", "tie", "wrong-vault", "disabled", "malformed", "ambiguous", "empty"):
+                    with self.subTest(stage=stage, args=args, error=error):
+                        events = self.invoke(self.inputs(stage) | {"FAIL": "metadata-" + error}, args=args, success=False)
+                        self.assertEqual(["refresh", "verify", "metadata"], events[-3:])
+
+    def test_signing_configuration_accepts_runtime_compact_and_multiline_pem_forms(self):
+        for stage in MAP:
+            private, public = self.signing_inputs[stage]
+            private_name = PREFIX + "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY"
+            public_name = (PREFIX if stage == "test" else "APPSETTING_") + "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY"
+            for compact_public in (False, True):
+                for compact_private in (False, True):
+                    inputs = self.inputs(stage)
+                    inputs[public_name] = "".join(public.splitlines()) if compact_public else public
+                    inputs[private_name] = "".join(private.splitlines()) if compact_private else private
+                    with self.subTest(stage=stage, compact_public=compact_public, compact_private=compact_private):
+                        self.assertEqual([], self.invoke(inputs, args="-ValidateOnly"))
+
+    def test_direct_signing_configuration_refuses_before_first_provider_call(self):
+        private_name = PREFIX + "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY"
+        passcode_name = PREFIX + "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE"
+        for stage in MAP:
+            env = self.inputs(stage)
+            other = "prod" if stage == "test" else "test"
+            other_private, other_public = self.signing_inputs[other]
+            public_name = (PREFIX if stage == "test" else "APPSETTING_") + "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY"
+            missing = env.copy()
+            del missing[public_name]
+            invalid = [
+                ("missing-public", missing),
+                ("independent-public-pair", env | {public_name: other_public}),
+                ("private-as-public", env | {public_name: env[private_name]}),
+                ("duplicate-public-pem", env | {public_name: env[public_name] + env[public_name]}),
+                ("duplicate-private-pem", env | {private_name: env[private_name] + env[private_name]}),
+                ("extra-text", env | {public_name: env[public_name] + "unrelated fixture data"}),
+                ("wrong-private-form", env | {private_name: other_private}),
+                ("malformed-private", env | {private_name: "fixture-only-malformed"}),
+                ("malformed-public", env | {public_name: "fixture-only-malformed"}),
+                ("public-colon-alias", env | {public_name.replace("__", ":"): env[public_name]}),
+            ]
+            if stage == "prod":
+                invalid.append(("incorrect-passcode", env | {passcode_name: "fixture-only-incorrect-passcode"}))
+            else:
+                invalid.append(("unexpected-ordinary-passcode",
+                                env | {"APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE": "fixture-only-passcode"}))
+            for reason, inputs in invalid:
+                for args in ("-ValidateOnly", "-Existing", ""):
+                    with self.subTest(stage=stage, reason=reason, args=args):
+                        self.assertEqual([], self.invoke(inputs, args=args, success=False))
 
     def test_invalid_inputs_stop_before_the_first_write(self):
-        env = self.inputs("prod")
-        last = MAP["prod"]["vaultSettings"][-1]
-        without = env.copy()
-        del without[PREFIX + last]
-        for invalid in (without, env | {PREFIX + last: " "}, env | {PREFIX + last: "@Microsoft.KeyVault(invalid)"},
-                        env | {"APPSETTING_" + last.replace("__", ":"): "alias"},
-                        env | {"APPSETTING_" + last: "duplicate"}, env | {"APPSETTING_KV_EXTRA": "extra"},
-                        env | {"AZURE_RESOURCE_GROUP": MAP["test"]["resourceGroup"]}):
-            self.assertEqual([], self.invoke(invalid, args="-ValidateOnly", success=False))
-            self.assertEqual([], self.invoke(invalid, success=False))
-        for output in ("keyVaultName", "functionAppName"):
-            self.assertEqual([], self.invoke(env | {output: "unexpected"}, success=False))
+        for stage, row in MAP.items():
+            env = self.inputs(stage)
+            for name in row["vaultSettings"]:
+                without = env.copy()
+                del without[PREFIX + name]
+                for invalid in (without, env | {PREFIX + name: " "}, env | {PREFIX + name: "@Microsoft.KeyVault(invalid)"}):
+                    with self.subTest(stage=stage, name=name):
+                        self.assertEqual([], self.invoke(invalid, args="-ValidateOnly", success=False))
+                        self.assertEqual([], self.invoke(invalid, args="-Existing", success=False))
+                        self.assertEqual([], self.invoke(invalid, success=False))
+            name = row["vaultSettings"][0]
+            other = "prod" if stage == "test" else "test"
+            for invalid in (env | {"APPSETTING_" + name.replace("__", ":"): "alias"},
+                            env | {"APPSETTING_" + name: "duplicate"}, env | {"APPSETTING_KV_EXTRA": "extra"},
+                            env | {"AZURE_RESOURCE_GROUP": MAP[other]["resourceGroup"]}):
+                self.assertEqual([], self.invoke(invalid, args="-ValidateOnly", success=False))
+                self.assertEqual([], self.invoke(invalid, success=False))
+            for output in ("keyVaultName", "functionAppName"):
+                self.assertEqual([], self.invoke(env | {output: "unexpected"}, success=False))
 
     def test_partial_write_refresh_and_resolution_errors_block_publishing(self):
-        env = self.inputs("prod")
-        for fail, writes, refreshes in (("resource", 0, 0), ("receipt", 1, 0), ("write", 2, 0),
-                                      ("refresh", 2, 1), ("stale", 2, 1)):
-            with self.subTest(fail=fail):
-                events = self.invoke(env | {"FAIL": fail}, args="-Existing", success=False)
-                self.assertEqual(writes, events.count("write"))
-                self.assertEqual(refreshes, events.count("refresh"))
-                self.assertEqual(7 if fail == "stale" else 0, events.count("verify"))
+        for stage, row in MAP.items():
+            env = self.inputs(stage)
+            count = len(row["vaultSettings"])
+            for args in ("", "-Existing"):
+                for fail, writes, refreshes in (("resource", 0, 0), ("receipt", 1, 0), ("write", 2, 0),
+                                                 ("refresh", count, 1), ("stale", count, 1)):
+                    with self.subTest(stage=stage, args=args, fail=fail):
+                        events = self.invoke(env | {"FAIL": fail}, args=args, success=False)
+                        self.assertEqual(writes, events.count("write"))
+                        self.assertEqual(refreshes, events.count("refresh"))
+                        self.assertEqual(7 if fail == "stale" else 0, events.count("verify"))
 
 
 if __name__ == "__main__":
