@@ -1,4 +1,5 @@
 using Azure;
+using Azure.Core.Pipeline;
 using Azure.Data.Tables;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -152,7 +153,7 @@ public sealed class SemanticDeliveredRepositoryCompatibilityTests
         return tag;
     }
 
-    private sealed class Fixture(TableServiceClient storage, string login, string user, string missing)
+    internal sealed class Fixture(TableServiceClient storage, string login, string user, string missing)
     {
         internal readonly Mock<IAzureTableClientFactory> Factory = new(MockBehavior.Strict);
         internal readonly TableClient RawLogin = storage.GetTableClient(login);
@@ -175,11 +176,13 @@ public sealed class SemanticDeliveredRepositoryCompatibilityTests
             new(Factory.Object, NullLogger<CloudTableRepository<Dictionary<string, object>>>.Instance) { TableName = table };
     }
 
-    private static async Task WithTablesAsync(Func<Fixture, Task> scenario)
+    internal static async Task WithTablesAsync(Func<Fixture, Task> scenario, HttpPipelinePolicy? interceptor = null)
     {
         if (Environment.GetEnvironmentVariable("IDENTITY_AZURITE") != "true")
             Assert.Inconclusive("Run only with explicitly enabled own disposable loopback Azurite.");
         TableClientOptions options = new(); options.Retry.MaxRetries = 0;
+        if (interceptor is not null)
+            options.AddPolicy(interceptor, Azure.Core.HttpPipelinePosition.PerRetry);
         TableServiceClient storage = new("UseDevelopmentStorage=true", options);
         if (!storage.Uri.IsLoopback || storage.Uri.Port != 10002 || storage.Uri.Scheme != Uri.UriSchemeHttp)
             throw new InvalidOperationException("Only the documented loopback Table emulator is allowed.");

@@ -231,7 +231,7 @@ internal sealed class DeliveredCredentialRepresentation
 
     // Version 1 retains the existing canonical opaque 64-hex-digit encoding.
     // This is syntactic validation only, not evidence of cryptographic protection.
-    private static bool HasOpaqueVerifierShape(string? value) =>
+    internal static bool HasOpaqueVerifierShape(string? value) =>
         value is null || (value.Length == 64 && value.All(c => c is >= '0' and <= '9' or >= 'A' and <= 'F'));
 
     private static bool WellFormedUtf16(string value)

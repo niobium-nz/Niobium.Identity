@@ -323,21 +323,38 @@ registered email challenge and existing policy remain unchanged. The held
 uses an explicit existing-app/policy outcome, a separate supplied proof
 policy and a separate supplied delivery outcome. It neither establishes
 those dependencies nor authenticates a request or exposes a credential.
-It is not registered with the application or backed by a real store.
+The application does not register this path. For one independent request,
+`TOTPLoginLifecycle.ForRepository` composes the [operation store](../src/Niobium.Identity.API.Core/DeliveredLoginRepositoryStore.cs)
+with the existing shared table factory and cancellation token. Discard
+the lifecycle after that request, even if it ends before a write. The
+[repository adapter](../src/Niobium.Identity.API.Core/DeliveredLoginRepositoryOutcomeAdapter.cs)
+requires semantic failures and single-attempt writes. It uses full
+`RetrieveAsync` reads for exact Login and User keys, create-only inserts
+and exact-version sparse merges. This preserves missing legacy columns
+that a typed projection can silently default. A provider read timeout
+means unknown. Caller cancellation still propagates.
+
+The [delivered proof policy](../src/Niobium.Identity.API.Core/DeliveredLoginProofPolicy.cs)
+reuses the current worker permit and key source. A new issuance generates
+a private operation ID and a uniformly sampled six-digit string. Preserve
+leading zeros. The existing HMAC verifier binds the exact partition, row,
+operation and code. Compare in fixed time. Store only the verifier in the
+versioned credential, then remove it on consumption or exhaustion. The
+[round-trip tests](../src/Niobium.Identity.API.Core.Tests/DeliveredLoginProofPolicyTests.cs)
+exercise the shared command, a capturing broker and disposable Table rows.
+The legacy route keeps its existing wire format until the coordinated
+switch. The separate TOTPKey rename must preserve the configured material.
+An authenticator enrollment never uses this key.
 
 The store boundary distinguishes positively confirmed missing, exact
 present and unknown reads, and positively confirmed, rejected and
-unknown conditional writes. The existing same-app original-domain-case
-lookup is retained only after a confirmed missing original key. Unknown,
-malformed or contradictory readback never permits that fallback. The
-actual shared adapter must first qualify the whole-host typed outcome
-contract (#40/#61). The local legacy-mode adapter merge fixture does not
-prove those read/commit semantics; the [isolated semantic generic dictionary fixture](development/repository-contracts.md#isolated-semantic-dictionary-qualification-for-held-delivered-lifecycle)
-now establishes the raw presence and typed outcomes only for its
-invented disposable loopback rows. The whole-host setting and actual
-lifecycle store binding remain unchanged. No alternate identity/app, table scan,
-provider binding, global semantic-mode activation or new entitlement is
-introduced here.
+unknown conditional writes. Try the exact original spelling first and
+only fall back to its normalized spelling after confirmed absence.
+Unknown, malformed or contradictory readback stops the operation.
+The [semantic dictionary fixture](development/repository-contracts.md#isolated-semantic-dictionary-qualification-for-held-delivered-lifecycle)
+checks raw field presence and typed outcomes. Check the host's actual
+factory and all affected callers under #40 and Niobium #61 before
+registering this flow.
 
 The held domain stores the existing versioned `Credentials` representation
 only after a positively admitted existing policy and confirmed exact
@@ -376,12 +393,11 @@ creation observation before delivery or a User candidate (including the
 final read after link). Retain any already positive exact UTC creation
 observation across subsequent same-row reads, without interpreting null
 as physical absence or accepting an offset-only change as identical.
-New rows omit legacy markers; only the positively
-observed matching old reservation may carry its marker. This is qualified
-with invented in-memory outcomes only; actual provider create/link
-binding and timestamp/marker preservation remain unqualified. An
-uncertain create/link is not retried or cleaned up by this path; preserve
-its evidence for reconciliation. Known missing/disabled exact linked Users
+New rows omit legacy markers. Only a matching existing reservation
+may carry its marker. A candidate can remain unlinked if creation
+commits and the link fails. Keep such rows out of linked-account counts
+and preserve them for retention review. Never delete or adopt a candidate
+after a timeout. A fresh verified attempt must retain a committed ID. Known missing/disabled exact linked Users
 are denied; unknown or contradictory User evidence remains unavailable,
 never an alternate account. Observe the immutable original deadline and
 cancellation before candidate allocation and each further conditional
@@ -404,3 +420,16 @@ expiry/replay/exhaustion, interrupted writes, legacy reservations and
 cancellation. These are nonregistered, local fictional dependencies only;
 they do not prove actual proof verification, durable read/write
 admission, hosted authentication, mailbox delivery or migration.
+
+The [repository binding tests](../src/Niobium.Identity.API.Core.Tests/DeliveredLoginRepositoryBindingTests.cs)
+run the same lifecycle against unique, disposable Login and User tables
+on [loopback Azurite](development/build-and-test.md#reproduce-verification-locally).
+Only table names are redirected. The shared repository and SDK perform
+the conditional writes. Tests interrupt consumption, User insertion and
+linking before submission and after the emulator acknowledges each write.
+They check the stored link, replay, retry, competing requests, retained
+creation timestamps, disabled and missing accounts, and pending
+reservations with fresh credentials. Approval of a proof and delivery
+are simulated. A historical row missing `Credentials` still requires
+separate migration preparation before it can be used. Retire incompatible
+writers and reconcile those rows before switching the registered flow.
