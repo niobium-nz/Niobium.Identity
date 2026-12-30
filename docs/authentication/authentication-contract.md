@@ -245,8 +245,7 @@ not establish actual proof, authentication or an assertion. A supplied
 earlier legacy preserved-window preparation is matched only to its
 exact earlier key/version and positive observed metadata; it is not
 derived, reused or a fresh budget. Missing or unresolved legacy fields
-remain refused. Actual store registration, external preparation and
-retirement, live authentication and consumer integration remain separate.
+remain refused. The existing helper’s positive preparation evidence describes its optional legacy path; the current [owner decision](../development/key-cutover-impact.md) excludes live row preparation and migration. Actual store registration, writer/client cutover, live authentication and consumer integration still require their own evidence.
 
 The subsequent complete-port call-sequence qualification composes the
 current unregistered lifecycle with that concrete store and the signed

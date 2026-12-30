@@ -111,6 +111,11 @@ class DocumentationTests(unittest.TestCase):
                 self.assertIn("key-cutover", {r["id"] for r in context.lookup(self.routes, phrase)})
         for path in ("src/Niobium.Identity.API.Core/PasswordLoginRequestHandler.cs",
                      "src/Niobium.Identity.API.Core/Login.Email.cs",
+                     "src/Niobium.Identity.API.Core/EmailRegistration.cs",
+                     "src/Niobium.Identity.API.Core/DeliveredLoginRepositoryStore.cs",
+                     "src/Niobium.Identity.API.Core/DeliveredLoginRepositoryOutcomeAdapter.cs",
+                     "docs/development/repository-contracts.md",
+                     "docs/authentication/authentication-contract.md",
                      "docs/development/deployment-settings.md"):
             with self.subTest(path=path):
                 self.assertIn("key-cutover", {r["id"] for r in context.lookup(self.routes, paths=[path])})

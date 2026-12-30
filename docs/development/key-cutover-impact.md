@@ -67,7 +67,14 @@ are in [deployment settings](deployment-settings.md#identity-adoption-status).
   credential and zero attempts but is not a required or authorized migration.
   A pre-versioned historical `Login.Credentials` value (original email
   code/timestamp) is not the keyed password verifier or new delivered record.
-  Treat absent, unknown and old formats as documented, not proof of success.
+  The current email challenge writer writes `Proof`, not the new versioned
+  `Credentials` record. The [unregistered new flow](../../src/Niobium.Identity.API.Core/TOTPLoginLifecycle.cs)
+  refuses a row if `Credentials` was not observed. With no separate legacy
+  preparation, a null, empty or unrecognized old value does not qualify for
+  a new issuance; none can verify a code as a versioned active credential.
+  That also applies when the row has a valid committed `User` link. New key
+  material alone does not make those rows compatible. This describes the
+  held implementation, not observed sign-in failures or a reason to migrate rows.
 - `Login.User`, `Login.RegistrationPending` and `Login.RegistrationID`,
   and `User.RegistrationID` are linkage/recovery metadata. They are not
   derived from keys. The approved #47 target removes the three registration
@@ -79,7 +86,7 @@ are in [deployment settings](deployment-settings.md#identity-adoption-status).
   link. No bulk relink, marker rewrite or new account creation is implied. Historical marker treatment is recorded in
   [model contracts](../model-contracts.md#legacy-registration-marker-evidence---before-the-coordinated-migration).
 - The normal [authentication domain](../../src/Niobium.Identity.API.Core/AuthenticationDomain.cs)
-  can update `User.LastIP` after a successful sign-in as an audit
+  can update `User.LastIP` after successful credential verification and before returning the sign-in response as an audit
   operation. Such updates and normal row timestamps/ETags are unrelated
   to key derivation and are not a migration.
 
