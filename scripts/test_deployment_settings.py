@@ -21,9 +21,10 @@ class DeploymentContractTests(unittest.TestCase):
         required = {"test": set(), "prod": {private, private + "PASSCODE"}}
         for (stage, expected), job in zip(required.items(), workflow.split("\n  prod:"), strict=True):
             self.assertEqual(expected, set(MAP[stage]["vaultSettings"]))
-            self.assertEqual(len(expected), job.split("run: &publish", 1)[0].count(PREFIX))
-            for name in expected:
-                self.assertIn(PREFIX + name + ": ${{ secrets.APPSETTING_" + name + " }}", job)
+            publish = job.split("      - name: Publish\n", 1)[1].split("\n        run:", 1)[0]
+            mappings = [line.strip() for line in publish.splitlines() if line.strip().startswith(PREFIX)]
+            approved = [PREFIX + name + ": ${{ secrets.APPSETTING_" + name + " }}" for name in expected]
+            self.assertCountEqual(approved, mappings)
         hooks = (ROOT / "azure.yaml").read_text()
         self.assertIn("postprovision:\n    - shell: pwsh\n      run: ./infra/scripts/SetKeyVaultSecrets.ps1\n"
                       "    - shell: pwsh\n      run: ./infra/scripts/ClearAppSettings.ps1", hooks)
