@@ -82,8 +82,10 @@ internal sealed class DeliveredLoginRepositoryOutcomeAdapter
         if (!Qualified())
             return (UnknownLogin(key), null);
         var read = ObserveLogin(key, row);
+        // A typed merge may retain an earlier string. The offline domain checks
+        // that representation separately. A malformed column is never absence.
         Guid? prior = forMigration && read.Outcome == LoginLifecycleReadOutcome.Present &&
-            row is not null && !row.ContainsKey(nameof(Login.Credentials)) &&
+            row is not null && (!row.TryGetValue(nameof(Login.Credentials), out var stored) || stored is string) &&
             CanonicalFields(row, [nameof(Login.Challenge)]) &&
             row.TryGetValue(nameof(Login.Challenge), out var value) && value is Guid id && id != Guid.Empty
             ? id : null;

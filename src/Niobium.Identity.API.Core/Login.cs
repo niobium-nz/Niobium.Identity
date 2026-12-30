@@ -58,6 +58,21 @@ namespace Niobium.Identity.API
 
         public static string BuildRowKey(string identity) => identity is null ? throw new ArgumentNullException(nameof(identity)) : identity.Trim();
 
+        // Offline inspection only. The original writer appended a round-trip UTC
+        // timestamp. Return only that instant, never the old code or a verifier.
+        internal static DateTimeOffset? OriginalEmailIssuance(string? stored)
+        {
+            int separator = IdentityHelper.TOTPCredentialPrefix.Length + IdentityHelper.TOTPCredentialSplit.Length + IdentityHelper.TOTPLength;
+            if (stored is null || stored.Length <= separator || stored[separator] != '@' ||
+                !IdentityHelper.TryParseTOTP(stored[..separator], out var digits) || !digits.All(char.IsAsciiDigit))
+                return null;
+
+            var timestamp = stored.AsSpan(separator + 1);
+            return DateTimeOffset.TryParseExact(timestamp, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var issued) &&
+                issued != default && issued.Offset == TimeSpan.Zero &&
+                timestamp.SequenceEqual(issued.ToString("O", CultureInfo.InvariantCulture)) ? issued : null;
+        }
+
         public string GetIdentity() => this.RowKey.Trim();
 
         public AuthenticationKind GetKind() => (AuthenticationKind)Int32.Parse(this.PartitionKey.Split('|')[0], CultureInfo.InvariantCulture);
