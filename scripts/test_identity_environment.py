@@ -192,7 +192,7 @@ class IdentityEnvironmentTests(unittest.TestCase):
                 client = "30000000-1111-4444-8888-000000000001"
                 principal = "40000000-1111-4444-8888-000000000001"
                 identity = f"/subscriptions/{subscription}/resourceGroups/{row['resourceGroup']}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/niobiumidentity-id-{stage}"
-                queue = f"/subscriptions/{subscription}/resourceGroups/rg-niobium-notify-prod/providers/Microsoft.ServiceBus/namespaces/niobiumnotify-sb-prod/queues/notifycommand"
+                queue = f"/subscriptions/{subscription}/resourceGroups/rg-niobium-notify-{stage}/providers/Microsoft.ServiceBus/namespaces/niobiumnotify-sb-{stage}/queues/notifycommand"
                 names = [check.TABLE_URI, check.TABLE_CLIENT, check.TABLE_CREDENTIAL]
                 env = self.env(stage) | {"MOCK_SETTINGS": json.dumps({"names": names, "matched": names}),
                     "PATH": str(temp) + os.pathsep + os.environ["PATH"],
@@ -202,7 +202,7 @@ class IdentityEnvironmentTests(unittest.TestCase):
                     "MOCK_ACCOUNT": json.dumps({"id": subscription, "tenantId": tenant, "environmentName": "AzureCloud", "state": "Enabled"}),
                     "MOCK_ATTACHMENT": json.dumps({"type": "SystemAssigned, UserAssigned", "userAssignedIdentities": {identity: {"clientId": client, "principalId": principal}}}),
                     "MOCK_IDENTITY": json.dumps({"id": identity, "clientId": client, "principalId": principal}),
-                    "MOCK_QUEUE": json.dumps(queue)}
+                    "MOCK_QUEUE": json.dumps({"id": queue, "status": "Active"})}
                 def run(command, inputs):
                     return subprocess.run(["sh", "-c", command], cwd=fixture, env=inputs,
                                           capture_output=True, text=True).returncode
@@ -211,6 +211,9 @@ class IdentityEnvironmentTests(unittest.TestCase):
                 projected = subprocess.run(["python3", "scripts/project_email_delivery.py"], cwd=fixture, env=env, capture_output=True)
                 self.assertEqual(0, projected.returncode)
                 self.assertEqual(0, run(deploy_script, env))
+                for other_queue in ({"id": queue, "status": "Disabled"},
+                                    {"id": queue.replace("-" + stage, "-" + other), "status": "Active"}):
+                    self.assertNotEqual(0, run(deploy_script, env | {"MOCK_QUEUE": json.dumps(other_queue)}))
                 self.assertNotEqual(0, run(deploy_script, env | {
                     "MOCK_SETTINGS": json.dumps({"names": names, "matched": names[1:]})}))
                 refused = subprocess.run([sys.executable, "scripts/project_email_delivery.py", "--verify"],

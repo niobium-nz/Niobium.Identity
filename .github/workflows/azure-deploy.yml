@@ -162,6 +162,9 @@ jobs:
             python3 scripts/email_registration.py --check-test-route
           fi
       
+      - name: Verify the TEST Identity sender assignment on notifycommand
+        run: python3 scripts/check_notification_sender.py test
+
   prod:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -236,4 +239,4 @@ jobs:
         run: *publish
 
       - name: Verify the production Identity sender assignment on notifycommand
-        run: python3 scripts/check_notification_sender.py
+        run: python3 scripts/check_notification_sender.py prod

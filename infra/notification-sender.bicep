@@ -1,9 +1,12 @@
-@description('Object ID of the production Identity Function user-assigned managed identity.')
+@description('Object ID of the matching Identity Function user-assigned managed identity.')
 param principalId string
+
+@allowed(['test', 'prod'])
+param environmentName string
 
 // Notification owns both resources. This assignment grants send access on one queue.
 resource serviceBus 'Microsoft.ServiceBus/namespaces@2024-01-01' existing = {
-  name: 'niobiumnotify-sb-prod'
+  name: 'niobiumnotify-sb-${environmentName}'
 }
 
 resource queue 'Microsoft.ServiceBus/namespaces/queues@2024-01-01' existing = {

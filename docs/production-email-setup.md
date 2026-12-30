@@ -45,8 +45,10 @@ For the current production delivery, verify the existing configured workload, qu
    assignment or network restriction.
 
 [Bicep](../infra/main.bicep) passes the Function identity's principal ID
-to the [sender module](../infra/notification-sender.bicep) only for production
-Identity. The deployment principal needs deployment and role assignment
+to the [sender module](../infra/notification-sender.bicep) for the matching
+[TEST or PROD queue](development/messaging-reuse.md#verify-access-to-the-existing-notification-queue).
+The existing TEST login fixture still sends no email.
+The deployment principal needs deployment and role assignment
 permissions at the relevant scopes in the Notification resource group.
 The module uses the existing queue. It grants no receive, queue management,
 storage or namespace-wide access. No additional GitHub setting is needed.

@@ -108,30 +108,33 @@ class EmailDeliveryProjectionTests(unittest.TestCase):
                 project("test", self.environment("test"), self.policy, DESCRIPTORS, output, TEST_CLIENT, verify=True)
             self.assertEqual(output.read_bytes(), old)
 
-    def test_existing_workload_and_prod_queue_metadata_are_exact_and_read_only(self):
+    def test_existing_workload_and_matching_active_queue_metadata_are_exact_and_read_only(self):
         for stage in ("test", "prod"):
             env = self.environment(stage)
             row = self.policy[stage]
             client = TEST_CLIENT if stage == "test" else PROD_CLIENT
             path = (f"/subscriptions/{SUBSCRIPTION}/resourceGroups/{row['resourceGroup']}"
                     "/providers/Microsoft.ManagedIdentity/userAssignedIdentities/niobiumidentity-id-" + stage)
-            queue = (f"/subscriptions/{SUBSCRIPTION}/resourceGroups/rg-niobium-notify-prod"
-                     "/providers/Microsoft.ServiceBus/namespaces/niobiumnotify-sb-prod/queues/notifycommand")
+            queue = (f"/subscriptions/{SUBSCRIPTION}/resourceGroups/rg-niobium-notify-{stage}"
+                     f"/providers/Microsoft.ServiceBus/namespaces/niobiumnotify-sb-{stage}/queues/notifycommand")
             good = [
                 {"id": SUBSCRIPTION, "tenantId": TENANT, "environmentName": "AzureCloud", "state": "Enabled"},
                 {"type": "SystemAssigned, UserAssigned", "userAssignedIdentities": {path: {"clientId": client, "principalId": PRINCIPAL}}},
                 {"id": path, "clientId": client, "principalId": PRINCIPAL},
-            ] + ([queue] if stage == "prod" else [])
+                {"id": queue, "status": "Active"},
+            ]
             calls = []
             def read(command):
                 calls.append(command)
                 return good[len(calls)-1]
             self.assertEqual(client, workload_binding(stage, env, row, read))
-            self.assertEqual(4 if stage == "prod" else 3, len(calls))
+            self.assertEqual(4, len(calls))
             self.assertTrue(all("show" in x for x in calls))
             self.assertEqual(["account", "show", "--query", "{id:id,tenantId:tenantId,environmentName:environmentName,state:state}"], calls[0])
             self.assertTrue(all(SUBSCRIPTION in x for x in calls[1:]))
-            self.assertEqual(stage == "prod", any("servicebus" in x for x in calls))
+            self.assertEqual(["servicebus", "queue", "show", "--resource-group", f"rg-niobium-notify-{stage}",
+                              "--namespace-name", f"niobiumnotify-sb-{stage}", "--name", "notifycommand",
+                              "--subscription", SUBSCRIPTION, "--query", "{id:id,status:status}"], calls[3])
 
             invalid = [
                 (0, {**good[0], "id": TENANT}, "account-match"),
@@ -151,7 +154,13 @@ class EmailDeliveryProjectionTests(unittest.TestCase):
                 (1, {**good[1], "userAssignedIdentities": {path: {"clientId": "invalid", "principalId": PRINCIPAL}}}, "attachment-client"),
                 (1, {**good[1], "userAssignedIdentities": {path: {"clientId": client, "principalId": "invalid"}}}, "attachment-principal"),
                 (2, {"id": path, "clientId": PRINCIPAL, "principalId": client}, "identity-match"),
-            ] + ([(3, None, "queue-match"), (3, queue+"-other", "queue-match")] if stage == "prod" else [])
+                (3, None, "queue-match"),
+                (3, {"id": queue}, "queue-match"),
+                (3, good[3] | {"status": "SendDisabled"}, "queue-match"),
+                (3, good[3] | {"id": queue + "-other"}, "queue-match"),
+                (3, good[3] | {"id": queue.replace(SUBSCRIPTION, TENANT)}, "queue-match"),
+                (3, good[3] | {"id": queue.replace("-" + stage, "-other")}, "queue-match"),
+            ]
             for index, replacement, category in invalid:
                 with self.subTest(stage=stage, index=index, replacement=replacement):
                     responses = iter([replacement if i == index else value for i, value in enumerate(good)])
