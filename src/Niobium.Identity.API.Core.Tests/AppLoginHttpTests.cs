@@ -188,8 +188,11 @@ public sealed partial class TOTPLoginLifecycleTests
             HttpResponse response = request.HttpContext.Response;
             using var content = new MemoryStream();
             response.Body = content;
-            await middleware.InvokeAsync(request.HttpContext, context =>
-                AppLoginHttp.AuthenticateAsync(context.Request, App, fixture.Subject, fixture.Email.NewWorker(), default));
+            await middleware.InvokeAsync(request.HttpContext, async context =>
+            {
+                await AppLoginHttp.AuthenticateAsync(context.Request, App, fixture.Subject, fixture.Email.NewWorker(), default);
+                Assert.Fail("Missing configuration should reach the shared middleware.");
+            });
             Assert.AreEqual(503, response.StatusCode);
             Assert.AreEqual("no-store", response.Headers.CacheControl.ToString());
             Assert.IsEmpty(response.Headers.Authorization);
