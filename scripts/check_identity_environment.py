@@ -24,6 +24,17 @@ TABLE_CREDENTIAL = "AzureWebJobsStorage__credential"
 TABLE_SETTINGS = {name.upper() for name in (
     TABLE_URI, TABLE_CLIENT, TABLE_CREDENTIAL, "StorageTableOptions__FullyQualifiedDomainName",
     "StorageTableOptions__EnableInteractiveIdentity")}
+NOTIFICATION_NAMESPACE = "NotificationQueueOptions__FullyQualifiedNamespace"
+NOTIFICATION_CLIENT = "AzureWebJobsServiceBus__clientId"
+NOTIFICATION_SETTINGS = {name.upper() for name in (NOTIFICATION_NAMESPACE, NOTIFICATION_CLIENT)}
+TABLE_MISMATCH = "Identity Table settings differ from the deployment. Check provisioning."
+NOTIFICATION_MISMATCH = "Identity Notification settings differ from the deployment. Check provisioning."
+WORKLOAD_MISMATCH = "Identity workload settings metadata is incomplete. Check provisioning."
+
+
+def notification_namespace_name(stage):
+    require(stage in ("test", "prod"), "Explicit hosted stage required.")
+    return f"niobiumnotify-sb-{stage}"
 
 
 def check_plan(stage, env, policy):
@@ -37,6 +48,8 @@ def check_plan(stage, env, policy):
         for prefix in ("APPSETTING_", "APPSETTING_KV_"):
             require(not key.startswith(prefix) or key[len(prefix):] not in TABLE_SETTINGS,
                     "Table routing is owned by infrastructure.")
+            require(not key.startswith(prefix) or key[len(prefix):] not in NOTIFICATION_SETTINGS,
+                    "Notification routing is owned by infrastructure.")
     return row
 
 
@@ -50,21 +63,36 @@ def read_metadata(command):
         raise BoundaryError("Invalid Azure metadata response.") from exc
 
 
-def verify_table_settings(row, client, read=read_metadata):
-    # The predeploy hook has already checked the subscription and obtained the
-    # attached workload GUID. Project names and matching names in one snapshot.
+def verify_workload_settings(stage, row, client, read=read_metadata):
+    # The predeploy hook has verified the selected subscription, attached
+    # workload and matching Notification queue. Inspect only names and
+    # matching names in the same existing settings snapshot.
     endpoint = "https://" + row["dataAccount"] + ".table.core.windows.net"
-    query = ("{names:[].name, matched:[?"
+    namespace = notification_namespace_name(stage) + ".servicebus.windows.net"
+    query = ("{total:length(@), names:[].name, matched:[?"
              f"(name=='{TABLE_URI}' && (value=='{endpoint}' || value=='{endpoint}/')) || "
              f"(name=='{TABLE_CLIENT}' && value=='{client}') || "
-             f"(name=='{TABLE_CREDENTIAL}' && value=='managedidentity')].name}}")
+             f"(name=='{TABLE_CREDENTIAL}' && value=='managedidentity') || "
+             f"(name=='{NOTIFICATION_NAMESPACE}' && value=='{namespace}') || "
+             f"(name=='{NOTIFICATION_CLIENT}' && value=='{client}')].name}}")
     data = read(["functionapp", "config", "appsettings", "list", "--resource-group", row["resourceGroup"],
                  "--name", row["functionApp"], "--query", query])
-    mismatch = "Identity Table settings differ from the deployment. Check provisioning."
-    require(isinstance(data, dict) and all(isinstance(data.get(k), list)
-            and all(isinstance(n, str) for n in data[k]) for k in ("names", "matched")), mismatch)
-    names = [n for n in data["names"] if n.upper().replace(":", "__") in TABLE_SETTINGS]
-    require(sorted(names) == sorted(data["matched"]) == sorted([TABLE_URI, TABLE_CLIENT, TABLE_CREDENTIAL]), mismatch)
+    require(isinstance(data, dict) and set(data) == {"total", "names", "matched"}
+            and all(isinstance(data.get(k), list) and all(isinstance(n, str) and n.strip() for n in data[k])
+                    for k in ("names", "matched"))
+            and type(data["total"]) is int and 1 <= data["total"] <= 4096
+            and data["total"] == len(data["names"]), WORKLOAD_MISMATCH)
+    table_names = [TABLE_URI, TABLE_CLIENT, TABLE_CREDENTIAL]
+    notification_names = [NOTIFICATION_NAMESPACE, NOTIFICATION_CLIENT]
+    names = data["names"]
+    matched = data["matched"]
+    # Retain the existing Table name/alias and exact-value checks, and
+    # independently require the two explicit ordinary Notification settings.
+    require(sorted(n for n in names if n.upper().replace(":", "__") in TABLE_SETTINGS) == sorted(table_names)
+            and sorted(n for n in matched if n in table_names) == sorted(table_names), TABLE_MISMATCH)
+    require(sorted(n for n in names if n.upper().replace(":", "__") in NOTIFICATION_SETTINGS) == sorted(notification_names)
+            and sorted(n for n in matched if n in notification_names) == sorted(notification_names), NOTIFICATION_MISMATCH)
+    require(sorted(matched) == sorted(table_names + notification_names), WORKLOAD_MISMATCH)
 
 
 def check_resources(stage, row, policy, read=read_metadata):

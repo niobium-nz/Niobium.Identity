@@ -93,8 +93,18 @@ class NotificationSenderTests(unittest.TestCase):
             self.assertIn(fragment, grant)
         app = (root / "infra/function-app.bicep").read_text()
         self.assertIn("output managedIdentityPrincipalId string = sharedManagedIdentity.outputs.principalId", app)
+        # The existing stage guard stages both ordinary settings while the
+        # queue-scoped role and its principal/scope stay unchanged.
+        self.assertIn("notificationNamespace: identityMatches ? 'niobiumnotify-sb-${environmentName}.servicebus.windows.net' : ''", main)
+        self.assertIn("empty(notificationNamespace) ? {} : {", app)
+        self.assertIn("NotificationQueueOptions__FullyQualifiedNamespace: notificationNamespace", app)
+        self.assertIn("AzureWebJobsServiceBus__clientId: sharedManagedIdentity.outputs.clientId", app)
         jobs = (root / ".github/workflows/azure-deploy.yml").read_text().split("\n  prod:")
         for stage, job in zip(("test", "prod"), jobs, strict=True):
             check = f"run: python3 scripts/check_notification_sender.py {stage}"
             self.assertEqual(1, job.count("scripts/check_notification_sender.py"))
             self.assertLess(job.index("- name: Publish"), job.index(check))
+            self.assertNotIn("APPSETTING_NOTIFICATIONQUEUEOPTIONS", job)
+            self.assertNotIn("APPSETTING_KV_NOTIFICATIONQUEUEOPTIONS", job)
+            self.assertNotIn("APPSETTING_AZUREWEBJOBSSERVICEBUS", job)
+            self.assertNotIn("APPSETTING_KV_AZUREWEBJOBSSERVICEBUS", job)

@@ -7,7 +7,9 @@ import stat
 import tempfile
 import subprocess
 
-from check_identity_environment import BoundaryError, check_plan, verify_table_settings
+from check_identity_environment import (
+    BoundaryError, check_plan, verify_workload_settings, TABLE_MISMATCH, NOTIFICATION_MISMATCH,
+)
 from email_delivery_resource_binding import ProjectionFailure, guid, projection_step, workload_binding
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +39,7 @@ def deployment_plan(stage, env, policy):
         "Unexpected Identity resource prefix.": "deployment-prefix",
         "Incorrect Identity custom domain for this environment.": "deployment-domain",
         "Table routing is owned by infrastructure.": "deployment-table",
+        "Notification routing is owned by infrastructure.": "deployment-notification",
     }
     with projection_step("deployment-inputs"):
         try:
@@ -100,9 +103,15 @@ def main():
             policy = json.loads(POLICY.read_text())
         row = deployment_plan(stage, os.environ, policy)
         client_id = workload_binding(stage, os.environ, row)
+        # Packaging precedes provisioning. Only the existing post-provision/
+        # skipped-provision predeploy path may require the newly staged settings.
         if args.verify:
-            with projection_step("deployment-table"):
-                verify_table_settings(row, client_id)
+            with projection_step("deployment-workload"):
+                try:
+                    verify_workload_settings(stage, row, client_id)
+                except BoundaryError as exc:
+                    category = {TABLE_MISMATCH: "deployment-table", NOTIFICATION_MISMATCH: "deployment-notification"}
+                    raise ProjectionFailure(category.get(str(exc), "deployment-workload")) from None
         with projection_step("descriptor-readback" if args.verify else "descriptor-output"):
             project(stage, os.environ, policy, DESCRIPTORS, OUTPUT, client_id, args.verify)
     except ProjectionFailure as exc:

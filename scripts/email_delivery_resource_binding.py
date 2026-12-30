@@ -3,14 +3,14 @@ from contextlib import contextmanager
 import subprocess
 from uuid import UUID
 
-from check_identity_environment import BoundaryError, require, read_metadata
+from check_identity_environment import BoundaryError, require, read_metadata, notification_namespace_name
 
 
 # Closed diagnostic categories, never raw CLI output, environment values,
 # resource identifiers or exception strings.
 PROJECTION_DIAGNOSTICS = frozenset({
     "deployment-stage", "deployment-map", "deployment-group", "deployment-prefix",
-    "deployment-domain", "deployment-table", "deployment-inputs",
+    "deployment-domain", "deployment-table", "deployment-notification", "deployment-workload", "deployment-inputs",
     "subscription-input", "tenant-input", "account-read", "account-match",
     "attachment-read", "attachment-type", "attachment-count", "attachment-coordinate",
     "attachment-client", "attachment-principal", "identity-read", "identity-match",
@@ -107,7 +107,7 @@ def attached_workload(stage, subscription, row, read=read_metadata):
 
 def verify_queue(stage, subscription, read=read_metadata):
     group = f"rg-niobium-notify-{stage}"
-    namespace = f"niobiumnotify-sb-{stage}"
+    namespace = notification_namespace_name(stage)
     scope = (f"/subscriptions/{subscription}/resourceGroups/{group}/providers/"
              f"Microsoft.ServiceBus/namespaces/{namespace}/queues/notifycommand")
     queue = checked_metadata(read, ["servicebus", "queue", "show", "--resource-group", group,
