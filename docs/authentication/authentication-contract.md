@@ -317,8 +317,10 @@ for `POST /applications/{app}/auth`. It is not yet a registered Function.
 Keep the existing routes until the shared client, consumers, historical
 Login rows, configuration and delivery checks can switch together.
 
-Supply the app from the path and a fresh repository lifecycle for each
-request. Use UTF-8 `application/json` with a single `logins` array.
+Supply the app from the path. Create a fresh repository lifecycle for
+each interactive request with the operation token passed to the factory.
+This token includes both the Functions invocation and HTTP disconnect.
+Bearer validation bypasses the factory. Use UTF-8 `application/json` with a single `logins` array.
 The handler limits the body to 64 KiB, checks the actual bytes even
 without Content-Length and delegates complete-set validation to the
 shared parser. A bearer request must have an empty body. Query parameters,

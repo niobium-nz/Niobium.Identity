@@ -36,7 +36,7 @@ public sealed partial class TOTPLoginLifecycleTests
                 return Task.CompletedTask;
             });
             var result = await AppLoginHttp.AuthenticateAsync(context.Request, app, fixture.Subject,
-                fixture.Email.NewWorker(), context.RequestAborted);
+                _ => fixture.Email.NewWorker(), context.RequestAborted);
             await result.ExecuteResultAsync(new ActionContext { HttpContext = context });
         });
         await server.StartAsync();

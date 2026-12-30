@@ -257,11 +257,14 @@ public sealed partial class TOTPLoginLifecycleTests
 
             using var policy = WorkerPolicy(RandomNumberGenerator.GetBytes(32));
             CapturingNotificationBroker broker = new();
-            TOTPLoginLifecycle Operation() => TOTPLoginLifecycle.ForRepository(tables.Factory.Object,
+            TOTPLoginLifecycle Operation(CancellationToken token) => TOTPLoginLifecycle.ForRepository(tables.Factory.Object,
                 new DeliveredLoginProofPolicy(policy), new DeliveredNotificationChannel(broker, delivery.Clock),
-                delivery.Clock, default);
+                delivery.Clock, token);
 
-            await Expect(subject, Operation(), Post(EmailBody(false)), 202, "email");
+            using var connection = new CancellationTokenSource();
+            var request = Post(EmailBody(false));
+            request.HttpContext.RequestAborted = connection.Token;
+            await Expect(subject, Operation, request, 202, "email");
             Assert.IsEmpty(await delivery.Users());
             Assert.IsNotNull(broker.Body);
             using var command = JsonDocument.Parse(broker.Body);
@@ -269,9 +272,9 @@ public sealed partial class TOTPLoginLifecycleTests
             Assert.IsTrue(code is { Length: 6 } && code.All(char.IsAsciiDigit));
             string verify = JsonSerializer.Serialize(new { logins = new[] {
                 new { loginKind = "email", identity = Mailbox, credential = code } } });
-            var success = await Expect(subject, Operation(), Post(verify), 200);
-            await Expect(subject, Operation(), Post(null, success.Headers.Authorization.ToString()), 204);
-            await Expect(subject, Operation(), Post(verify), 401);
+            var success = await Expect(subject, Operation, Post(verify), 200);
+            await Expect(subject, Operation, Post(null, success.Headers.Authorization.ToString()), 204);
+            await Expect(subject, Operation, Post(verify), 401);
             Assert.AreEqual(1, broker.Calls);
             var first = (await delivery.Users()).Single();
             Assert.AreEqual(TestIP, first.GetString("LastIP"));

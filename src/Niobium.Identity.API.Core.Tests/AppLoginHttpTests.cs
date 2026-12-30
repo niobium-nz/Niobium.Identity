@@ -28,9 +28,9 @@ public sealed partial class TOTPLoginLifecycleTests
 
     private static Task<HttpResponse> Expect(LoginIssuer fixture, HttpRequest request, int status,
         string? prompt = null, Guid? application = null)
-        => Expect(fixture.Subject, fixture.Email.NewWorker(), request, status, prompt, application);
+        => Expect(fixture.Subject, _ => fixture.Email.NewWorker(), request, status, prompt, application);
 
-    private static async Task<HttpResponse> Expect(InteractiveAppLogin subject, TOTPLoginLifecycle lifecycle,
+    private static async Task<HttpResponse> Expect(InteractiveAppLogin subject, Func<CancellationToken, TOTPLoginLifecycle> lifecycle,
         HttpRequest request, int status, string? prompt = null, Guid? application = null)
     {
         IActionResult result = await AppLoginHttp.AuthenticateAsync(request, application ?? App, subject, lifecycle, default);
@@ -169,9 +169,39 @@ public sealed partial class TOTPLoginLifecycleTests
             caller.Token)).Callback(() => caller.Cancel()).ThrowsAsync(new OperationCanceledException(caller.Token));
         var request = Post(UsernameBody());
         await Assert.ThrowsAsync<OperationCanceledException>(() => AppLoginHttp.AuthenticateAsync(request,
-            App, fixture.Subject, fixture.Email.NewWorker(), caller.Token));
+            App, fixture.Subject, _ => fixture.Email.NewWorker(), caller.Token));
         Assert.IsEmpty(request.HttpContext.Response.Headers.Authorization);
         Assert.IsEmpty(fixture.Calls);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task AppLoginHttpDisconnectOrInvocationCancellationStopsAfterSuccessfulLookup(bool disconnect)
+    {
+        using var issuer = IsolatedIssuer();
+        using LoginIssuer fixture = new(issuer);
+        using var invocation = new CancellationTokenSource();
+        using var connection = new CancellationTokenSource();
+        var request = Post(UsernameBody());
+        request.HttpContext.RequestAborted = connection.Token;
+        CancellationToken lifetime = default;
+        fixture.Users.Setup(u => u.RetrieveAsync(User.BuildPartitionKey(Candidate), User.BuildRowKey(Candidate),
+            null, It.IsAny<CancellationToken>())).ReturnsAsync(() =>
+            {
+                (disconnect ? connection : invocation).Cancel();
+                return fixture.Account;
+            });
+        await Assert.ThrowsAsync<OperationCanceledException>(() => AppLoginHttp.AuthenticateAsync(request,
+            App, fixture.Subject, token =>
+            {
+                lifetime = token;
+                return fixture.Email.NewWorker();
+            }, invocation.Token));
+        Assert.IsTrue(lifetime.IsCancellationRequested);
+        Assert.IsEmpty(request.HttpContext.Response.Headers.Authorization);
+        CollectionAssert.AreEqual(new[] { "password" }, fixture.Calls);
+        Assert.IsEmpty(fixture.Email.Channel.Windows);
     }
 
     [TestMethod]
@@ -190,7 +220,7 @@ public sealed partial class TOTPLoginLifecycleTests
             response.Body = content;
             await middleware.InvokeAsync(request.HttpContext, async context =>
             {
-                await AppLoginHttp.AuthenticateAsync(context.Request, App, fixture.Subject, fixture.Email.NewWorker(), default);
+                await AppLoginHttp.AuthenticateAsync(context.Request, App, fixture.Subject, _ => fixture.Email.NewWorker(), default);
                 Assert.Fail("Missing configuration should reach the shared middleware.");
             });
             Assert.AreEqual(503, response.StatusCode);
@@ -211,7 +241,7 @@ public sealed partial class TOTPLoginLifecycleTests
         using LoginIssuer fixture = new(issuer);
         var request = Post(EmailBody(false));
         await Assert.ThrowsAsync<OperationCanceledException>(() => AppLoginHttp.AuthenticateAsync(request,
-            App, fixture.Subject, fixture.Email.NewWorker(), new CancellationToken(true)));
+            App, fixture.Subject, _ => fixture.Email.NewWorker(), new CancellationToken(true)));
         Assert.IsEmpty(request.HttpContext.Response.Headers.Authorization);
         Assert.IsEmpty(fixture.Calls);
         Assert.IsEmpty(fixture.Email.Store.Calls);

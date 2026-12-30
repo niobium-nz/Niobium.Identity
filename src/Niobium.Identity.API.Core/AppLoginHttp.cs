@@ -14,17 +14,22 @@ internal static class AppLoginHttp
     private const int MaximumBody = 64 * 1024;
 
     internal static async Task<IActionResult> AuthenticateAsync(HttpRequest request, Guid application,
-        InteractiveAppLogin login, TOTPLoginLifecycle email, CancellationToken cancellationToken)
+        InteractiveAppLogin login, Func<CancellationToken, TOTPLoginLifecycle> createEmail, CancellationToken cancellationToken)
     {
         var response = request.HttpContext.Response;
         response.Headers.CacheControl = "no-store";
-        cancellationToken.ThrowIfCancellationRequested();
+        // Functions invocation cancellation and the HTTP disconnect can arrive separately.
+        // The operation store and every call into it must receive the same token.
+        var abort = request.HttpContext.RequestAborted;
+        using var linked = abort.CanBeCanceled && cancellationToken.CanBeCanceled && abort != cancellationToken
+            ? CancellationTokenSource.CreateLinkedTokenSource(abort, cancellationToken) : null;
+        var operation = linked?.Token ?? (abort.CanBeCanceled ? abort : cancellationToken);
+        operation.ThrowIfCancellationRequested();
         try
         {
-            return await DispatchAsync(request, application, login, email, cancellationToken);
+            return await DispatchAsync(request, application, login, createEmail, operation);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested &&
-            !request.HttpContext.RequestAborted.IsCancellationRequested)
+        catch (OperationCanceledException) when (!operation.IsCancellationRequested)
         {
             // A provider may time out independently of the caller. Never retry a possible write.
             return new StatusCodeResult(StatusCodes.Status503ServiceUnavailable);
@@ -32,7 +37,7 @@ internal static class AppLoginHttp
     }
 
     private static async Task<IActionResult> DispatchAsync(HttpRequest request, Guid application,
-        InteractiveAppLogin login, TOTPLoginLifecycle email, CancellationToken cancellationToken)
+        InteractiveAppLogin login, Func<CancellationToken, TOTPLoginLifecycle> createEmail, CancellationToken cancellationToken)
     {
         var headers = request.Headers;
         if (application == Guid.Empty || !HttpMethods.IsPost(request.Method) || request.QueryString.HasValue ||
@@ -91,7 +96,9 @@ internal static class AppLoginHttp
 
             using (document)
             {
-                var result = await login.AuthenticateAsync(application, document.RootElement, email, request.GetRemoteIP(), cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                var result = await login.AuthenticateAsync(application, document.RootElement, createEmail(cancellationToken),
+                    request.GetRemoteIP(), cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 return Respond(request, result);
             }
