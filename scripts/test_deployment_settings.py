@@ -25,6 +25,12 @@ class DeploymentContractTests(unittest.TestCase):
             mappings = [line.strip() for line in publish.splitlines() if line.strip().startswith(PREFIX)]
             approved = [PREFIX + name + ": ${{ secrets.APPSETTING_" + name + " }}" for name in expected]
             self.assertCountEqual(approved, mappings)
+            # Permit the prefix on both sides of each approved mapping. Elsewhere
+            # in the job only the existing shell cleanup may reference it.
+            remaining = job.replace('unset "${!APPSETTING_KV_@}"', "")
+            for mapping in approved:
+                remaining = remaining.replace(mapping, "", 1)
+            self.assertEqual(0, remaining.count(PREFIX), stage)
         hooks = (ROOT / "azure.yaml").read_text()
         self.assertIn("postprovision:\n    - shell: pwsh\n      run: ./infra/scripts/SetKeyVaultSecrets.ps1\n"
                       "    - shell: pwsh\n      run: ./infra/scripts/ClearAppSettings.ps1", hooks)
