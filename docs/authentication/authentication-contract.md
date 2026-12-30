@@ -342,6 +342,26 @@ The [HTTP tests](../../src/Niobium.Identity.API.Core.Tests/AppLoginHttpTests.cs)
 exercise actual request streams, response headers, no-effect validation,
 throttling, failed delivery and cancellation.
 
+### Shared client interoperability
+
+The [in-memory HTTP tests](../../src/Niobium.Identity.API.Core.Tests/AppLoginClientInteropTests.cs)
+send the [shared client’s requests](https://github.com/niobium-nz/Niobium/blob/0cbc5f6a95cb7c81b111573598f8450a99ccf31b/Niobium.Channel.Identity/AppLoginClient.cs)
+to the handler through ASP.NET Core TestServer. Only the test project
+references `Niobium.Channel.Identity` 5.0.190. It uses the same
+`Niobium.Identity` 5.0.188 request types as Core. Follow the
+[framework fixture](https://github.com/niobium-nz/Niobium/blob/0cbc5f6a95cb7c81b111573598f8450a99ccf31b/tests/Niobium.Platform.Tests/AppLoginTypedClientTests.cs)
+to instantiate the internal implementation in tests only. Keep it out of
+application registration.
+
+The client recognizes the exact email prompt, preserves the submitted
+password and distinguishes rejected, throttled, malformed and unavailable
+requests. A structurally valid request can exceed the server’s 64 KiB
+encoded limit. A signed 200 header yields only
+`InteractiveAssertionCandidate` and no `AssertionResponse`. The client
+cannot yet validate an existing bearer or complete a sign-in. Keep the
+separate assertion checks and the current consumer routes until a supported
+shared client and the consumers verify the whole sign-in and exchange.
+
 ## Assertion contract
 
 Identity returns a proprietary signed JWT authentication assertion. Its
