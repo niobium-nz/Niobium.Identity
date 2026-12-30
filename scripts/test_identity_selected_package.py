@@ -1,5 +1,6 @@
 """Invented CI file/metadata and command output fixtures only; no azd or provider."""
 import hashlib
+from itertools import takewhile
 from contextlib import redirect_stdout
 import io
 import os
@@ -370,7 +371,21 @@ class SelectedEvidenceTests(unittest.TestCase):
         self.assertTrue(marker.is_file())
 
 
+def publish_shell(workflow):
+    # Keep the actual indented block for the shell fixtures, including blank
+    # lines and nested commands. A following YAML step is outside the script.
+    _, body = workflow.split("\n        run: &publish |\n")
+    return "".join(takewhile(lambda line: not line.strip() or line.startswith("          "),
+                             body.splitlines(keepends=True)))
+
+
 class WorkflowSourceTests(unittest.TestCase):
+    def test_publish_shell_stops_at_the_next_step_or_job(self):
+        commands = "          first\n\n            nested\n          last\n"
+        for after in ("      - name: Next\n        run: later", "  prod:\n    steps:"):
+            workflow = "      - name: Publish\n        run: &publish |\n" + commands + after
+            self.assertEqual(commands, publish_shell(workflow))
+
     def test_both_hosted_tiers_use_distinct_explicit_selected_modes(self):
         workflow = (evidence.ROOT / ".github/workflows/azure-deploy.yml").read_text()
         self.assertEqual(1, workflow.count("IDENTITY_SELECTED_PACKAGE_MODE: 'test-required'"))
@@ -400,7 +415,7 @@ class WorkflowSourceTests(unittest.TestCase):
 
     def test_shared_publish_shell_one_named_package_and_deploy_with_inert_tools(self):
         workflow = (evidence.ROOT / ".github/workflows/azure-deploy.yml").read_text()
-        publish = workflow.split("run: &publish |", 1)[1].split("\n  prod:", 1)[0]
+        publish = publish_shell(workflow)
         # Only this fixed shell body is run. All provider/script commands
         # resolve to private non-forwarding stubs; no real azd or Azure CLI.
         stub = r'''import os, pathlib, sys

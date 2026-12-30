@@ -235,6 +235,37 @@ with a captured synthetic command, stable identity, expiry, duplicate and
 failure behavior before replacement; review the consumer migration and
 separate deployed TEST delivery evidence.
 
+## Verify access to the existing Notification queue
+
+The [sender module](../../infra/notification-sender.bicep) grants the Function's
+user-assigned identity **Azure Service Bus Data Sender** on the existing
+`notifycommand` queue. Both tiers use the same module. Keep Notification's
+resource group, namespace and queue in the matching subscription. The
+resource names follow the [deployment convention](../identity-profile-environments.md#azure-resource-naming).
+No additional GitHub variable or queue key is required.
+
+| Tier | Resource group | Namespace | Workload |
+| --- | --- | --- | --- |
+| [TEST](https://github.com/niobium-nz/Niobium.Notification/actions/runs/51853933711/job/160313408542) | `rg-niobium-notify-test` | `niobiumnotify-sb-test` | `niobiumidentity-id-test` |
+| [PROD](https://github.com/niobium-nz/Niobium.Notification/actions/runs/51853874191/job/160312810340) | `rg-niobium-notify-prod` | `niobiumnotify-sb-prod` | `niobiumidentity-id-prod` |
+
+The linked Notification deployments identify the groups and namespaces
+observed on 25 December 2026. On each Identity release the
+[deployment checks](../../scripts/email_delivery_resource_binding.py)
+require the matching active queue and attached workload before packaging
+and again before publishing. After publication the
+[role check](../../scripts/check_notification_sender.py) matches the principal,
+direct queue scope, exact role and absence of a condition. From the correct
+Azure CLI subscription, repeat this read-only check using
+`python3 scripts/check_notification_sender.py test` or
+`python3 scripts/check_notification_sender.py prod`.
+
+This prepares access only. The TEST package still uses the existing
+inspection fixture. No probe sends a message. Verify the new route,
+per-app template, actual delivery and mailbox receipt separately.
+Follow the [operator guide](../production-email-setup.md) for grant
+reconciliation. Keep production verification read-only.
+
 ## Request one TEST login email from CI
 
 [The manual workflow](../../.github/workflows/request-test-email.yml)

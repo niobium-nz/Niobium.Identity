@@ -63,6 +63,12 @@ def workload_binding(stage, env, row, read=read_metadata):
         require(isinstance(account, dict) and account.get("environmentName") == "AzureCloud"
                 and account.get("state") == "Enabled" and guid(account.get("id")) == subscription
                 and guid(account.get("tenantId")) == tenant, "Identity deployment account does not match.")
+    client, _ = attached_workload(stage, subscription, row, read)
+    verify_queue(stage, subscription, read)
+    return client
+
+
+def attached_workload(stage, subscription, row, read=read_metadata):
     resource_group = row["resourceGroup"]
     identity_name = "niobiumidentity-id-" + stage
     expected = (f"/subscriptions/{subscription}/resourceGroups/{resource_group}"
@@ -96,13 +102,19 @@ def workload_binding(stage, env, row, read=read_metadata):
         require(isinstance(existing, dict) and isinstance(existing.get("id"), str)
                 and existing["id"].lower() == expected and guid(existing.get("clientId")) == client
                 and guid(existing.get("principalId")) == principal, "Identity workload binding does not match.")
-    if stage == "prod":
-        expected_queue = (f"/subscriptions/{subscription}/resourceGroups/rg-niobium-notify-prod"
-                          "/providers/Microsoft.ServiceBus/namespaces/niobiumnotify-sb-prod/queues/notifycommand").lower()
-        queue = checked_metadata(read, ["servicebus", "queue", "show", "--resource-group", "rg-niobium-notify-prod",
-                      "--namespace-name", "niobiumnotify-sb-prod", "--name", "notifycommand",
-                      "--subscription", subscription, "--query", "id"], "queue-read")
-        with projection_step("queue-match"):
-            require(isinstance(queue, str) and queue.lower() == expected_queue,
-                    "Existing production Notification queue does not match.")
-    return client
+    return client, principal
+
+
+def verify_queue(stage, subscription, read=read_metadata):
+    group = f"rg-niobium-notify-{stage}"
+    namespace = f"niobiumnotify-sb-{stage}"
+    scope = (f"/subscriptions/{subscription}/resourceGroups/{group}/providers/"
+             f"Microsoft.ServiceBus/namespaces/{namespace}/queues/notifycommand")
+    queue = checked_metadata(read, ["servicebus", "queue", "show", "--resource-group", group,
+                             "--namespace-name", namespace, "--name", "notifycommand",
+                             "--subscription", subscription, "--query", "{id:id,status:status}"], "queue-read")
+    with projection_step("queue-match"):
+        require(isinstance(queue, dict) and isinstance(queue.get("id"), str)
+                and queue["id"].lower() == scope.lower() and queue.get("status") == "Active",
+                "The expected Notification queue is missing, mismatched or inactive.")
+    return scope

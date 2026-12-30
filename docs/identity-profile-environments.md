@@ -287,4 +287,5 @@ Packaging and predeploy verify the tier, subscription, tenant, workload
 and resources. Startup requires the packaged workload to match the
 configured client. Only the operator-assisted package selects existing
 fixture keys and inspection. The descriptor cannot select the Table
-endpoint. Verify the production sender role separately.
+endpoint. Verify the [direct queue sender role](development/messaging-reuse.md#verify-access-to-the-existing-notification-queue)
+in each tier. The TEST grant alone does not enable delivery.

@@ -9,6 +9,7 @@ import uuid
 
 import email_registration as registrations
 from check_identity_environment import BoundaryError, POLICY
+from test_identity_selected_package import publish_shell
 
 
 class EmailRegistrationTests(unittest.TestCase):
@@ -98,7 +99,7 @@ class EmailRegistrationTests(unittest.TestCase):
         workflow = (root / ".github/workflows/azure-deploy.yml").read_text()
         # The common route check follows the complete explicit deployment
         # case, not an earlier package or predeploy command within that case.
-        publish = workflow.split("run: &publish |", 1)[1].split("\n  prod:", 1)[0]
+        publish = publish_shell(workflow)
         lines = [line.strip() for line in publish.splitlines() if line.strip()]
         cases = [i for i, line in enumerate(lines) if line == 'case "$IDENTITY_SELECTED_PACKAGE_MODE" in']
         self.assertEqual(2, len(cases))

@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import Mock
 
 import profile_grants as policy
+from test_identity_selected_package import publish_shell
 
 ROOT = Path(__file__).resolve().parents[1]
 CLIENT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -150,7 +151,7 @@ class GrantProjectionTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/azure-deploy.yml").read_text()
         # Only the actual shared projection prefix belongs in this local
         # fixture. Do not execute part of the following package-mode case.
-        publish = workflow.split("run: &publish |\n", 1)[1].split("\n  prod:", 1)[0]
+        publish = publish_shell(workflow)
         mode = '          case "$IDENTITY_SELECTED_PACKAGE_MODE" in\n'
         self.assertEqual(2, publish.count(mode))
         before_package = publish.split(mode, 1)[0]

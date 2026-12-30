@@ -75,7 +75,7 @@ A successful challenge alone grants no authority to act for another user.
 | --- | --- |
 | `EMAIL-VERIFICATION-KEY` | The deployment initializes a private, random 32-byte key in each tier's Key Vault when absent. Only its reference reaches the host settings. Existing keys are never rotated by deployment. |
 | `Login` and `User` | The existing Identity tables for this tier. No consumer application needs direct Table permissions. |
-| Production Notification | [Identity infrastructure](../infra/notification-sender.bicep) grants the production Function identity send access to `notifycommand`. [Check the assignment, template and verified sender](production-email-setup.md) before activation. |
+| Notification | [Identity infrastructure](../infra/notification-sender.bicep) grants each Function identity send access to its own tier’s `notifycommand` queue. [Check queue access](development/messaging-reuse.md#verify-access-to-the-existing-notification-queue) and [verify the template and sender](production-email-setup.md) before activation. |
 
 Use [the approved environment map](identity-profile-environments.md). Check Key Vault resolution and deploy the corresponding
 consumer. Adding a logical app requires no Identity deployment. The [settings check](../scripts/email_registration.py)
@@ -233,7 +233,8 @@ user identity, credential lifetime or authorization. The operator-assisted
 adapter completes without sending a message; the mailbox adapter retains
 the existing Notification command and managed identity. Pending challenges,
 stored keys, readable TEST fixture fields and production non-readable proof
-formats are unchanged. There is no Login migration or new permission.
+formats are unchanged. There is no Login migration. The TEST queue grant
+prepares the shared sender without changing the current TEST login path.
 
 The source [per-tier non-secret descriptors](../config/email-delivery) are
 reviewed deployment configuration. Existing native deployment inputs select
@@ -243,10 +244,11 @@ read-only metadata check requires the enabled AzureCloud account to match the
 configured tenant/subscription before reading resources. It confirms the
 existing infrastructure declaration of a system-assigned identity plus exactly
 one user-assigned identity, verifies that user-assigned attachment against its
-named resource/client/principal, and (for PROD only) the existing Notification
-queue. The system assignment is not selected by the delivery descriptor. The existing direct production queue-grant check remains
-post-deployment; package admission itself is not an attestation of effective
-sender permission or delivery.
+named resource, client and principal, and checks the matching active
+Notification queue in each tier. The delivery descriptor uses the
+user-assigned workload. After deployment, verify the [direct sender
+assignment](development/messaging-reuse.md#verify-access-to-the-existing-notification-queue).
+A package check alone cannot prove effective access or delivery.
 The .NET project copies the projected file as `identity-email-delivery.json`.
 On POSIX the projection explicitly sets mode `0644` on this one non-secret
 file before atomic replacement: a deployment worker is not the packaging
