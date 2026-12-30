@@ -70,7 +70,13 @@ include the full verify job.
 Under [the approved #38 startup/package design](https://github.com/niobium-nz/Niobium.Identity/issues/38#issuecomment-8143557478),
 inspect the artifact actually selected for deployment. The
 [Server project](../../src/Niobium.Identity.API.Server/Niobium.Identity.API.Server.csproj)
-publishes with the .NET SDK alone. Local publish works without a descriptor.
+publishes with the .NET SDK alone. The [PR verification job](../../.github/workflows/verify.yml)
+runs a clean Release publish without deployment settings, then checks the generated
+assembly, worker index, root prefix and four HTTP trigger contracts. To reproduce it,
+publish the server project into a new directory and run
+`python3 scripts/verify_identity_publish.py --unconfigured-publish <directory>`.
+This check rejects a directory containing a deployment descriptor. It does not
+start a Functions host, send an email or qualify an artifact for deployment.
 The [Azure workflow](../../.github/workflows/azure-deploy.yml) has used a
 separate selected ZIP in each tier since #56. Its [hooks](../../azure.yaml)
 project the non-secret descriptor and verify the configured resources.
