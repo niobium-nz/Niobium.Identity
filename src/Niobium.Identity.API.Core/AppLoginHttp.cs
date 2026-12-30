@@ -71,9 +71,13 @@ internal static class AppLoginHttp
         }
 
         if (headers.ContentType.Count != 1 || !MediaTypeHeaderValue.TryParse(request.ContentType, out var type) ||
-            !string.Equals(type.MediaType, "application/json", StringComparison.OrdinalIgnoreCase) ||
-            type.Parameters.Count(p => string.Equals(p.Name, "charset", StringComparison.OrdinalIgnoreCase)) > 1 ||
-            (type.CharSet is { } charset && !string.Equals(charset.Trim('"'), "utf-8", StringComparison.OrdinalIgnoreCase)))
+            !string.Equals(type.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
+            return new BadRequestResult();
+        var charsets = type.Parameters.Where(p => string.Equals(p.Name, "charset", StringComparison.OrdinalIgnoreCase))
+            .Take(2).ToArray();
+        if (charsets.Length > 1 || (charsets.Length == 1 &&
+            !string.Equals(charsets[0].Value, "utf-8", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(charsets[0].Value, "\"utf-8\"", StringComparison.OrdinalIgnoreCase)))
             return new BadRequestResult();
 
         byte[] bytes = new byte[MaximumBody + 1];
@@ -89,8 +93,10 @@ internal static class AppLoginHttp
                 document = JsonDocument.Parse(bytes.AsMemory(0, size),
                     new JsonDocumentOptions { MaxDepth = 3, AllowDuplicateProperties = false });
             }
-            catch (JsonException)
+            catch (Exception error) when (error is JsonException or InvalidOperationException)
             {
+                // Duplicate detection decodes property names. Invalid Unicode can
+                // fail during this parse, before the shared request reader.
                 return new BadRequestResult();
             }
 

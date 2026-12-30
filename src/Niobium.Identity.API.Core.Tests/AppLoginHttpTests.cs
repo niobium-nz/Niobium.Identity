@@ -61,6 +61,9 @@ public sealed partial class TOTPLoginLifecycleTests
             r => r.QueryString = new QueryString("?extra=1"),
             r => r.ContentType = null,
             r => r.ContentType = "text/plain",
+            r => r.ContentType = "application/json;charset",
+            r => r.ContentType = "application/json;charset=\"\"",
+            r => r.Body = new MemoryStream([0x7b, 0x22, 0xff, 0x22, 0x3a, 0x31, 0x7d]),
             r => r.ContentType = "application/problem+json",
             r => r.ContentType = "application/json;charset=iso-8859-1",
             r => r.ContentType = "application/json;charset=utf-8;charset=utf-8",
@@ -85,6 +88,7 @@ public sealed partial class TOTPLoginLifecycleTests
         mixed.ContentLength = 0;
         await Expect(fixture, mixed, 400);
         foreach (string body in new[] { "", "{}", email + "{}", email + new string(' ', 65537),
+            """{"logins":[],"\uD800":2}""", """{"logins":[{"\uDC00":1}]}""",
             email.Replace("\"logins\":", "\"logins\":[],\"logins\":", StringComparison.Ordinal),
             email.Replace("\"identity\":", "\"identity\":null,\"identity\":", StringComparison.Ordinal),
             email.Replace("\"identity\":", "\"credential\":null,\"identity\":", StringComparison.Ordinal) })
@@ -122,6 +126,7 @@ public sealed partial class TOTPLoginLifecycleTests
         using LoginIssuer fixture = new(issuer);
         var interactive = Post(UsernameBody());
         interactive.ContentLength = interactive.Body.Length;
+        interactive.ContentType = "application/json; charset=\"UTF-8\"";
         var success = await Expect(fixture, interactive, 200);
         CollectionAssert.AreEqual(new[] { "password", "account", "audit", "issue" }, fixture.Calls);
         fixture.Calls.Clear();
