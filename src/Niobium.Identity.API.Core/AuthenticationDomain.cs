@@ -16,12 +16,16 @@ namespace Niobium.Identity.API
                 : await tokenBuilder.Value.BuildAsync(appID, entity.ID.ToKey(), audience: appID.ToString());
         }
 
-        public async Task AuditAsync(string clientIP, CancellationToken cancellationToken = default)
+        public async Task<bool> AuditAsync(string clientIP, CancellationToken cancellationToken = default)
         {
             User entity = await this.GetEntityAsync(cancellationToken);
-            entity?.LastIP = clientIP;
-
-            await this.SaveAsync(cancellationToken: cancellationToken);
+            entity.LastIP = clientIP;
+            // The collection overload exposes the actual mapped acknowledgement
+            // while retaining the shared domain's conditional update and events.
+            User[] updated = [.. await this.SaveAsync([entity], cancellationToken: cancellationToken)];
+            cancellationToken.ThrowIfCancellationRequested();
+            return updated is [User saved] && saved.Prefix == PartitionKey && User.BuildRowKey(saved.ID) == RowKey &&
+                saved.HasDisabledValue && !saved.Disabled && saved.LastIP == clientIP;
         }
     }
 }

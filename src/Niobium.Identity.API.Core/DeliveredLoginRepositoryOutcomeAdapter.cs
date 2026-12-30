@@ -633,7 +633,7 @@ internal sealed class DeliveredLoginRepositoryOutcomeAdapter
     // one canonical quoted entity tag, not a list or wildcard. Current
     // Table versions use ordinary ASCII opaque tags; do not normalize
     // a supplied conditional version or let the SDK interpret ambiguity.
-    private static bool HasVersion(string? version)
+    internal static bool HasVersion(string? version)
     {
         if (version is null || !EntityTagHeaderValue.TryParse(version, out var parsed) ||
             parsed.ToString() != version || parsed.Tag.Length <= 2 || parsed.Tag == "\"*\"")

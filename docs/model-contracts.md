@@ -28,6 +28,13 @@ materialization requirements, and verify old rows through the actual adapter.
 Use business property names with EntityKey attributes. Models own encoding and normalization, domains own transitions and framework adapters map storage. Preserve existing Login, User and Profile keys, wire values and public names. Plan compatibility separately for legacy renames.
 <!-- /rule -->
 
+App-scoped authentication checks the [User model](../src/Niobium.Identity.API.Core/User.cs)
+for a positively mapped `Disabled` value. Existing writes retain the public
+Boolean and its default. The internal presence check is outside the mapper's
+public property set. An omitted column cannot establish an enabled account.
+The [signed repository tests](../src/Niobium.Identity.API.Core.Tests/InteractiveAppLoginTests.cs)
+verify the stored shape and an incomplete row.
+
 The existing Login properties `PartitionKey` and `RowKey` are legacy names.
 Keep the key builders and wire values. The User model illustrates business
 names with `Prefix` and `ID`.
