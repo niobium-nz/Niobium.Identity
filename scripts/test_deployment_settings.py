@@ -1,4 +1,5 @@
 """Exercise the real deployment hooks against synthetic inputs and a non-forwarding CLI."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -19,9 +20,9 @@ class DeploymentContractTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/azure-deploy.yml").read_text()
         required = {
             "test": ["IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY",
-                     "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY", "PASSWORD_HASH_KEY"],
+                     "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY", "PASSWORD_HASH_KEY", "IDENTITYAPIOPTIONS__TOTPKEY"],
             "prod": ["IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY",
-                     "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE"],
+                     "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE", "IDENTITYAPIOPTIONS__TOTPKEY"],
         }
         for (stage, expected), job in zip(required.items(), workflow.split("\n  prod:"), strict=True):
             self.assertCountEqual(expected, MAP[stage]["vaultSettings"])
@@ -39,7 +40,6 @@ class DeploymentContractTests(unittest.TestCase):
                 self.assertIn("APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY:", publish)
                 self.assertNotIn("APPSETTING_PASSWORD_HASH_KEY:", publish)
             self.assertNotIn("APPSETTING_IDENTITYSERVICEOPTIONS__ACCESSTOKENSECRET:", publish)
-            self.assertNotIn("IDENTITYAPIOPTIONS__TOTPKEY", publish)
             self.assertNotIn("IDENTITYAPIOPTIONS__EMAILCODEKEY", publish)
             # Permit the prefix on both sides of each exact mapping. Elsewhere
             # in the job only the existing shell cleanup may reference it.
@@ -137,6 +137,8 @@ elif args[:4] == ["functionapp", "config", "appsettings", "list"]:
     assert opt("query").replace("\r", "").replace("\n", "") == expected + "}"
     event("bindings")
     matched = names[::-1]
+    if fail == "legacy-totp":
+        names.append("IdentityAPIOptions:EmailCodeKey")
     if is_prod:
         public_name = "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY"
         names.extend([public_name, "PASSWORD_HASH_KEY"])
@@ -353,6 +355,7 @@ class DeploymentHookTests(unittest.TestCase):
             env[PREFIX + name] = f'@fictional-runner-content "{tier}"\r\n{name}\n'
         for name in row["referenceOnlySettings"]:
             env["APPSETTING_" + name] = f"@Microsoft.KeyVault(SecretUri=https://{row['keyVault']}.vault.azure.net/secrets/{name.replace('_', '-')}/)"
+        env[PREFIX + "IDENTITYAPIOPTIONS__TOTPKEY"] = base64.b64encode(bytes(range(32)) if tier == "test" else bytes(reversed(range(32)))).decode()
         private, public = self.signing_inputs[tier]
         env[PREFIX + "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY"] = private
         if tier == "test":
@@ -365,6 +368,24 @@ class DeploymentHookTests(unittest.TestCase):
             env[PREFIX + "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE"] = self.fixture_passcode
         return env
 
+    def test_only_canonical_delivered_key_passes_preflight_in_each_tier(self):
+        for tier in ("test", "prod"):
+            env = self.inputs(tier)
+            key = PREFIX + "IDENTITYAPIOPTIONS__TOTPKEY"
+            for bad in ("", "not base64", " " * 44, base64.b64encode(bytes(31)).decode(),
+                        base64.b64encode(bytes(32)).decode()):
+                self.invoke(env | {key: bad}, args="-ValidateOnly", success=False)
+                self.assertFalse(self.events.exists())
+            self.invoke(env, args="-ValidateOnly")
+            self.assertFalse(self.events.exists())
+            for legacy in ("APPSETTING_IdentityAPIOptions:EmailCodeKey", PREFIX + "IDENTITYAPIOPTIONS__EMAILCODEKEY"):
+                self.invoke(env | {legacy: "fixture-only"}, args="-ValidateOnly", success=False)
+                self.assertFalse(self.events.exists())
+            for mode in ("", "-Existing"):
+                self.invoke(env | {"FAIL": "legacy-totp"}, args=mode, success=False)
+                self.assertNotIn("write", self.events.read_text().splitlines())
+                self.assertNotIn("refresh", self.events.read_text().splitlines())
+
     def invoke(self, env, script="SetKeyVaultSecrets", args="", success=True):
         self.events.unlink(missing_ok=True)
         # Substitute only the polling delay. The hook still verifies real receipt comparisons.
@@ -376,7 +397,9 @@ class DeploymentHookTests(unittest.TestCase):
         # regression emits a synthetic value or PEM block.
         self.assertFalse(any(marker in output for marker in
                              ("fictional-runner-content", "fictional-provider-content",
-                              "fixture-only-", "-----BEGIN", "-----END")),
+                              "fixture-only-", "-----BEGIN", "-----END",
+                              base64.b64encode(bytes(range(32))).decode(),
+                              base64.b64encode(bytes(reversed(range(32)))).decode())),
                          "Hook emitted synthetic input or provider content.")
         self.assertEqual(success, run.returncode == 0, "Unexpected hook outcome.")
         return self.events.read_text().splitlines() if self.events.exists() else []

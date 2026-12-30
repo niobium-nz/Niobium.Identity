@@ -500,7 +500,7 @@ elif tool == "python3":
         elif phase != "cleanup":
             insist(package().read_bytes() == b"fictional selected archive bytes")
     elif args in (["scripts/profile_grants.py", "--reconcile"], ["scripts/profile_grants.py", "--verify"],
-                  ["scripts/email_registration.py", "--ensure-key"], ["scripts/email_registration.py", "--verify"],
+                  ["scripts/email_registration.py", "--verify"],
                   ["scripts/email_registration.py", "--check-test-route"]):
         if args[0] == "scripts/email_registration.py":
             insist(not projected())
@@ -563,7 +563,7 @@ else:
                 self.assertEqual(19 if refuse else 0, result.returncode, result.stderr)
                 expected = ["project-grants", "project-registration", "-ValidateOnly", "prepare", "package", "select"]
                 expected += ["provision", "profile_grants:--reconcile"] if provision else ["profile_grants:--verify", "-Existing"]
-                expected += ["email_registration:--ensure-key", "email_registration:--verify",
+                expected += ["email_registration:--verify",
                              "workflow-predeploy", "deploy", "complete"]
                 if tier == "test":
                     expected.append("email_registration:--check-test-route")

@@ -109,6 +109,24 @@ public sealed class TOTPKeyOptionsTests
     }
 
     [TestMethod]
+    public void FreshDeliveredKeyValidatesItsOwnProofNotOutstandingOldMaterial()
+    {
+        using var oldHost = KeyHost(null, FreshMaterial());
+        using var newHost = KeyHost(FreshMaterial(), null);
+        var previous = oldHost.Services.GetRequiredService<DeliveredLoginProofPolicy>();
+        var current = newHost.Services.GetRequiredService<DeliveredLoginProofPolicy>();
+        var login = new DeliveredLoginKey(Login.BuildPartitionKey(AuthenticationKind.Email, App.ToKey()),
+            Login.BuildRowKey("synthetic"));
+        var oldProof = previous.Establish(login, DateTimeOffset.UtcNow);
+        var freshProof = current.Establish(login, DateTimeOffset.UtcNow);
+        Assert.IsNotNull(oldProof);
+        Assert.IsNotNull(freshProof);
+        Assert.AreEqual(LoginLifecycleProof.Match, previous.Check(login, oldProof.OperationId, oldProof.Code, oldProof.ProtectedVerifier));
+        Assert.AreEqual(LoginLifecycleProof.Mismatch, current.Check(login, oldProof.OperationId, oldProof.Code, oldProof.ProtectedVerifier));
+        Assert.AreEqual(LoginLifecycleProof.Match, current.Check(login, freshProof.OperationId, freshProof.Code, freshProof.ProtectedVerifier));
+    }
+
+    [TestMethod]
     public async Task ConflictingBindingsFailStartupWithOnlyAFixedMessage()
     {
         string value = FreshMaterial();

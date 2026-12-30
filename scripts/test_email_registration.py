@@ -18,81 +18,19 @@ class EmailRegistrationTests(unittest.TestCase):
         self.assertNotRegex(workflow, r"(?:vars|secrets)\.EMAIL_REGISTRATION_")
         for name in ("AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID"):
             self.assertIn("vars." + name + " || secrets." + name, workflow)
+        self.assertNotIn("--ensure-key", workflow)
         for stage in ("test", "prod"):
             env = {"AZURE_ENV_NAME": stage}
-            values = registrations.settings(env)
-            self.assertEqual(2, len(values))
-            self.assertIn("niobiumidentity-kv-" + stage + ".", values[registrations.NAMES[1]])
-            self.assertIn("@Microsoft.KeyVault(", registrations.project(env))
-            with self.assertRaises(BoundaryError):
-                registrations.project(env | {"APPSETTING_IdentityAPIOptions:SelfRegistrationApps:1": "extra"})
-
-    def test_key_initialization_is_tier_scoped_private_and_does_not_rotate(self):
-        for stage, row in json.loads(POLICY.read_text()).items():
-            env = {"AZURE_ENV_NAME": stage, "AZURE_RESOURCE_GROUP": row["resourceGroup"],
-                   "CUSTOM_DOMAIN_NAME": row["publicHost"]}
-            for enabled in (True, False, None):
-                metadata = [{"name": registrations.KEY_NAME.lower(), "enabled": enabled}]
-                existing = Mock(return_value=Mock(returncode=0, stdout=json.dumps(metadata)))
-                if enabled:
-                    registrations.ensure_key(env, existing)
-                else:
-                    with self.assertRaises(BoundaryError):
-                        registrations.ensure_key(env, existing)
-                existing.assert_called_once()
-            with self.assertRaises(BoundaryError):
-                registrations.ensure_key(env, Mock(return_value=Mock(returncode=1)))
-
-            files = []
-            def initialize(args, **kwargs):
-                self.assertTrue(kwargs["capture_output"])
-                if "keyvault" in args:
-                    self.assertIn("niobiumidentity-kv-" + stage, args)
-                if "list" in args:
-                    return Mock(returncode=0, stdout="[]")
-                if "set" in args:
-                    path = Path(args[args.index("--file") + 1])
-                    files.append(path)
-                    self.assertEqual(0, path.stat().st_mode & 0o077)
-                    self.assertEqual(32, len(base64.b64decode(path.read_bytes(), validate=True)))
-                return Mock(returncode=0)
-            registrations.ensure_key(env, initialize)
-            self.assertEqual(1, len(files))
-            self.assertFalse(files[0].exists())
-
-    def test_verify_retries_a_stale_reference_even_with_an_existing_key_in_both_tiers(self):
-        for stage, row in json.loads(POLICY.read_text()).items():
-            env = {"AZURE_ENV_NAME": stage, "AZURE_RESOURCE_GROUP": row["resourceGroup"],
-                   "CUSTOM_DOMAIN_NAME": row["publicHost"]}
-
-            def check(states, refresh_ok=True):
-                statuses = iter(states)
-                actions = []
-                def run(args, **kwargs):
-                    self.assertTrue(kwargs["capture_output"])
-                    if "functionapp" in args:
-                        self.assertIn(row["functionApp"], args)
-                        return Mock(returncode=0, stdout="/subscriptions/id/sites/" + row["functionApp"])
-                    method = args[args.index("--method") + 1]
-                    actions.append(method)
-                    url = args[args.index("--uri") + 1]
-                    self.assertIn("/sites/" + row["functionApp"] + "/config/configreferences/appsettings/", url)
-                    if method == "post":
-                        self.assertIn("/refresh?", url)
-                        return Mock(returncode=0 if refresh_ok else 1)
-                    self.assertIn("/IDENTITYAPIOPTIONS__EMAILCODEKEY?", url)
-                    self.assertIn("properties.status", args)
-                    value = next(statuses, "SecretNotFound")
-                    return Mock(returncode=0 if value else 1, stdout=value)
-                registrations.verify_reference(env, run, Mock())
-                return actions
-
-            self.assertEqual(["get"], check(["Resolved"]))
-            self.assertEqual(["get", "post", "get", "get"], check(["SecretNotFound", "", "Resolved"]))
-            with self.assertRaises(BoundaryError):
-                check(["SecretNotFound"], refresh_ok=False)
-            with self.assertRaises(BoundaryError):
-                check(["SecretNotFound"])
+            self.assertEqual({registrations.LIMIT_SETTING: "30"}, registrations.settings(env))
+            key = "APPSETTING_KV_" + registrations.TOTP_SETTING
+            projection = registrations.project(env | {key: "fictional-not-a-real-key"})
+            self.assertEqual("APPSETTING_" + registrations.LIMIT_SETTING + "=30", projection)
+            self.assertNotIn("fictional", projection)
+            for name in ("APPSETTING_IdentityAPIOptions:SelfRegistrationApps:1",
+                         "APPSETTING_" + registrations.TOTP_SETTING, "APPSETTING_KV_IdentityAPIOptions:TOTPKey",
+                         "APPSETTING_" + registrations.LEGACY_SETTING, "APPSETTING_KV_" + registrations.LEGACY_SETTING):
+                with self.assertRaises(BoundaryError):
+                    registrations.project(env | {name: "fixture"})
 
     def test_only_test_checks_the_live_route_without_an_address_or_credentials(self):
         root = Path(__file__).resolve().parents[1]
@@ -140,38 +78,29 @@ class EmailRegistrationTests(unittest.TestCase):
             with self.assertRaises(BoundaryError):
                 registrations.check_test_route(env, Mock(return_value=invalid), wait)
 
-    def test_reader_rollout_rejects_early_shared_key_projection_and_stale_host_aliases(self):
-        for stage, row in json.loads(POLICY.read_text()).items():
-            env = {"AZURE_ENV_NAME": stage, "AZURE_RESOURCE_GROUP": row["resourceGroup"],
+    def test_verify_ignores_secret_values_and_refuses_missing_or_legacy_bindings(self):
+        for tier, row in json.loads(POLICY.read_text()).items():
+            env = {"AZURE_ENV_NAME": tier, "AZURE_RESOURCE_GROUP": row["resourceGroup"],
                    "CUSTOM_DOMAIN_NAME": row["publicHost"]}
-            for name in ("IDENTITYAPIOPTIONS__TOTPKEY", "IdentityAPIOptions:TOTPKey"):
-                for prefix in ("APPSETTING_", "APPSETTING_KV_"):
-                    with self.assertRaises(BoundaryError):
-                        registrations.project(env | {prefix + name: "synthetic"})
-                names = [*registrations.settings(env), name]
-                read = Mock(return_value=Mock(returncode=0, stdout=json.dumps(names)))
+            names = [registrations.LIMIT_SETTING, registrations.TOTP_SETTING]
+            ordinary = {"total":len(names), "names":names, "matchedLimit":[registrations.LIMIT_SETTING]}
+            ok = Mock(return_value=Mock(returncode=0, stdout=json.dumps(ordinary)))
+            registrations.verify(env, ok)
+            query = ok.call_args.args[0][-1]
+            self.assertNotIn(registrations.TOTP_SETTING, query)
+            self.assertNotIn(registrations.LEGACY_SETTING, query)
+            self.assertNotIn(".value", query)
+            self.assertIn("value=='30'", query)
+            for invalid in ({"names":names,"matchedLimit":[]}, {"names":names[0:1]},
+                            {"names":names[1:]}, {"names":names+[registrations.LEGACY_SETTING]},
+                            {"names":names+["IdentityAPIOptions:EmailCodeKey"]},
+                            {"names":names+["identityapioptions:totpkey"]},
+                            {"names":names+[registrations.LIMIT_PREFIX+"APPS__0"]},
+                            {"names":names+[None]}, {"unexpected":"fictional"}, {"total":3}, {"total":True}):
+                read=Mock(return_value=Mock(returncode=0, stdout=json.dumps(ordinary | invalid)))
                 with self.assertRaises(BoundaryError):
-                    registrations.verify(env, read)
+                    registrations.verify(env,read)
                 read.assert_called_once()
-                self.assertEqual("[].name", read.call_args.args[0][-1])
-
-    def test_reject_stale_registration_indexes_or_wrong_key(self):
-        row = json.loads(POLICY.read_text())["test"]
-        env = {"AZURE_ENV_NAME": "test", "AZURE_RESOURCE_GROUP": row["resourceGroup"],
-               "CUSTOM_DOMAIN_NAME": row["publicHost"]}
-        expected = registrations.settings(env)
-
-        def mock_read(command, **kwargs):
-            data = list(expected) if command[-1] == "[].name" else [dict(name=k, value=v) for k, v in expected.items()]
-            return Mock(returncode=0, stdout=json.dumps(data))
-
-        registrations.verify(env, mock_read)
-        expected[registrations.NAMES[1]] = "incorrect"
-        with self.assertRaises(BoundaryError):
-            registrations.verify(env, mock_read)
-        expected = registrations.settings(env) | {registrations.NAMES[0]+"APPS__0": str(uuid.uuid4())}
-        with self.assertRaises(BoundaryError):
-            registrations.verify(env, mock_read)
 
     def test_route_readiness_uses_bounded_longer_window_and_unchanged_outcomes(self):
         row = json.loads(POLICY.read_text())["test"]

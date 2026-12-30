@@ -182,7 +182,7 @@ APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY: ${{ secrets.APPSETTING_
 APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE: ${{ secrets.APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE }}
 ```
 
-Apply the same convention to the separate [TOTP setting transition](../email-registration.md#delivered-code-key-migration)
+The #49 source candidate also applies this convention to the separate [TOTP setting transition](../email-registration.md#delivered-code-key-migration)
 in each tier. New independent material is acceptable; the current reader
 requires equality if both setting names are present. No rotation machinery
 or existing-data migration is required.
@@ -235,13 +235,14 @@ The [deployment map](../../config/identity-profile-environments.json) and
 [Publish jobs](../../.github/workflows/azure-deploy.yml) now contain the #34
 candidate's intended source-name mapping. This is source-only until the
 reviewed release and effective reference checks qualify each tier. All
-five managed inputs use matching full GitHub environment secret and runner
-names; the temporary TEST reference-only mapping is empty.
+five #34 inputs use matching full GitHub environment secret and runner
+names. The layered #49 change adds one independent delivered-code key in each
+tier (4 TEST inputs, 3 PROD inputs); the TEST reference-only list is empty.
 
 | Tier | Inputs to the generic writer on each successful Publish | Other inputs |
 | --- | --- | --- |
-| TEST | `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY`, `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY`, `APPSETTING_KV_PASSWORD_HASH_KEY` | Same existing three target app-setting/vault-secret names. |
-| PROD | `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY` and `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE` | The signing public key remains an ordinary setting. This writer has no PROD password input. |
+| TEST | `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY`, `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY`, `APPSETTING_KV_PASSWORD_HASH_KEY`, `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY` | The three #34 targets keep their names. #49 uses one new delivered-code reference. |
+| PROD | `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY`, `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE`, `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY` | The signing public key remains an ordinary setting. This writer has no PROD password input. |
 
 Before this candidate, TEST verified three fixed references without
 writing them, and the PROD runner inputs used the older GitHub environment
@@ -249,8 +250,7 @@ secret names `APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY` and
 `APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE`. The
 candidate does not fall back to these older sources or to old TEST
 reference-only inputs when a new input is missing. Every managed write
-creates a new version even when supplied material is unchanged. Neither
-job changes the ownership of the [email key](../email-registration.md#operator-setup).
+creates a new version even when supplied material is unchanged. Unlike the #34-only candidate, #49 removes the old [email key](../email-registration.md#operator-setup) writer. It does not read or delete the legacy vault object.
 
 **Release prerequisites and rollback.** The owner has approved the
 configuration source change with fresh independent tier material permitted;
@@ -372,8 +372,9 @@ and [delivery process](../pr-approval-handoff.md). The later
 requires a separate handoff. Its [approved Publish mapping](../email-registration.md#delivered-code-key-migration)
 uses `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY` for both the GitHub
 environment secret and the runner variable. Each environment needs its own
-intended material. The current email key writer remains in place until that
-switch; do not activate mismatched overlapping settings.
+intended material. The old writer remains deployed until the tier is actually switched.
+The #49 source removes that writer and refuses any legacy binding before
+writing. Do not activate mismatched overlapping settings.
 Follow the [GitHub environment secret names](#github-environment-secret-names) for all new vault projections.
 
 Run the [hook tests](../../scripts/test_deployment_settings.py) and

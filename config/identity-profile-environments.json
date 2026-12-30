@@ -8,7 +8,8 @@
     "vaultSettings": [
       "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY",
       "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY",
-      "PASSWORD_HASH_KEY"
+      "PASSWORD_HASH_KEY",
+      "IDENTITYAPIOPTIONS__TOTPKEY"
     ],
     "referenceOnlySettings": []
   },
@@ -20,7 +21,8 @@
     "keyVault": "niobiumidentity-kv-prod",
     "vaultSettings": [
       "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY",
-      "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE"
+      "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE",
+      "IDENTITYAPIOPTIONS__TOTPKEY"
     ],
     "referenceOnlySettings": []
   }

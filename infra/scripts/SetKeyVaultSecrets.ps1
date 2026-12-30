@@ -30,6 +30,29 @@ foreach ($name in $row.vaultSettings) {
         throw "Missing, ambiguous or invalid deployment input for '$name'."
     }
 }
+# Match the existing delivered-code option contract before any resource
+# access. Do not log the value or pass it to another process.
+$totpName = 'IDENTITYAPIOPTIONS__TOTPKEY'
+$previousTotpName = 'IDENTITYAPIOPTIONS__EMAILCODEKEY'
+$totp = [Environment]::GetEnvironmentVariable("$prefix$totpName")
+if ($row.vaultSettings -cnotcontains $totpName -or $settingNames -contains "APPSETTING_$previousTotpName" -or
+    $settingNames -contains "$prefix$previousTotpName" -or $null -eq $totp -or $totp.Length -ne 44) {
+    throw 'Invalid delivered-code configuration.'
+}
+$decoded = $null
+try {
+    # FromBase64String uses a managed array; no Span interop is needed in PowerShell.
+    $decoded = [Convert]::FromBase64String($totp)
+    if ($decoded.Length -ne 32 -or [Convert]::ToBase64String($decoded) -cne $totp -or
+        @($decoded | Sort-Object -Unique).Count -lt 2) {
+        throw 'Invalid delivered-code configuration.'
+    }
+} catch {
+    throw 'Invalid delivered-code configuration.'
+} finally {
+    if ($null -ne $decoded) { [Array]::Clear($decoded, 0, $decoded.Length) }
+    $totp = $null
+}
 $vault = "https://$($row.keyVault).vault.azure.net/secrets"
 function Get-SettingReference($name) {
     return "@Microsoft.KeyVault(SecretUri=$vault/$($name.Replace('_', '-'))/)"
@@ -122,6 +145,12 @@ foreach ($name in ($bindings.names + $bindings.matched)) {
     if ($name -isnot [string] -or [string]::IsNullOrWhiteSpace($name)) {
         throw 'Invalid deployed app setting metadata.'
     }
+}
+# The compatible deployed readers reject conflicting aliases. Never start
+# any write when the old Function binding still exists, even if a current
+# name is also present. No old vault value or application record is read.
+if (@($bindings.names | Where-Object { $_.Replace(':', '__') -ieq $previousTotpName }).Count -ne 0) {
+    throw 'The legacy delivered-code setting is still present. Reconcile before publishing.'
 }
 foreach ($name in $requiredNames) {
     $aliases = @($bindings.names | Where-Object { $_.Replace(':', '__') -eq $name })

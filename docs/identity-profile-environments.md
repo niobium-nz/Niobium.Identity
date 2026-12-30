@@ -240,8 +240,11 @@ flowchart TD
    callers with a common audience and unauthorized writes.
 3. Coordinate shared TEST use. Inspect the [delivery triggers](pr-approval-handoff.md#deployment-triggers)
    and [project hooks](../azure.yaml). Provisioning can change settings,
-   references and role assignments. A code-only release still checks live
-   policy and can initialize a missing email key or refresh its reference.
+   references and role assignments. In the #49 candidate a code-only release
+   requires the correct preexisting bindings; it does not create an old email
+   key or migrate settings. Each Publish writes the supplied managed inputs
+   and refreshes the configured references. See [what the deployment can
+   verify](development/deployment-settings.md#failure-and-delivery-evidence).
 4. Verify the deployed TEST revision first. In an approved acceptance window
    use only dedicated synthetic callers, logical apps, Profile IDs and fixtures.
    Record sanitized read and denial results. Never probe a production customer,

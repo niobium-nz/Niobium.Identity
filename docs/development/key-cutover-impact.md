@@ -36,9 +36,9 @@ and [Profile repository](../../src/Niobium.Identity.API.Core/ProfileRepository.c
 | `Login`, future app-scoped delivered-code path (held, not current registered route) | `Credentials` JSON member `protectedVerifier` | The [representation](../../src/Niobium.Identity.API.Core/DeliveredCredentialRepresentation.cs) and [held lifecycle](../../src/Niobium.Identity.API.Core/TOTPLoginLifecycle.cs) use the versioned credential with the same delivered-code policy. Active verifiers from different material would no longer validate; request fresh proof through the new owning flow once admitted. Older row formats can be rejected by the held implementation; do not claim that every returning account can use it without first qualifying the actual new flow. |
 | Issued Identity assertions, not a Table field | Signature and matching verifier public key | [AuthenticationDomain](../../src/Niobium.Identity.API.Core/AuthenticationDomain.cs) issues the assertion using the shared token builder. A verifier configured only for a different signing pair rejects old assertions at validation. Users may need a new sign-in and consumers must use the matching public key. Separately issued consumer access/session tokens are a separate consumer-owned contract, not necessarily invalidated by this change. |
 
-The current checked-in deployment expects the legacy delivered-code setting
-`IDENTITYAPIOPTIONS__EMAILCODEKEY`; the target configuration is
-`IDENTITYAPIOPTIONS__TOTPKEY`. The [reader](../../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
+Deployments preceding #49 use the legacy Function setting
+`IDENTITYAPIOPTIONS__EMAILCODEKEY`; the #49 source candidate requires only
+`IDENTITYAPIOPTIONS__TOTPKEY`. This source change does not prove a tier has switched. The [reader](../../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
 requires equal values when both names are present; a mismatched overlap
 fails startup. The [proof policy](../../src/Niobium.Identity.API.Core/DeliveredLoginProofPolicy.cs)
 expects the configured 32-byte delivered-code value in Base64 form,
