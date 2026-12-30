@@ -132,6 +132,7 @@ function Confirm-LatestReceipt($name) {
         foreach ($item in $items) {
             if ($item -isnot [System.Collections.IDictionary] -or $item.id -isnot [string] -or
                 $item.id -notmatch $pattern -or $item.enabled -isnot [bool] -or
+                ($item.created -is [datetime] -and $item.created.Kind -eq [DateTimeKind]::Unspecified) -or
                 ($item.created -isnot [datetime] -and ($item.created -isnot [string] -or
                  $item.created -notmatch '^[0-9]{4}-[0-9]{2}-[0-9]{2}T.+(Z|[+-][0-9]{2}:[0-9]{2})$'))) { throw }
             $created = [DateTimeOffset]$item.created
@@ -160,6 +161,14 @@ foreach ($name in $requiredNames) {
             $reason = 'invalid status response'
             try { $result = $json | ConvertFrom-Json -AsHashtable -NoEnumerate }
             catch { $result = $null }
+            # Once any response supplies a version, require a Resolved exact
+            # match. A later omission cannot erase an earlier discrepancy.
+            if ($result -is [System.Collections.IDictionary]) {
+                $version = $result.version
+                if ($null -ne $version -and ($version -isnot [string] -or $version.Length -gt 0)) {
+                    $observedVersion = $true
+                }
+            }
             if ($result -is [System.Collections.IDictionary] -and $result.status -is [string]) {
                 $reason = 'reference unresolved'
                 if ($result.status -cin 'VaultNotFound', 'SecretNotFound', 'SecretVersionNotFound',
@@ -167,20 +176,16 @@ foreach ($name in $requiredNames) {
                     $reason = $result.status
                 }
                 if ($result.status -ceq 'Resolved') {
-                    $version = $result.version
                     $known = $version -is [string] -and $version -match '^[0-9a-f]{32}$'
                     if (-not $versions.ContainsKey($name) -or ($known -and $version -eq $versions[$name])) {
                         if ($known) { $reported++ }
                         break
                     }
-                    # An explicit stale or malformed version needs a later exact match.
-                    if (-not $observedVersion -and ($null -eq $version -or
-                        ($version -is [string] -and $version.Length -eq 0))) {
+                    if (-not $observedVersion) {
                         Confirm-LatestReceipt $name
                         $confirmedInVault++
                         break
                     }
-                    $observedVersion = $true
                     $reason = if ($known) { 'version mismatch' } else { 'active version unavailable' }
                 }
             }

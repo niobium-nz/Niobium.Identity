@@ -132,6 +132,9 @@ elif args[:3] == ["keyvault", "secret", "list-versions"]:
         latest["id"] = latest["id"].replace(row["keyVault"], "unexpected")
     if fail == "metadata-disabled":
         latest["enabled"] = False
+    if fail == "metadata-ambiguous":
+        prior["created"] = "2026-12-29T06:34:50"
+        latest["created"] = "2026-12-29T06:34:51"
     if fail == "metadata-malformed":
         prior["created"] = "fictional-provider-content"
     items = [latest, prior] if name == row["vaultSettings"][0] else [prior, latest]
@@ -159,6 +162,12 @@ elif args[:3] == ["rest", "--method", "get"]:
         active = "fictional-provider-content"
     if fail == "stale-then-missing":
         active = "e" * 32 if Path("events").read_text().count("verify") == 1 else None
+    if fail in ("unresolved-stale", "unresolved-bad", "unresolved-recover"):
+        if Path("events").read_text().count("verify") == 1:
+            status = "FetchTimedOut"
+            active = ["malformed"] if fail == "unresolved-bad" else "e" * 32
+        elif fail != "unresolved-recover":
+            active = None
     if fail == "wrong-type":
         active = [active]
     print(json.dumps({"status": status, "version": active}))
@@ -266,13 +275,22 @@ class DeploymentHookTests(unittest.TestCase):
             self.assertEqual(7, events.count("verify"))
             self.assertNotIn("metadata", events)
 
+    def test_unresolved_version_disagreement_requires_a_later_resolved_match(self):
+        for fail in ("unresolved-stale", "unresolved-bad"):
+            events = self.invoke(self.inputs("prod") | {"FAIL": fail}, args="-Existing", success=False)
+            self.assertEqual(7, events.count("verify"))
+            self.assertNotIn("metadata", events)
+        events = self.invoke(self.inputs("prod") | {"FAIL": "unresolved-recover"}, args="-Existing")
+        self.assertEqual(1 + len(MAP["prod"]["vaultSettings"]), events.count("verify"))
+        self.assertNotIn("metadata", events)
+
     def test_resolved_without_an_active_version_requires_the_newest_enabled_vault_receipt(self):
         for args in ("", "-Existing"):
             for fail in ("missing-version", "empty-version"):
                 events = self.invoke(self.inputs("prod") | {"FAIL": fail}, args=args)
                 self.assertEqual(["resolve"] * 2 + ["bindings", "write", "write", "refresh"] +
                                  ["verify", "metadata"] * 2, events)
-            for error in ("failure", "stale", "tie", "wrong-vault", "disabled", "malformed", "empty"):
+            for error in ("failure", "stale", "tie", "wrong-vault", "disabled", "malformed", "ambiguous", "empty"):
                 with self.subTest(args=args, error=error):
                     events = self.invoke(self.inputs("prod") | {"FAIL": "metadata-" + error}, args=args, success=False)
                     self.assertEqual(["refresh", "verify", "metadata"], events[-3:])
