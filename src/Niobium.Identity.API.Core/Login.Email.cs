@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Net.Mail;
 using System.Security.Cryptography;
-using System.Text;
 
 namespace Niobium.Identity.API;
 
@@ -56,9 +55,6 @@ internal partial class Login
         return original == normalizedRow ? null : original;
     }
 
-    private static string Digest(byte[] key, string value) =>
-        Convert.ToHexString(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(value)));
-
     internal string? Issue(byte[] key, DateTimeOffset now, bool inspectInTest)
     {
         if (!EmailChallengeConsumed && SentAt > now.AddMinutes(-1))
@@ -78,12 +74,9 @@ internal partial class Login
         AttemptsLeft = 5;
         string code = RandomNumberGenerator.GetInt32(100000000).ToString("D8", CultureInfo.InvariantCulture);
         TestEmailCode = inspectInTest ? code : String.Empty;
-        Proof = CodeDigest(key, code);
+        Proof = DeliveredCodeVerifier.Protect(key, new(PartitionKey, RowKey), Challenge, code);
         return code;
     }
-
-    private string CodeDigest(byte[] key, string code) =>
-        Digest(key, $"verify|{PartitionKey}|{RowKey}|{Challenge:N}|{code}");
 
     internal bool IsActive(Guid challenge, DateTimeOffset now) => challenge != Guid.Empty
         && Challenge == challenge && AttemptsLeft is > 0 and <= 5
@@ -91,8 +84,7 @@ internal partial class Login
 
     internal bool TryConsume(byte[] key, string code)
     {
-        bool matches = CryptographicOperations.FixedTimeEquals(
-            Encoding.ASCII.GetBytes(Proof), Encoding.ASCII.GetBytes(CodeDigest(key, code)));
+        bool matches = DeliveredCodeVerifier.Matches(key, new(PartitionKey, RowKey), Challenge, code, Proof);
         EmailChallengeConsumed = matches;
         AttemptsLeft = matches ? 0 : AttemptsLeft - 1;
         if (AttemptsLeft == 0)

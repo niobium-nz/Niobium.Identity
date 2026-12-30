@@ -41,6 +41,21 @@ namespace Niobium.Identity.API
             return $"{kind}|{app.Trim()}";
         }
 
+        internal static bool TryReadPartitionKey(string? partition, out AuthenticationKind kind, out Guid application)
+        {
+            kind = AuthenticationKind.Unknown;
+            application = default;
+            ReadOnlySpan<char> value = partition;
+            int separator = value.IndexOf('|');
+            if (separator <= 0 || !int.TryParse(value[..separator], NumberStyles.None, CultureInfo.InvariantCulture, out int number)
+                || !Guid.TryParse(value[(separator + 1)..], out Guid app) || app == Guid.Empty
+                || partition != BuildPartitionKey(number, app.ToKey()))
+                return false;
+            kind = (AuthenticationKind)number;
+            application = app;
+            return true;
+        }
+
         public static string BuildRowKey(string identity) => identity is null ? throw new ArgumentNullException(nameof(identity)) : identity.Trim();
 
         public string GetIdentity() => this.RowKey.Trim();
