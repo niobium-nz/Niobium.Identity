@@ -73,7 +73,7 @@ A successful challenge alone grants no authority to act for another user.
 
 | Setting or resource | Scope and purpose |
 | --- | --- |
-| `IDENTITYAPIOPTIONS__TOTPKEY` | The #49 candidate writes a supplied 32-byte key to the selected tier's vault and projects only its reference. Existing deployments still use the legacy setting until their coordinated switch. |
+| `IDENTITYAPIOPTIONS__TOTPKEY` | The #49 deployed workflow writes a supplied 32-byte key to the selected tier's vault and projects only its reference, replacing the legacy Function binding in both tiers. |
 | `Login` and `User` | The existing Identity tables for this tier. No consumer application needs direct Table permissions. |
 | Notification | [Identity infrastructure](../infra/notification-sender.bicep) grants each Function identity send access to its own tier’s `notifycommand` queue. [Check queue access](development/messaging-reuse.md#verify-access-to-the-existing-notification-queue) and [verify the template and sender](production-email-setup.md) before activation. |
 
@@ -95,7 +95,7 @@ See the [owner handoff](development/key-cutover-impact.md).
 
 [Issue #49](https://github.com/niobium-nz/Niobium.Identity/issues/49)
 separates the configuration rename from the coordinated login protocol
-change. The [options reader](../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
+change. The [31 December release](authentication/rollout-and-acceptance.md#signing-and-delivered-code-configuration-31-december-2026) qualified the new configuration in both tiers; the later login route and actual TEST mailbox delivery remain separate. The [options reader](../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
 accepts `TOTPKey` and temporarily accepts the deployed `EmailCodeKey`.
 Either name can supply the same 32-byte value. If both names are present,
 the values must be identical. Conflicting bindings stop startup with a
@@ -118,8 +118,8 @@ approval. Do not introduce one or key-rotation machinery here.
 Authenticator enrollment, password verification and assertion signing
 remain separate.
 
-1. Confirm that the compatibility reader is present in the target. The old
-   email deployment script uses `IDENTITYAPIOPTIONS__EMAILCODEKEY`. The
+1. Confirm that the compatibility reader is present in the target. The legacy
+   email deployment script used `IDENTITYAPIOPTIONS__EMAILCODEKEY`. The
    new [deployment hook](development/deployment-settings.md) is the sole
    writer of `IDENTITYAPIOPTIONS__TOTPKEY`; the registration script now
    checks setting names and the public rate limit only.
@@ -153,7 +153,10 @@ remain separate.
    passphrase. Do not remove it. Use the current [signing
    settings](development/deployment-settings.md#test-signing-and-password-settings).
    The [first TEST cutover](https://github.com/niobium-nz/Niobium.Identity/pull/75#issuecomment-8234882457)
-   records the observed failures. The hook then writes the configured
+   and [initial PROD refusal](https://github.com/niobium-nz/Niobium.Identity/pull/75#issuecomment-8242019671)
+   record the observed failures; the operator retired the one confirmed
+   obsolete Function setting, not the old vault secret, before the unchanged
+   reviewed production retry. The hook then writes the configured
    inputs, refreshes, and verifies each reference. Verify a fresh delivered
    proof using the authorized TEST fixture; source checks do not qualify a tier.
 4. Repeat configuration readback on the separately authorized PROD release;

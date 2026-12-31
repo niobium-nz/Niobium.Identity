@@ -100,6 +100,54 @@ Each record describes the checks performed for the named revision. Recheck
 the [deployment triggers](../pr-approval-handoff.md#deployment-triggers) and
 consumer workflows for any later rollout.
 
+<a id="signing-and-delivered-code-configuration-31-december-2026"></a>
+
+## Signing and delivered-code configuration · 31 December 2026
+
+The owner approved independent fresh signing material for each tier and the
+same encrypted RSA private-key/passphrase and ordinary public-key
+configuration shape in TEST and PROD. The [key impact handoff](../development/key-cutover-impact.md)
+requires neither previous-key continuity, rotation machinery nor existing-row
+migration. This dated release qualified configuration and the existing
+consumer path, not the held new login protocol.
+
+| Evidence | Exact revision and result |
+| --- | --- |
+| Identity source and reviewed deployment | [PR #75](https://github.com/niobium-nz/Niobium.Identity/pull/75), [fresh formal approval](https://github.com/niobium-nz/Niobium.Identity/pull/75#pullrequestreview-6569326083), merge `796ed51a676b051c80bae7268b777487b3265b75`. [Native verification](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52871458058) and PR TEST passed. [Reviewed main deployment, attempt 2](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52886813572/attempts/2): TEST and PROD publication and Notification sender assignment passed. |
+| Invoicing actual TEST | [Deployment 52877462645](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/52877462645), exact candidate `92b74e7a29977108f5bd7349d05b15fee19602b5`: candidate and independent main `6041b35a94384bb2188c74906f1fd3b59f67b300` suites each passed 143/143 (0 failures or skips), and protected Test deployment verified status succeeded. They obtain a fresh synthetic email proof using the existing path. |
+| Invoicing reviewed production | [PR #196](https://github.com/niobium-nz/Niobium.Invoicing/pull/196), [formal approval](https://github.com/niobium-nz/Niobium.Invoicing/pull/196#pullrequestreview-6569319576), squash merge `a936e3479476f553fab318302412f002d9ddbad9`. [PROD publish and the five designated read-only checks](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/52892797035) succeeded. |
+| Current reviewed-main read-only cross-service diagnostic | [TEST 52892878284](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/52892878284) and [PROD 52893603452](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/52893603452) both passed on reviewed diagnostic main `a936e3479476f553fab318302412f002d9ddbad9`, observing TEST candidate `92b74e7a` and production `a936e347`. Both reported matching direct public verifier/issuer and resolved Identity Key Vault references. The PROD check also passed the selected Notification sender and existing EmailVerification template. |
+
+The [initial PROD attempt](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52886813572/attempts/1)
+stopped after provisioning, before the first managed vault write, because
+the upstream Function App module retained the obsolete delivered-code
+setting. A failed deployment cannot establish the absence of setting changes.
+The operator followed the [documented initial-cutover procedure](../email-registration.md#delivered-code-key-migration)
+and retired only that Function binding. The unchanged reviewed retry
+succeeded. The old Invoicing diagnostic separately expected a TEST-only
+public-key vault reference; #196 removed that obsolete distinction,
+required both private-key and passphrase references in each tier, and
+checked equal direct public verifiers. Each corrected live diagnostic runs
+from reviewed main. The release order was Identity first, then the
+reviewed Invoicing consumer; source hashes and the exact candidate
+deployment were rechecked before merge.
+
+**Limits.** No production sign-in, real production message, inspection of
+protected key values or existing-data migration was used for this check.
+Readiness metadata does not prove the actual PROD token caller when its
+managed identity selector is absent, the version used by every running
+worker, or successful interactive PROD authentication. Both native TEST
+suites verified the existing email proof, not a positive deployed
+synthetic username/password login. That specific test remains under
+[#34](https://github.com/niobium-nz/Niobium.Identity/issues/34); no supported
+fresh password provisioning/reset path has been established. The
+separate [#49 TOTP configuration migration](https://github.com/niobium-nz/Niobium.Identity/issues/49)
+is complete. [#43](https://github.com/niobium-nz/Niobium.Identity/issues/43)
+and [#45](https://github.com/niobium-nz/Niobium.Identity/issues/45)–[#48](https://github.com/niobium-nz/Niobium.Identity/issues/48)
+still require reviewed consumer/route activation, independent TEST inbox
+receipt and new credential lifecycle acceptance. This dated evidence does
+not authorize additional credential changes or certify later releases.
+
 ## Original redesign dependency order
 
 ```mermaid
