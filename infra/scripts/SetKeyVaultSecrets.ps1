@@ -30,6 +30,29 @@ foreach ($name in $row.vaultSettings) {
         throw "Missing, ambiguous or invalid deployment input for '$name'."
     }
 }
+# Match the existing delivered-code option contract before any resource
+# access. Do not log the value or pass it to another process.
+$totpName = 'IDENTITYAPIOPTIONS__TOTPKEY'
+$previousTotpName = 'IDENTITYAPIOPTIONS__EMAILCODEKEY'
+$totp = [Environment]::GetEnvironmentVariable("$prefix$totpName")
+if ($row.vaultSettings -cnotcontains $totpName -or $settingNames -contains "APPSETTING_$previousTotpName" -or
+    $settingNames -contains "$prefix$previousTotpName" -or $null -eq $totp -or $totp.Length -ne 44) {
+    throw 'Invalid delivered-code configuration.'
+}
+$decoded = $null
+try {
+    # FromBase64String uses a managed array; no Span interop is needed in PowerShell.
+    $decoded = [Convert]::FromBase64String($totp)
+    if ($decoded.Length -ne 32 -or [Convert]::ToBase64String($decoded) -cne $totp -or
+        @($decoded | Sort-Object -Unique).Count -lt 2) {
+        throw 'Invalid delivered-code configuration.'
+    }
+} catch {
+    throw 'Invalid delivered-code configuration.'
+} finally {
+    if ($null -ne $decoded) { [Array]::Clear($decoded, 0, $decoded.Length) }
+    $totp = $null
+}
 $vault = "https://$($row.keyVault).vault.azure.net/secrets"
 function Get-SettingReference($name) {
     return "@Microsoft.KeyVault(SecretUri=$vault/$($name.Replace('_', '-'))/)"
@@ -48,6 +71,9 @@ foreach ($name in $row.referenceOnlySettings) {
         throw "Missing, ambiguous or invalid reference for '$name'."
     }
 }
+# The Identity-specific direct signing inputs must be usable and matching
+# before either validation-only success or the generic synchronization.
+& "$PSScriptRoot/AssertIdentitySigningInputs.ps1" -Stage $env:AZURE_ENV_NAME -SettingNames $settingNames
 if ($ValidateOnly) { return }
 
 # A skipped run has no fresh Bicep outputs. Use only its reviewed tier and
@@ -71,12 +97,20 @@ $null = Resolve-DeploymentResource $row.keyVault 'Microsoft.KeyVault/vaults' '20
 $references = "https://management.azure.com$siteId/config/configreferences/appsettings"
 
 # Match references and detect .NET aliases from the same snapshot, as in the
-# Table readback. Only names leave the CLI, including for mismatched settings.
+# Table readback. Names only for all ordinary/managed settings except the
+# narrowly filtered, bounded ordinary public verifier. It is captured
+# in this process for compatibility; no actual PEM is embedded in the query.
+# A numeric total also counts rows whose null/missing names are omitted by
+# JMESPath's name projection. The bounded counts must agree before writes.
 $conditions = foreach ($name in $requiredNames) {
     $reference = Get-SettingReference $name
     "(name=='$name' && value=='$reference')"
 }
-$query = "{names:[].name, matched:[?$($conditions -join ' || ')].name}"
+$bindingFields = @('total', 'names', 'matched', 'identityPublicKeys')
+$projection = @'
+, identityPublicKeys:[?name=='IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY' && type(value)=='string' && length(value)<=`16384` && contains(value,'-----BEGIN PUBLIC KEY-----') && contains(value,'-----END PUBLIC KEY-----') && !contains(value,'PRIVATE KEY')].value
+'@
+$query = "{total:length(@), names:[].name, matched:[?$($conditions -join ' || ')].name$projection}"
 $bindingsJson = az functionapp config appsettings list --subscription $subscription `
     --resource-group $row.resourceGroup --name $row.functionApp --only-show-errors --output json `
     --query $query 2>$null
@@ -85,15 +119,50 @@ try {
     $bindings = $bindingsJson | ConvertFrom-Json -AsHashtable -NoEnumerate
 }
 catch { throw 'Invalid deployed app setting metadata.' }
-if ($bindings -isnot [System.Collections.IDictionary] -or $bindings.names -isnot [array] -or
-    $bindings.matched -isnot [array] -or $bindings.matched.Count -ne $requiredNames.Count) {
+finally { $bindingsJson = $null }
+if ($bindings -isnot [System.Collections.IDictionary] -or
+    $bindings.names -isnot [array] -or $bindings.matched -isnot [array] -or
+    $bindings.matched.Count -ne $requiredNames.Count -or
+    ($bindings.total -isnot [int] -and $bindings.total -isnot [long]) -or
+    $bindings.total -lt 1 -or $bindings.total -gt 4096 -or
+    $bindings.total -ne $bindings.names.Count) {
     throw 'Invalid or incomplete deployed references. Reconcile before publishing.'
+}
+$observedBindingFields = @($bindings.GetEnumerator() | ForEach-Object { $_.Key })
+if ($observedBindingFields.Count -ne $bindingFields.Count) {
+    throw 'Invalid deployed app setting metadata.'
+}
+foreach ($field in $bindingFields) {
+    if ($observedBindingFields -cnotcontains $field) {
+        throw 'Invalid deployed app setting metadata.'
+    }
+}
+foreach ($name in ($bindings.names + $bindings.matched)) {
+    if ($name -isnot [string] -or [string]::IsNullOrWhiteSpace($name)) {
+        throw 'Invalid deployed app setting metadata.'
+    }
+}
+# The compatible deployed readers reject conflicting aliases. Never start
+# any write when the old Function binding still exists, even if a current
+# name is also present. No old vault value or application record is read.
+if (@($bindings.names | Where-Object { $_.Replace(':', '__') -ieq $previousTotpName }).Count -ne 0) {
+    throw 'The legacy delivered-code setting is still present. Reconcile before publishing.'
 }
 foreach ($name in $requiredNames) {
     $aliases = @($bindings.names | Where-Object { $_.Replace(':', '__') -eq $name })
     if ($aliases.Count -ne 1 -or $aliases[0] -cne $name -or $bindings.matched -cnotcontains $name) {
         throw "Missing, ambiguous or incorrect reference for '$name'. Reconcile before publishing."
     }
+}
+
+# Validate effective signing-mode bindings before the first managed write
+# on both provisioned and existing-resource paths. The same settings snapshot
+# is used; this does not establish independently deployed consumer trust.
+try {
+    & "$PSScriptRoot/AssertIdentitySigningBindings.ps1" -Stage $env:AZURE_ENV_NAME -Bindings $bindings
+}
+finally {
+    [void]$bindings.Remove('identityPublicKeys')
 }
 
 $versions = @{}

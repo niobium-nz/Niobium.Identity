@@ -1,11 +1,8 @@
 """Configure app-scoped verification without exposing key material."""
-import base64
 import http.client
 import json
 import os
-import secrets
 import subprocess
-import tempfile
 import sys
 import time
 import uuid
@@ -14,83 +11,29 @@ from check_identity_environment import BoundaryError, POLICY, check_plan, requir
 from identity_startup_diagnostics import (report_startup_aggregate, report_test_function_index,
     report_test_indexed_challenge_route, test_default_hostname, require_test_default_hostname)
 
-KEY_NAME = "EMAIL-VERIFICATION-KEY"
-NAMES = ("IDENTITYAPIOPTIONS__SELFREGISTRATION", "IDENTITYAPIOPTIONS__EMAILCODEKEY")
-# Until the generic writer is enabled, a second binding is deployment drift.
-# Inspect the new name only. Never include its value in the reference query.
-RESERVED_NAMES = (*NAMES, "IDENTITYAPIOPTIONS__TOTPKEY")
+# The generic vault hook is the sole owner of the delivered-code key. This
+# script has no need to read a key, initialize a vault secret or refresh a
+# reference. Keep its independent public registration-limit check.
+LIMIT_PREFIX = "IDENTITYAPIOPTIONS__SELFREGISTRATION"
+LIMIT_SETTING = LIMIT_PREFIX + "LIMITPERMINUTE"
+TOTP_SETTING = "IDENTITYAPIOPTIONS__TOTPKEY"
+LEGACY_SETTING = "IDENTITYAPIOPTIONS__EMAILCODEKEY"
+RESERVED_NAMES = (LIMIT_PREFIX, TOTP_SETTING, LEGACY_SETTING)
 
 
 def settings(env):
-    stage = env.get("AZURE_ENV_NAME")
-    require(stage in ("test", "prod"), "Missing Identity tier.")
-    return {
-        NAMES[0] + "LIMITPERMINUTE": "30",
-        NAMES[1]: f"@Microsoft.KeyVault(SecretUri=https://niobiumidentity-kv-{stage}.vault.azure.net/secrets/{KEY_NAME}/)",
-    }
+    require(env.get("AZURE_ENV_NAME") in ("test", "prod"), "Missing Identity tier.")
+    return {LIMIT_SETTING: "30"}
 
 
 def project(env):
     for key in env:
+        if key == "APPSETTING_KV_" + TOTP_SETTING:
+            continue
         field = key.upper().replace(":", "__")
-        require(not any(field.startswith(("APPSETTING_" + name, "APPSETTING_KV_" + name)) for name in RESERVED_NAMES),
-                "Unexpected email registration setting.")
+        require(not any(field.startswith(("APPSETTING_" + name, "APPSETTING_KV_" + name))
+                        for name in RESERVED_NAMES), "Unexpected registration setting.")
     return "\n".join(f"APPSETTING_{key}={value}" for key, value in settings(env).items())
-
-
-def ensure_key(env, run=subprocess.run):
-    # The environment's workflow serializes deployments. Check metadata only.
-    # Do not replace a disabled key or rotate outstanding codes during deploys.
-    policy = json.loads(POLICY.read_text())
-    stage = env["AZURE_ENV_NAME"]
-    require(stage in policy, "Unknown Identity tier.")
-    row = check_plan(stage, env, policy)
-    vault = f"niobiumidentity-kv-{stage}"
-    metadata = run(["az", "keyvault", "secret", "list", "--vault-name", vault, "--only-show-errors",
-                    "--query", "[].{name:name,enabled:attributes.enabled}", "-o", "json"],
-                   capture_output=True, check=False, timeout=90)
-    require(metadata.returncode == 0, "Could not verify verification key metadata.")
-    entries = json.loads(metadata.stdout)
-    require(isinstance(entries, list), "Invalid verification key metadata.")
-    found = [item["enabled"] for item in entries if item["name"].upper() == KEY_NAME]
-    if found:
-        require(len(found) == 1 and found[0] is True, "Verification key is disabled or ambiguous.")
-        return
-    with tempfile.NamedTemporaryFile() as key:
-        key.write(base64.b64encode(secrets.token_bytes(32)))
-        key.flush()
-        created = run(["az", "keyvault", "secret", "set", "--vault-name", vault, "--name", KEY_NAME,
-                       "--file", key.name, "--only-show-errors", "-o", "none"],
-                      capture_output=True, check=False, timeout=90)
-        require(created.returncode == 0, "Could not initialize the verification key.")
-
-
-def verify_reference(env, run=subprocess.run, pause=time.sleep):
-    # A prior deployment can fail after creating the key and before the host
-    # refreshes its cached reference. Check this even when the key already exists.
-    policy = json.loads(POLICY.read_text())
-    stage = env["AZURE_ENV_NAME"]
-    require(stage in policy, "Unknown Identity tier.")
-    row = check_plan(stage, env, policy)
-    resource = run(["az", "functionapp", "show", "-g", row["resourceGroup"], "-n", row["functionApp"],
-                    "--query", "id", "-o", "tsv", "--only-show-errors"],
-                   capture_output=True, text=True, check=False, timeout=60)
-    require(resource.returncode == 0 and resource.stdout.strip().startswith("/subscriptions/"),
-            "Could not locate Identity host.")
-    root = "https://management.azure.com" + resource.stdout.strip() + "/config/configreferences/appsettings"
-    for attempt in range(7):
-        status = run(["az", "rest", "--method", "get", "--uri", root + "/" + NAMES[1] + "?api-version=2022-09-01",
-                      "--query", "properties.status", "-o", "tsv", "--only-show-errors"],
-                     capture_output=True, text=True, check=False, timeout=30)
-        if status.returncode == 0 and status.stdout.strip() == "Resolved":
-            return
-        if attempt == 0:
-            refresh = run(["az", "rest", "--method", "post", "--uri", root + "/refresh?api-version=2022-03-01",
-                           "--only-show-errors", "-o", "none"], capture_output=True, check=False, timeout=90)
-            require(refresh.returncode == 0, "Could not refresh Identity references.")
-        if attempt < 6:
-            pause(5)
-    raise BoundaryError("The Identity host could not resolve its email verification key.")
 
 
 def verify(env, run=subprocess.run):
@@ -100,23 +43,24 @@ def verify(env, run=subprocess.run):
     row = check_plan(stage, env, policy)
     expected = settings(env)
 
-    def read(query):
-        result = run(["az", "functionapp", "config", "appsettings", "list",
-                      "--name", row["functionApp"], "--resource-group", row["resourceGroup"],
-                      "--only-show-errors", "--output", "json", "--query", query],
-                     capture_output=True, check=False, timeout=60)
-        require(result.returncode == 0, "Cannot verify email registration.")
-        values = json.loads(result.stdout)
-        require(isinstance(values, list), "Invalid email registration settings.")
-        return values
-
-    mismatch = "Email registration differs. Check this environment and rerun with force_provision."
-    names = [name for name in read("[].name") if name.upper().replace(":", "__").startswith(RESERVED_NAMES)]
-    require(sorted(names) == sorted(expected), mismatch)
-    if expected:
-        query = " || ".join(f"starts_with(name, '{prefix}')" for prefix in NAMES)
-        items = read("[?" + query + "].{name:name,value:value}")
-        require(len(items) == len(expected) and {i["name"]: i["value"] for i in items} == expected, mismatch)
+    # Restrict values to a boolean equality for the public integer limit.
+    # Neither old nor current delivered-code key (or reference) is read.
+    # The generic hook independently verifies the exact TOTP reference.
+    query = ("{total:length(@),names:[].name,matchedLimit:[?name=='" + LIMIT_SETTING
+             + "' && value=='" + expected[LIMIT_SETTING] + "'].name}")
+    result = run(["az", "functionapp", "config", "appsettings", "list",
+                  "--name", row["functionApp"], "--resource-group", row["resourceGroup"],
+                  "--only-show-errors", "--output", "json", "--query", query],
+                 capture_output=True, check=False, timeout=60)
+    mismatch = "Registration settings differ. Check this environment before publishing."
+    require(result.returncode == 0, mismatch)
+    snapshot = json.loads(result.stdout)
+    require(isinstance(snapshot, dict) and set(snapshot) == {"total", "names", "matchedLimit"}
+            and type(snapshot["total"]) is int and 1 <= snapshot["total"] <= 4096
+            and isinstance(snapshot["names"], list) and all(isinstance(n, str) and n for n in snapshot["names"])
+            and snapshot["total"] == len(snapshot["names"]) and snapshot["matchedLimit"] == [LIMIT_SETTING], mismatch)
+    names = [n for n in snapshot["names"] if n.upper().replace(":", "__").startswith(RESERVED_NAMES)]
+    require(sorted(names) == sorted([LIMIT_SETTING, TOTP_SETTING]), mismatch)
 
 
 def challenge_response(host, app, payload, *, prefix=""):
@@ -240,10 +184,7 @@ if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["--verify"]:
             verify(os.environ)
-            verify_reference(os.environ)
-            print("Verified the Identity host resolved its email verification key.")
-        elif sys.argv[1:] == ["--ensure-key"]:
-            ensure_key(os.environ)
+            print("Verified Identity registration limit and delivered-code setting names.")
         elif sys.argv[1:] == ["--check-test-route"]:
             check_test_route_with_startup(os.environ)
             print("Verified TEST email challenge routing for a new App ID without issuing a code.")

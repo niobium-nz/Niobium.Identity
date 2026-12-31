@@ -17,11 +17,22 @@ public sealed partial class TOTPLoginLifecycleTests
     private const string Version = "W/\"local-user-version\"";
     private static string UsernamePartition => Login.BuildPartitionKey(AuthenticationKind.Username, App.ToKey());
 
-    private static ServiceProvider IsolatedIssuer()
+    private static ServiceProvider IsolatedIssuer(bool compact = false, bool encrypted = false)
     {
         using RSA key = RSA.Create(2048);
+        const string passcode = "fixture-only-signing-passcode";
         string publicKey = key.ExportSubjectPublicKeyInfoPem();
-        string privateKey = key.ExportPkcs8PrivateKeyPem();
+        string privateKey = encrypted
+            ? key.ExportEncryptedPkcs8PrivateKeyPem(passcode,
+                new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 10000))
+            : key.ExportPkcs8PrivateKeyPem();
+        if (compact)
+        {
+            // Preserve exact PEM boundaries and remove only line breaks,
+            // matching the checked-in ordinary PROD public setting format.
+            publicKey = publicKey.Replace("\r", "", StringComparison.Ordinal).Replace("\n", "", StringComparison.Ordinal);
+            privateKey = privateKey.Replace("\r", "", StringComparison.Ordinal).Replace("\n", "", StringComparison.Ordinal);
+        }
         ServiceCollection services = new();
         services.AddIdentity(options =>
         {
@@ -29,6 +40,7 @@ public sealed partial class TOTPLoginLifecycleTests
             options.AccessTokenAudience = "local";
             options.IDTokenPublicKey = publicKey;
             options.IDTokenPrivateKey = privateKey;
+            options.IDTokenPrivateKeyPasscode = encrypted ? passcode : null;
         });
         return services.BuildServiceProvider();
     }
@@ -125,6 +137,30 @@ public sealed partial class TOTPLoginLifecycleTests
         fixture.Account = null;
         Assert.AreEqual(AppLoginCheckOutcome.Rejected, await fixture.Subject.ValidateBearerAsync(App, result.Assertion, default));
         CollectionAssert.AreEqual(new[] { "account", "account", "account" }, fixture.Calls);
+    }
+
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    public async Task IndependentSigningInputsRequireTheMatchingConsumerVerifier(bool compact, bool encrypted)
+    {
+        // Both services use their own ephemeral local pair, the same fictional
+        // authority and the normal shared assertion format. This is a configuration
+        // compatibility fixture, not a deployed key replacement or rotation flow.
+        using var previous = IsolatedIssuer();
+        using var candidate = IsolatedIssuer(compact, encrypted);
+        string assertion = await candidate.GetRequiredService<ITokenBuilder>()
+            .BuildAsync(App, Candidate.ToKey(), audience: App.ToString("D"));
+        PrincipalParser matching = candidate.GetRequiredService<PrincipalParser>();
+        PrincipalParser different = previous.GetRequiredService<PrincipalParser>();
+        var principal = await matching.ParseIdentityAssertionAsync(assertion, App.ToString("D"), default);
+        Assert.IsTrue(principal.Identity?.IsAuthenticated == true);
+        await Assert.ThrowsAsync<ApplicationException>(() =>
+            different.ParseIdentityAssertionAsync(assertion, App.ToString("D"), default));
+        await Assert.ThrowsAsync<ApplicationException>(() =>
+            matching.ParseIdentityAssertionAsync(assertion, OtherApp.ToString("D"), default));
     }
 
     [TestMethod]

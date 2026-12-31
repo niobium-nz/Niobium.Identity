@@ -73,19 +73,23 @@ A successful challenge alone grants no authority to act for another user.
 
 | Setting or resource | Scope and purpose |
 | --- | --- |
-| `EMAIL-VERIFICATION-KEY` | The deployment initializes a private, random 32-byte key in each tier's Key Vault when absent. Only its reference reaches the host settings. Existing keys are never rotated by deployment. |
+| `IDENTITYAPIOPTIONS__TOTPKEY` | The #49 candidate writes a supplied 32-byte key to the selected tier's vault and projects only its reference. Existing deployments still use the legacy setting until their coordinated switch. |
 | `Login` and `User` | The existing Identity tables for this tier. No consumer application needs direct Table permissions. |
 | Notification | [Identity infrastructure](../infra/notification-sender.bicep) grants each Function identity send access to its own tier’s `notifycommand` queue. [Check queue access](development/messaging-reuse.md#verify-access-to-the-existing-notification-queue) and [verify the template and sender](production-email-setup.md) before activation. |
 
 Use [the approved environment map](identity-profile-environments.md). Check Key Vault resolution and deploy the corresponding
-consumer. Adding a logical app requires no Identity deployment. The [settings check](../scripts/email_registration.py)
-rejects stale registrations, extra indexes and incorrect vault references.
-Before publishing either tier the deployment checks the host's reference
-status, refreshes an unresolved reference and waits for resolution. This
-also runs when the key already exists. Unresolved references stop deployment.
-The current writer does not replace existing material. If different material
-is activated in the reviewed key cutover, outstanding proofs made under the
-previous material no longer validate. See the [owner handoff](development/key-cutover-impact.md).
+consumer. Adding a logical app requires no Identity deployment.
+The [registration check](../scripts/email_registration.py) checks setting
+names and the public rate limit. The [generic vault hook](../infra/scripts/SetKeyVaultSecrets.ps1)
+checks the exact tier's references before any write, refreshes after writing
+the managed inputs and requires resolved references. If the host reports an
+active version, it must match the write receipt. If the host omits that
+version, the hook checks the unique latest enabled vault receipt instead;
+that fallback is not proof of the version in use by a running worker.
+The old deployed writer initialized `EMAIL-VERIFICATION-KEY` when absent;
+the new writer never reads or deletes it. If the supplied key differs,
+outstanding proofs made under the previous material no longer validate.
+See the [owner handoff](development/key-cutover-impact.md).
 
 ### Delivered-code key migration
 
@@ -114,42 +118,52 @@ approval. Do not introduce one or key-rotation machinery here.
 Authenticator enrollment, password verification and assertion signing
 remain separate.
 
-1. Deploy the compatibility reader with the current settings. The
-   [existing script](../scripts/email_registration.py) still supplies
-   `IDENTITYAPIOPTIONS__EMAILCODEKEY`, initializes the legacy vault
-   object when absent and checks the old setting inventory. Confirm
-   that the existing object is present before rollout. While the old
-   script is the sole writer, its input and host inventory checks reject
-   a premature `TOTPKey` setting by name, without reading its value.
-   The reader supports equal overlap for the later writer transition.
-2. The prior preserve-existing-material instruction has been superseded.
-   Have the authorized custodian supply each tier's intended independent
-   material in its own GitHub environment secret
-   `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY` for the reviewed change.
-   Newly generated material may be used. Do not enable conflicting old/new
-   values simultaneously. Outstanding proofs made under different material
-   will require fresh requests within the existing attempt and rate policy.
-   Key rotation and existing-data migration are out of scope; see the
-   [owner handoff](development/key-cutover-impact.md).
-3. In the subsequent deployment change, replace the old writer and its
-   inventory checks together. Include the [#34](https://github.com/niobium-nz/Niobium.Identity/issues/34)
-   placeholder and reference-refresh checks, including Publish runs that
-   skip provisioning. Use the same name for the GitHub environment secret
-   and the Publish variable in both TEST and PROD. Pass it through the
-   [shared deployment hook](development/deployment-settings.md).
+1. Confirm that the compatibility reader is present in the target. The old
+   email deployment script uses `IDENTITYAPIOPTIONS__EMAILCODEKEY`. The
+   new [deployment hook](development/deployment-settings.md) is the sole
+   writer of `IDENTITYAPIOPTIONS__TOTPKEY`; the registration script now
+   checks setting names and the public rate limit only.
+2. Before the reviewed deployment, supply independent, canonical Base64
+   encodings of 32-byte keys through the TEST and PROD GitHub environments.
+   Both map the same name into their own Publish job:
 
    ```yaml
    APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY: ${{ secrets.APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY }}
    ```
 
-   The hook writes `IDENTITYAPIOPTIONS--TOTPKEY` and generates the
-   reference for `IDENTITYAPIOPTIONS__TOTPKEY`. Verify host resolution
-   privately. A rollback with both names must satisfy the reader's equality
-   rule; do not assume that a rollback restores old proof validity.
-4. Remove the compatibility property in the reviewed transition when no
-   target depends on it. Deleting the old vault object or resetting stored
-   attempts is not part of this documentation or an implicit cutover task.
-   Do not claim cleanup or expiry of existing rows from a setting change.
+   Newly generated keys are acceptable. Never share a key between tiers.
+   Do not supply values in an issue or deployment log. The deployment must
+   reject absent or malformed inputs before any managed secret write.
+3. Provision the changed settings through the existing reviewed path in TEST
+   first: replace the old Function setting with the sole new reference to
+   `IDENTITYAPIOPTIONS--TOTPKEY`. A code-only Publish against the old
+   binding is not an initial cutover. Both Publish paths stop before managed
+   writes if a legacy alias remains, or if the new reference does not match
+   this tier. The web/site provisioning module retains existing app
+   settings by default. Removing a name from the Bicep input does **not**
+   remove it from an existing Function App. At the first cutover, check
+   the exact target's reference names and targets, without reading values.
+   Retire only the confirmed obsolete Function setting; do not delete its
+   vault secret or disable app-setting retention globally. A new reference
+   can report `SecretNotFound` until this hook creates the new target. Treat
+   the cutover as a maintenance interval, not evidence that login works.
+
+   The earlier, unencrypted TEST deployment rejected an empty passphrase
+   setting. Both tiers now require a reference for the matching encrypted-key
+   passphrase. Do not remove it. Use the current [signing
+   settings](development/deployment-settings.md#test-signing-and-password-settings).
+   The [first TEST cutover](https://github.com/niobium-nz/Niobium.Identity/pull/75#issuecomment-8234882457)
+   records the observed failures. The hook then writes the configured
+   inputs, refreshes, and verifies each reference. Verify a fresh delivered
+   proof using the authorized TEST fixture; source checks do not qualify a tier.
+4. Repeat configuration readback on the separately authorized PROD release;
+   do not send a real message as a smoke test. Do not enable conflicting
+   aliases. Different material invalidates older outstanding proofs; the
+   user must request a fresh code under the normal rate and attempt rules.
+   No rotation, legacy vault deletion or existing `Login`/`User` migration
+   is part of this change. Reverting source does not restore the former
+   material. Retiring the reader's compatibility alias is independent of
+   retiring the old deployment writer.
 
 ### TEST inspection
 

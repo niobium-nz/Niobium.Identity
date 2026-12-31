@@ -172,8 +172,8 @@ class IdentityEnvironmentTests(unittest.TestCase):
         self.assertEqual(["python3 scripts/profile_grants.py --reconcile", "else"], lines[provision+1:provision+3])
         self.assertEqual(["python3 scripts/profile_grants.py --verify",
                           "pwsh -NoProfile -File ./infra/scripts/SetKeyVaultSecrets.ps1 -Existing", "fi", 'unset "${!APPSETTING_KV_@}"',
-                          "python3 scripts/email_registration.py --ensure-key", "python3 scripts/email_registration.py --verify"],
-                         lines[deploy_case-6:deploy_case])
+                          "python3 scripts/email_registration.py --verify"],
+                         lines[deploy_case-5:deploy_case])
         named_deploy = lines.index('"$IDENTITY_SELECTED_PACKAGE_AZD" deploy niobiumidentity '
                                    '--from-package "$IDENTITY_SELECTED_PACKAGE_DIR/identity.zip" --no-prompt')
         self.assertNotIn("azd deploy --no-prompt", lines)
