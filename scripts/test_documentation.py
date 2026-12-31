@@ -120,6 +120,25 @@ class DocumentationTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIn("key-cutover", {r["id"] for r in context.lookup(self.routes, paths=[path])})
 
+    def test_dated_signing_cutover_evidence_remains_distinct_from_held_acceptance(self):
+        guide = self.docs["docs/authentication/rollout-and-acceptance.md"]
+        anchor = 'id="signing-and-delivered-code-configuration-31-december-2026"'
+        release = guide.split(anchor, 1)[1].split("## Original redesign dependency order", 1)[0]
+        for run in ("52871458058", "52886813572", "52877462645",
+                    "52892797035", "52892878284", "52893603452"):
+            with self.subTest(run=run):
+                self.assertIn(f"/actions/runs/{run}", release)
+        text = " ".join(release.split())
+        self.assertIn("143/143", text)
+        self.assertIn("five designated read-only checks", text)
+        self.assertIn("not a positive deployed synthetic username/password login", text)
+        self.assertIn("independent TEST inbox receipt", text)
+        self.assertIn("No production sign-in", text)
+        settings = self.docs["docs/development/deployment-settings.md"]
+        self.assertIn("4 TEST inputs, 3 PROD inputs in total", settings)
+        self.assertIn('id="remaining-rollout-work"', settings)
+        self.assertNotIn("three TEST writer inputs and two", settings)
+
     def test_selected_package_release_history(self):
         guide = self.docs["docs/development/build-and-test.md"]
         historical = guide.split("### Actual #55 normal main release", 1)[1]

@@ -236,9 +236,11 @@ also checks the staged ordinary inputs in both invented tiers with and
 without the held registration, resolves the typed broker only in the
 held fixture, preserves the descriptor-selected sender, and never starts
 the hosted process or calls a real sender. Separate fixture selectors
-demonstrate the independent configuration paths. These checks leave the
-coordinated client and key-setting transition, actual configuration release,
-writer/route activation and independent TEST mailbox receipt open. The
+demonstrate the independent configuration paths. These checks did not themselves qualify the actual configuration release.
+The [31 December release evidence](../authentication/rollout-and-acceptance.md#signing-and-delivered-code-configuration-31-december-2026)
+now qualifies the signing and delivered-code settings in both tiers.
+Coordinated client migration, writer/route activation and independent TEST
+mailbox receipt remain open. The
 [key-cutover requirements](key-cutover-impact.md) do not require preserving
 existing material or migrating existing data.
 

@@ -61,7 +61,7 @@ without either deployment prefix.
 
 ### TEST signing and password settings
 
-Use these names for the [#34 source change](https://github.com/niobium-nz/Niobium.Identity/issues/34).
+Use these names for the deployed [#34 signing and password configuration](https://github.com/niobium-nz/Niobium.Identity/issues/34); see the [dated release evidence](../authentication/rollout-and-acceptance.md#signing-and-delivered-code-configuration-31-december-2026).
 
 ```yaml
 APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY: ${{ vars.APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY }}
@@ -141,8 +141,9 @@ gh variable set IDENTITY_ASSERTION_PUBLIC_KEY --repo niobium-nz/Niobium.Invoicin
 Verify the environment names and the agreed public key distribution.
 Remove temporary files after the approved material is secured. Do not
 leave the only copy in temporary storage. Uploading a GitHub secret does
-not update a running Function App. The source change still needs review,
-deployment and an actual TEST sign-in.
+not update a running Function App. A subsequent configuration change
+needs the reviewed deployment and an actual TEST sign-in; the recorded
+31 December release is evidence only for that activation.
 
 ### PROD and shared TOTP settings
 
@@ -155,17 +156,18 @@ The current PROD configuration uses an encrypted private key and its
 passcode; an intended encrypted private key must have its matching
 passcode and corresponding verification public key. The owner does not
 require preserving the previous material for the coordinated change.
-The current source convention still uses an ordinary PROD verification
-public key and has no generic PROD password writer. Use the following
-target names for the two vault inputs; this documentation does not
-change or activate their mapping.
+The current workflow uses an ordinary verification public key in both
+tiers and has no generic PROD password writer. Use the same two signing
+vault inputs in the corresponding PROD environment. The difference in
+currently provisioned password credentials is a configuration fact, not
+a different signing implementation.
 
 ```yaml
 APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY: ${{ secrets.APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY }}
 APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE: ${{ secrets.APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE }}
 ```
 
-The #49 source candidate also applies this convention to the separate [TOTP setting transition](../email-registration.md#delivered-code-key-migration)
+The deployed #49 configuration applies this convention to the separate [TOTP setting transition](../email-registration.md#delivered-code-key-migration)
 in each tier. New independent material is acceptable; the current reader
 requires equality if both setting names are present. No rotation machinery
 or existing-data migration is required.
@@ -216,24 +218,25 @@ Ordinary settings still use the environment reader.
 
 The [deployment map](../../config/identity-profile-environments.json) and
 [Publish jobs](../../.github/workflows/azure-deploy.yml) now contain the #34
-candidate's intended source-name mapping. This is source-only until the
-reviewed release and effective reference checks qualify each tier. All
-five #34 vault inputs use matching full GitHub environment secret and runner
-names. The layered #49 change adds one independent delivered-code key in each
-tier (4 TEST inputs, 3 PROD inputs); the TEST reference-only list is empty.
+source-name mapping qualified by the [31 December release](../authentication/rollout-and-acceptance.md#signing-and-delivered-code-configuration-31-december-2026).
+Five #34 vault inputs across the two environments use matching full GitHub
+environment secret and runner names. #49 adds one independent delivered-code
+key in each tier (4 TEST inputs, 3 PROD inputs in total); the TEST
+reference-only list is empty. Both tiers project the public verifier through
+the same ordinary variable name.
 
 | Tier | Inputs to the generic writer on each successful Publish | Other inputs |
 | --- | --- | --- |
 | TEST | `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE`, `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY`, `APPSETTING_KV_PASSWORD_HASH_KEY`, `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY` | The public half comes from the matching GitHub `test` environment variable. #49 uses one new delivered-code reference. |
 | PROD | `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY`, `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE`, `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY` | The public half is an ordinary setting from the matching GitHub `prod` environment variable; it is not a vault writer input. There is no PROD password input. |
 
-Before this candidate, TEST verified three fixed references without
+Before the deployed cutover, TEST verified three fixed references without
 writing them, and the PROD runner inputs used the older GitHub environment
 secret names `APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY` and
 `APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE`. The
-candidate does not fall back to these older sources or to old TEST
+current workflow does not fall back to these older sources or to old TEST
 reference-only inputs when a new input is missing. Every managed write
-creates a new version even when supplied material is unchanged. Unlike the #34-only candidate, #49 removes the old [email key](../email-registration.md#operator-setup) writer. It does not read or delete the legacy vault object.
+creates a new version even when supplied material is unchanged. The integrated #49 migration removes the old [email key](../email-registration.md#operator-setup) writer. It does not read or delete the legacy vault object.
 
 **Release prerequisites and rollback.** The owner has approved the
 configuration source change with fresh independent tier material permitted;
@@ -340,25 +343,42 @@ as part of source-only work.
    cleanup. After a forced termination or interrupted standalone provision,
    check for a leftover backup and restore it before retrying.
 
-### Remaining rollout work
+<a id="remaining-rollout-work"></a>
 
-[Identity #34](https://github.com/niobium-nz/Niobium.Identity/issues/34) has
-the intended source-name candidate above: three TEST writer inputs and two
-matching-name PROD inputs. Activation, both-tier effective settings and
-consumer validation still require separate evidence. Confirm the intended
-values (not assumed equality with previous material) in each correct
-environment and exclude inherited GitHub defaults. Exercise deployed
-signing and password login separately with approved fixtures; old password
-verifiers and assertions can cease to match changed key material. The [owner handoff](key-cutover-impact.md) lists the affected fields; no existing-data migration is required. Follow the [environment boundary](../identity-profile-environments.md#rule-environment)
-and [delivery process](../pr-approval-handoff.md). The later
-[shared TOTP key change](https://github.com/niobium-nz/Niobium.Identity/issues/49)
-requires a separate handoff. Its [approved Publish mapping](../email-registration.md#delivered-code-key-migration)
-uses `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY` for both the GitHub
-environment secret and the runner variable. Each environment needs its own
-intended material. The old writer remains deployed until the tier is actually switched.
-The #49 source removes that writer and refuses any legacy binding before
-writing. Do not activate mismatched overlapping settings.
-Follow the [GitHub environment secret names](#github-environment-secret-names) for all new vault projections.
+### Release status and remaining rollout work
+
+[Identity #75](https://github.com/niobium-nz/Niobium.Identity/pull/75)
+and [Invoicing #196](https://github.com/niobium-nz/Niobium.Invoicing/pull/196)
+qualified the changed signing configuration in TEST and PROD. The
+[exact release evidence](../authentication/rollout-and-acceptance.md#signing-and-delivered-code-configuration-31-december-2026)
+distinguishes public-key equality, native vault verification, real TEST email
+sign-in through the existing consumer, and limited read-only PROD checks.
+The generic writer has four TEST and three PROD inputs, including the shared
+TOTP input in each tier. Future changes still require intended independent
+values, correct environment names, and the corresponding verifiers.
+
+[Identity #34](https://github.com/niobium-nz/Niobium.Identity/issues/34)
+has the signing configuration and deployed consumer evidence. The separate
+positive deployed synthetic username/password test remains open; the real
+TEST integration suite uses email proof. Although the supported local
+password tests pass and the TEST password key reference was qualified by
+the native release, a fresh deployed password fixture requires a legitimate
+provisioning path. The [owner handoff](key-cutover-impact.md) identifies
+the affected fields; do not recover existing credentials or change rows to
+manufacture acceptance.
+
+[The shared TOTP configuration migration](https://github.com/niobium-nz/Niobium.Identity/issues/49)
+is complete. Its [Publish mapping](../email-registration.md#delivered-code-key-migration)
+uses `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY` for both the environment
+secret and runner variable in each tier. The retired legacy Function
+binding is distinct from its old vault object. Preserve the refusal of any
+legacy binding before writes; the later shared login and delivery protocol
+work is a separate coordinated activation.
+
+Follow the [environment boundary](../identity-profile-environments.md#rule-environment),
+[delivery process](../pr-approval-handoff.md), and
+[GitHub environment secret names](#github-environment-secret-names) for every
+subsequent release. No existing-data migration or rotation system is required.
 
 Run the [hook tests](../../scripts/test_deployment_settings.py) and
 [Publish tests](../../scripts/test_identity_selected_package.py) with fictional
@@ -383,11 +403,10 @@ setup, not a key-rotation service or a migration of stored users.
    queued, running or eligible releases that could consume them. Obtain
    authorization for the exact replacement of each existing entry; GitHub
    cannot reveal the previous values. Staging does not itself deploy, but
-   a release could consume these inputs. Do not change the old names used by
-   current main, delete vault versions, or send private material in Git,
+   a release could consume these inputs. Do not change legacy secret names, delete vault versions, or send private material in Git,
    logs, or chat.
-2. **Prepare the public verifier.** Current main has a committed PROD
-   public key. The #34 source candidate instead maps a GitHub `prod`
+2. **Prepare the public verifier.** The legacy workflow had a committed
+   PROD key. Current main instead maps a GitHub `prod`
    **environment variable** named `APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY`
    directly into the ordinary Publish setting of the same name, without
    a literal fallback or Key Vault write. In repository Settings →
@@ -409,11 +428,13 @@ setup, not a key-rotation service or a migration of stored users.
    any path that retains Invoicing's configured fallback separately. A
    source default is not evidence of effective trust. No relying service
    needs the private key or passphrase.
-3. **Prove the match before switching.** Use the protected pre-write signing
-   check in its isolated, authorized validation-only mode to validate the
-   intended encrypted private key, passphrase and ordinary public half. Do
-   not open a PR or run full Publish merely for this check: after validation
-   succeeds those flows continue to provision or write vault values. An
+3. **Prove the match before switching.** Validate freshly prepared material
+   in the custodian's authorized isolated process; the reviewed pre-write
+   check validates the same private key, passphrase and ordinary public half
+   before managed writes in Publish. The workflow has no standalone
+   validation-only deployment dispatch. Do not open a PR or run full Publish
+   merely to validate inputs: success continues to provision or write vault
+   values. An
    independent check must match that same public
    half with each intended consumer verifier; compare the canonical public
    key bytes (or their SHA-256 fingerprints), not PEM whitespace or names.
