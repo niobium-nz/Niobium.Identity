@@ -20,7 +20,7 @@ class DeploymentContractTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/azure-deploy.yml").read_text()
         required = {
             "test": ["IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY",
-                     "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY", "PASSWORD_HASH_KEY", "IDENTITYAPIOPTIONS__TOTPKEY"],
+                     "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE", "PASSWORD_HASH_KEY", "IDENTITYAPIOPTIONS__TOTPKEY"],
             "prod": ["IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY",
                      "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE", "IDENTITYAPIOPTIONS__TOTPKEY"],
         }
@@ -37,7 +37,6 @@ class DeploymentContractTests(unittest.TestCase):
                         for name in expected]
             self.assertCountEqual(approved, mappings)
             if stage == "prod":
-                self.assertIn("APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY:", publish)
                 self.assertNotIn("APPSETTING_PASSWORD_HASH_KEY:", publish)
             self.assertNotIn("APPSETTING_IDENTITYSERVICEOPTIONS__ACCESSTOKENSECRET:", publish)
             self.assertNotIn("IDENTITYAPIOPTIONS__EMAILCODEKEY", publish)
@@ -55,21 +54,22 @@ class DeploymentContractTests(unittest.TestCase):
         bicep = (ROOT / "infra/function-app.bicep").read_text()
         self.assertIn("replace(substring(nextItem.name, 3), '_', '-')", bicep)
 
-    def test_only_prod_reads_the_designated_ordinary_public_verifier(self):
+    def test_both_tiers_read_the_designated_ordinary_public_verifier(self):
         workflow = (ROOT / ".github/workflows/azure-deploy.yml").read_text()
         test, prod = workflow.split("\n  prod:")
         name = "APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY"
         mapping = name + ": $" + "{{ vars." + name + " }}"
         self.assertIn("environment: 'prod'", prod)
-        self.assertNotIn("vars." + name, test)
+        self.assertIn("environment: 'test'", test)
         self.assertNotIn("-----BEGIN PUBLIC KEY-----", workflow)
         # Require exactly the ordinary environment-variable expression, with
         # no literal, previous-name, secret or code fallback for this setting.
-        prod_lines = [line.strip() for line in prod.splitlines() if line.strip().startswith(name + ":")]
-        self.assertEqual([mapping], prod_lines)
-        publish = prod.split("      - name: Publish\n", 1)[1].split("\n        run:", 1)[0]
-        self.assertIn(mapping, [line.strip() for line in publish.splitlines()])
-        self.assertNotIn("secrets." + name, prod)
+        for job in (test, prod):
+            lines = [line.strip() for line in job.splitlines() if line.strip().startswith(name + ":")]
+            self.assertEqual([mapping], lines)
+            publish = job.split("      - name: Publish\n", 1)[1].split("\n        run:", 1)[0]
+            self.assertIn(mapping, [line.strip() for line in publish.splitlines()])
+            self.assertNotIn("secrets." + name, job)
 
     def test_signing_preflight_precedes_hook_resource_lookup_and_managed_write(self):
         hook = (HOOKS / "SetKeyVaultSecrets.ps1").read_text()
@@ -94,7 +94,7 @@ class DeploymentContractTests(unittest.TestCase):
         self.assertIn("first.KeySize >= 2048 && second.KeySize >= 2048", helper)
         self.assertIn("MatchPublicKeys", binding_helper)
         self.assertIn("IDENTITYSERVICEOPTIONS__ACCESSTOKENSECRET", binding_helper)
-        self.assertIn("IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE", binding_helper)
+        self.assertNotIn("signer.ImportFromPem(privatePem)", helper)
         self.assertNotIn("az rest", binding_helper)
         self.assertNotIn("WriteAll", binding_helper)
         self.assertIn("name=='IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY' && type(value)=='string'", hook)
@@ -144,47 +144,46 @@ elif args[:4] == ["functionapp", "config", "appsettings", "list"]:
     names = row["vaultSettings"] + row["referenceOnlySettings"]
     conditions = [f"(name=='{n}' && value=='@Microsoft.KeyVault(SecretUri={vault}{n.replace('_','-')}/)')" for n in names]
     expected = "{total:length(@), names:[].name, matched:[?" + " || ".join(conditions) + "].name"
-    is_prod = e["AZURE_ENV_NAME"] == "prod"
-    if is_prod:
-        expected += (", identityPublicKeys:[?name=='IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY' && "
-                     "type(value)=='string' && length(value)<=`16384` && "
-                     "contains(value,'-----BEGIN PUBLIC KEY-----') && contains(value,'-----END PUBLIC KEY-----') && "
-                     "!contains(value,'PRIVATE KEY')].value")
+    expected += (", identityPublicKeys:[?name=='IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY' && "
+                 "type(value)=='string' && length(value)<=`16384` && "
+                 "contains(value,'-----BEGIN PUBLIC KEY-----') && contains(value,'-----END PUBLIC KEY-----') && "
+                 "!contains(value,'PRIVATE KEY')].value")
     assert opt("query").replace("\r", "").replace("\n", "") == expected + "}"
     event("bindings")
     matched = names[::-1]
     if fail == "legacy-totp":
         names.append("IdentityAPIOptions:EmailCodeKey")
-    if is_prod:
-        public_name = "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY"
-        names.extend([public_name, "PASSWORD_HASH_KEY"])
-        public_keys = [e["APPSETTING_" + public_name]]
-        if fail == "public-missing":
-            names.remove(public_name)
-            public_keys = []
-        elif fail == "public-duplicate":
-            names.append(public_name)
-        elif fail == "public-alias":
-            names.append(public_name.replace("__", ":").lower())
-        elif fail == "public-noncanonical":
-            names[names.index(public_name)] = public_name.lower()
-            public_keys = []
-        elif fail == "public-mismatch":
-            public_keys = [e["FIXTURE_OTHER_PUBLIC"]]
-        elif fail == "public-filtered":
-            public_keys = []
-        elif fail == "public-malformed":
-            public_keys = ["fixture-only-malformed"]
-        elif fail == "public-private-label":
-            public_keys = [e["APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY"]]
-        elif fail == "public-multiple":
-            public_keys = public_keys * 2
-        elif fail == "public-type":
-            public_keys = [False]
-        elif fail == "public-overbound":
-            public_keys = ["fixture-only-malformed" * 1000]
-        elif fail == "public-equivalent":
-            public_keys = [e["FIXTURE_PUBLIC_MULTILINE"]]
+    public_name = "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY"
+    names.append(public_name)
+    if e["AZURE_ENV_NAME"] == "prod":
+        names.append("PASSWORD_HASH_KEY")
+    public_keys = [e["APPSETTING_" + public_name]]
+    if fail == "public-missing":
+        names.remove(public_name)
+        public_keys = []
+    elif fail == "public-duplicate":
+        names.append(public_name)
+    elif fail == "public-alias":
+        names.append(public_name.replace("__", ":").lower())
+    elif fail == "public-noncanonical":
+        names[names.index(public_name)] = public_name.lower()
+        public_keys = []
+    elif fail == "public-mismatch":
+        public_keys = [e["FIXTURE_OTHER_PUBLIC"]]
+    elif fail == "public-filtered":
+        public_keys = []
+    elif fail == "public-malformed":
+        public_keys = ["fixture-only-malformed"]
+    elif fail == "public-private-label":
+        public_keys = [e["APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY"]]
+    elif fail == "public-multiple":
+        public_keys = public_keys * 2
+    elif fail == "public-type":
+        public_keys = [False]
+    elif fail == "public-overbound":
+        public_keys = ["fixture-only-malformed" * 1000]
+    elif fail == "public-equivalent":
+        public_keys = [e["FIXTURE_PUBLIC_MULTILINE"]]
     if fail == "symmetric":
         names.append("IDENTITYSERVICEOPTIONS__ACCESSTOKENSECRET")
     elif fail == "symmetric-alias":
@@ -234,8 +233,7 @@ elif args[:4] == ["functionapp", "config", "appsettings", "list"]:
         result["total"] = 4097
     elif fail == "total-zero":
         result["total"] = 0
-    if is_prod:
-        result["identityPublicKeys"] = public_keys
+    result["identityPublicKeys"] = public_keys
     if fail == "unexpected-field":
         result["unexpected"] = "fictional-provider-content"
     print(json.dumps(result, indent=2))
@@ -338,16 +336,19 @@ class DeploymentHookTests(unittest.TestCase):
             if run.returncode != 0:
                 raise RuntimeError("Synthetic signing inputs could not be prepared.")
             return run.stdout
+        cls.unencrypted_inputs = {}
         cls.signing_inputs = {}
         cls.weak_signing_inputs = {}
         for stage in ("test", "prod"):
-            for bits, destination in ((2048, cls.signing_inputs), (1024, cls.weak_signing_inputs)):
+            for bits, destination in ((3072, cls.signing_inputs), (1024, cls.weak_signing_inputs)):
                 private = openssl(["genpkey", "-algorithm", "RSA", "-pkeyopt", f"rsa_keygen_bits:{bits}"])
                 public = openssl(["pkey", "-pubout"], private)
-                if stage == "prod":
-                    private = openssl(["pkcs8", "-topk8", "-v2", "aes-256-cbc", "-passout",
-                                       "env:FIXTURE_SIGNING_PASSCODE"], private,
-                                      {"FIXTURE_SIGNING_PASSCODE": cls.fixture_passcode})
+                if destination is cls.signing_inputs:
+                    cls.unencrypted_inputs[stage] = private.decode("ascii")
+                private = openssl(["pkcs8", "-topk8", "-v2", "aes-256-cbc",
+                                   "-v2prf", "hmacWithSHA256", "-iter", "200000", "-passout",
+                                   "env:FIXTURE_SIGNING_PASSCODE"], private,
+                                  {"FIXTURE_SIGNING_PASSCODE": cls.fixture_passcode})
                 destination[stage] = (private.decode("ascii"), public.decode("ascii"))
 
     def setUp(self):
@@ -374,14 +375,11 @@ class DeploymentHookTests(unittest.TestCase):
         env[PREFIX + "IDENTITYAPIOPTIONS__TOTPKEY"] = base64.b64encode(bytes(range(32)) if tier == "test" else bytes(reversed(range(32)))).decode()
         private, public = self.signing_inputs[tier]
         env[PREFIX + "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY"] = private
-        if tier == "test":
-            env[PREFIX + "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY"] = public
-        else:
-            env["FIXTURE_OTHER_PUBLIC"] = self.signing_inputs["test"][1]
-            env["FIXTURE_PUBLIC_MULTILINE"] = public
-            # The current PROD ordinary public setting is a compact PEM.
-            env["APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY"] = "".join(public.splitlines())
-            env[PREFIX + "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE"] = self.fixture_passcode
+        env["FIXTURE_OTHER_PUBLIC"] = self.signing_inputs["prod" if tier == "test" else "test"][1]
+        env["FIXTURE_PUBLIC_MULTILINE"] = public
+        # The ordinary public setting is a compact PEM.
+        env["APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY"] = "".join(public.splitlines())
+        env[PREFIX + "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE"] = self.fixture_passcode
         return env
 
     def test_only_canonical_delivered_key_passes_preflight_in_each_tier(self):
@@ -464,22 +462,20 @@ class DeploymentHookTests(unittest.TestCase):
             common = ("symmetric", "symmetric-alias", "malformed-name", "unexpected-field",
                       "missing-name", "null-name", "total-mismatch", "total-missing",
                       "total-string", "total-fraction", "total-boolean", "total-overbound", "total-zero")
-            additional = (("deployed-test-passcode", "deployed-test-passcode-alias") if stage == "test" else
-                          ("public-missing", "public-duplicate", "public-alias", "public-noncanonical",
+            additional = ("deployed-test-passcode", "deployed-test-passcode-alias", "public-missing", "public-duplicate", "public-alias", "public-noncanonical",
                            "public-mismatch", "public-filtered", "public-malformed", "public-private-label",
-                           "public-multiple", "public-type", "public-overbound"))
+                           "public-multiple", "public-type", "public-overbound")
             for args in ("", "-Existing"):
                 for fail in common + additional:
                     with self.subTest(stage=stage, args=args, fail=fail):
                         events = self.invoke(self.inputs(stage) | {"FAIL": fail}, args=args, success=False)
                         self.assertEqual(["resolve", "resolve", "bindings"], events)
-                if stage == "prod":
-                    # Public verifier representation may differ (compact vs
-                    # multiline) as long as the actual configured pair matches.
-                    count = len(row["vaultSettings"])
-                    events = self.invoke(self.inputs(stage) | {"FAIL": "public-equivalent"}, args=args)
-                    self.assertEqual(["resolve"] * 2 + ["bindings"] + ["write"] * count +
-                                     ["refresh"] + ["verify"] * count, events)
+                # Public verifier representation may differ (compact vs
+                # multiline) as long as the actual configured pair matches.
+                count = len(row["vaultSettings"])
+                events = self.invoke(self.inputs(stage) | {"FAIL": "public-equivalent"}, args=args)
+                self.assertEqual(["resolve"] * 2 + ["bindings"] + ["write"] * count +
+                                 ["refresh"] + ["verify"] * count, events)
 
     def test_legacy_inputs_do_not_silently_satisfy_the_new_source_mapping(self):
         for stage, row in MAP.items():
@@ -540,7 +536,7 @@ class DeploymentHookTests(unittest.TestCase):
         for stage in MAP:
             private, public = self.signing_inputs[stage]
             private_name = PREFIX + "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY"
-            public_name = (PREFIX if stage == "test" else "APPSETTING_") + "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY"
+            public_name = "APPSETTING_" + "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY"
             for compact_public in (False, True):
                 for compact_private in (False, True):
                     inputs = self.inputs(stage)
@@ -556,7 +552,7 @@ class DeploymentHookTests(unittest.TestCase):
             env = self.inputs(stage)
             other = "prod" if stage == "test" else "test"
             other_private, other_public = self.signing_inputs[other]
-            public_name = (PREFIX if stage == "test" else "APPSETTING_") + "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY"
+            public_name = "APPSETTING_" + "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY"
             missing = env.copy()
             del missing[public_name]
             invalid = [
@@ -566,29 +562,27 @@ class DeploymentHookTests(unittest.TestCase):
                 ("duplicate-public-pem", env | {public_name: env[public_name] + env[public_name]}),
                 ("duplicate-private-pem", env | {private_name: env[private_name] + env[private_name]}),
                 ("extra-text", env | {public_name: env[public_name] + "unrelated fixture data"}),
-                ("wrong-private-form", env | {private_name: other_private}),
+                ("unencrypted-private-form", env | {private_name: self.unencrypted_inputs[stage]}),
                 ("malformed-private", env | {private_name: "fixture-only-malformed"}),
                 ("malformed-public", env | {public_name: "fixture-only-malformed"}),
                 ("public-colon-alias", env | {public_name.replace("__", ":"): env[public_name]}),
                 ("symmetric-mode", env | {"APPSETTING_IDENTITYSERVICEOPTIONS__ACCESSTOKENSECRET": "fixture-only-symmetric"}),
                 ("symmetric-alias", env | {"APPSETTING_identityserviceoptions:accesstokensecret": "fixture-only-symmetric"}),
             ]
-            if stage == "prod":
-                invalid.append(("incorrect-passcode", env | {passcode_name: "fixture-only-incorrect-passcode"}))
-            else:
-                invalid.append(("unexpected-ordinary-passcode",
+            invalid.append(("incorrect-passcode", env | {passcode_name: "fixture-only-incorrect-passcode"}))
+            invalid.append(("unexpected-ordinary-passcode",
                                 env | {"APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE": "fixture-only-passcode"}))
             for reason, inputs in invalid:
                 for args in ("-ValidateOnly", "-Existing", ""):
                     with self.subTest(stage=stage, reason=reason, args=args):
                         self.assertEqual([], self.invoke(inputs, args=args, success=False))
 
-    def test_matched_undersized_rsa_pairs_refuse_in_both_supported_formats(self):
+    def test_matched_undersized_rsa_pairs_refuse_in_both_tiers(self):
         for stage in MAP:
             inputs = self.inputs(stage)
             private, public = self.weak_signing_inputs[stage]
             inputs[PREFIX + "IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY"] = private
-            public_name = (PREFIX if stage == "test" else "APPSETTING_") + "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY"
+            public_name = "APPSETTING_" + "IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY"
             inputs[public_name] = public
             for args in ("-ValidateOnly", "-Existing", ""):
                 with self.subTest(stage=stage, args=args):

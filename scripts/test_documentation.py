@@ -80,8 +80,8 @@ class DocumentationTests(unittest.TestCase):
                  "IDENTITYAPIOPTIONS__TOTPKEY"]
         expected = ["APPSETTING_KV_" + field for field in names]
         mappings = re.findall(r"^ *(APPSETTING_KV_\w+): +\${{ secrets\.(\w+) }} *$", guide, re.M)
-        self.assertCountEqual([(name, name) for name in [*expected, expected[1]]], mappings)
-        self.assertCountEqual(expected[:3], re.findall(
+        self.assertCountEqual([(name, name) for name in [expected[1], expected[2], expected[3], expected[1], expected[3], expected[4]]], mappings)
+        self.assertCountEqual([expected[1], expected[3]], re.findall(
             r'^gh secret set (\w+) --repo "\$repo" --env test < "\$keydir/[^"]+"$', guide, re.M))
         self.assertIn("does not require preserving the previous material", " ".join(guide.split()))
         self.assertNotIn("Preserve the existing keys", guide)

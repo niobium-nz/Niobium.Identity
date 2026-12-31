@@ -139,9 +139,23 @@ remain separate.
    `IDENTITYAPIOPTIONS--TOTPKEY`. A code-only Publish against the old
    binding is not an initial cutover. Both Publish paths stop before managed
    writes if a legacy alias remains, or if the new reference does not match
-   this tier. The hook then writes the configured input, refreshes, and
-   verifies the reference using the evidence distinction above. Verify a fresh delivered proof
-   using the authorized TEST fixture; source checks do not qualify a tier.
+   this tier. The web/site provisioning module retains existing app
+   settings by default. Removing a name from the Bicep input does **not**
+   remove it from an existing Function App. At the first cutover, check
+   the exact target's reference names and targets, without reading values.
+   Retire only the confirmed obsolete Function setting; do not delete its
+   vault secret or disable app-setting retention globally. A new reference
+   can report `SecretNotFound` until this hook creates the new target. Treat
+   the cutover as a maintenance interval, not evidence that login works.
+
+   The earlier, unencrypted TEST deployment rejected an empty passphrase
+   setting. Both tiers now require a reference for the matching encrypted-key
+   passphrase. Do not remove it. Use the current [signing
+   settings](development/deployment-settings.md#test-signing-and-password-settings).
+   The [first TEST cutover](https://github.com/niobium-nz/Niobium.Identity/pull/75#issuecomment-8234882457)
+   records the observed failures. The hook then writes the configured
+   inputs, refreshes, and verifies each reference. Verify a fresh delivered
+   proof using the authorized TEST fixture; source checks do not qualify a tier.
 4. Repeat configuration readback on the separately authorized PROD release;
    do not send a real message as a smoke test. Do not enable conflicting
    aliases. Different material invalidates older outstanding proofs; the

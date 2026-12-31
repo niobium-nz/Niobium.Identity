@@ -12,9 +12,7 @@ $prefix = 'APPSETTING_KV_'
 # The direct signing configuration must be usable before this hook's
 # resource lookup or managed vault write. The workflow's Azure login
 # precedes invocation of this validation hook.
-# TEST supplies an unencrypted PKCS#8 private key and public key through the
-# generic writer; PROD supplies an encrypted PKCS#8 private key and passcode
-# while its public key remains an ordinary setting.
+# Both tiers use an encrypted PKCS#8 private key and passcode, and an ordinary public verifier.
 $publicName = 'IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY'
 $privateName = 'IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY'
 $passcodeName = 'IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE'
@@ -25,22 +23,8 @@ if ($SettingNames -contains "APPSETTING_$symmetricName" -or
     $SettingNames -contains "$prefix$symmetricName") {
     throw 'Invalid Identity signing configuration.'
 }
-if ($Stage -ceq 'test') {
-    $publicInput = "$prefix$publicName"
-    $encrypted = $false
-    # A second ordinary passcode setting would select incompatible import
-    # behavior even if the required unencrypted private key is correct.
-    if ($settingNames -contains "APPSETTING_$passcodeName") {
-        throw 'Invalid Identity signing configuration.'
-    }
-}
-elseif ($Stage -ceq 'prod') {
-    $publicInput = "APPSETTING_$publicName"
-    $encrypted = $true
-}
-else {
-    throw 'Invalid Identity signing configuration.'
-}
+if ($Stage -cnotin 'test', 'prod') { throw 'Invalid Identity signing configuration.' }
+$publicInput = "APPSETTING_$publicName"
 $publicAliases = @($settingNames | Where-Object { $_ -eq $publicInput })
 if ($publicAliases.Count -ne 1 -or $publicAliases[0] -cne $publicInput) {
     throw 'Invalid Identity signing configuration.'
@@ -94,11 +78,11 @@ public static class IdentitySigningInputPreflight
         return hasBody;
     }
 
-    public static bool Match(string publicPem, string privatePem, string passcode, bool encrypted)
+    public static bool Match(string publicPem, string privatePem, string passcode)
     {
         if (!IsSinglePem(publicPem, "PUBLIC KEY") ||
-            !IsSinglePem(privatePem, encrypted ? "ENCRYPTED PRIVATE KEY" : "PRIVATE KEY") ||
-            (encrypted ? String.IsNullOrWhiteSpace(passcode) : !String.IsNullOrEmpty(passcode)))
+            !IsSinglePem(privatePem, "ENCRYPTED PRIVATE KEY") ||
+            String.IsNullOrWhiteSpace(passcode))
             return false;
         try
         {
@@ -106,10 +90,7 @@ public static class IdentitySigningInputPreflight
             using (RSA verifier = RSA.Create())
             {
                 verifier.ImportFromPem(publicPem);
-                if (encrypted)
-                    signer.ImportFromEncryptedPem(privatePem, passcode);
-                else
-                    signer.ImportFromPem(privatePem);
+                signer.ImportFromEncryptedPem(privatePem, passcode);
                 return MatchingPublicComponents(signer, verifier);
             }
         }
@@ -143,12 +124,11 @@ public static class IdentitySigningInputPreflight
     }
 }
 '@
-    $passcode = if ($encrypted) { [Environment]::GetEnvironmentVariable("$prefix$passcodeName") } else { '' }
+    $passcode = [Environment]::GetEnvironmentVariable("$prefix$passcodeName")
     $matchingSigningInputs = [IdentitySigningInputPreflight]::Match(
         [Environment]::GetEnvironmentVariable($publicInput),
         [Environment]::GetEnvironmentVariable("$prefix$privateName"),
-        $passcode,
-        $encrypted)
+        $passcode)
 }
 catch {
     throw 'Identity signing configuration validation unavailable.'

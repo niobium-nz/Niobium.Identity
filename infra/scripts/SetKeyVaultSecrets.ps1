@@ -98,7 +98,7 @@ $references = "https://management.azure.com$siteId/config/configreferences/appse
 
 # Match references and detect .NET aliases from the same snapshot, as in the
 # Table readback. Names only for all ordinary/managed settings except the
-# narrowly filtered, bounded PROD ordinary public verifier. It is captured
+# narrowly filtered, bounded ordinary public verifier. It is captured
 # in this process for compatibility; no actual PEM is embedded in the query.
 # A numeric total also counts rows whose null/missing names are omitted by
 # JMESPath's name projection. The bounded counts must agree before writes.
@@ -106,14 +106,10 @@ $conditions = foreach ($name in $requiredNames) {
     $reference = Get-SettingReference $name
     "(name=='$name' && value=='$reference')"
 }
-$projection = ''
-$bindingFields = @('total', 'names', 'matched')
-if ($env:AZURE_ENV_NAME -ceq 'prod') {
-    $bindingFields += 'identityPublicKeys'
-    $projection = @'
+$bindingFields = @('total', 'names', 'matched', 'identityPublicKeys')
+$projection = @'
 , identityPublicKeys:[?name=='IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY' && type(value)=='string' && length(value)<=`16384` && contains(value,'-----BEGIN PUBLIC KEY-----') && contains(value,'-----END PUBLIC KEY-----') && !contains(value,'PRIVATE KEY')].value
 '@
-}
 $query = "{total:length(@), names:[].name, matched:[?$($conditions -join ' || ')].name$projection}"
 $bindingsJson = az functionapp config appsettings list --subscription $subscription `
     --resource-group $row.resourceGroup --name $row.functionApp --only-show-errors --output json `
@@ -166,9 +162,7 @@ try {
     & "$PSScriptRoot/AssertIdentitySigningBindings.ps1" -Stage $env:AZURE_ENV_NAME -Bindings $bindings
 }
 finally {
-    if ($env:AZURE_ENV_NAME -ceq 'prod') {
-        [void]$bindings.Remove('identityPublicKeys')
-    }
+    [void]$bindings.Remove('identityPublicKeys')
 }
 
 $versions = @{}

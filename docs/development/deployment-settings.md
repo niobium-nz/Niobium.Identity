@@ -64,22 +64,19 @@ without either deployment prefix.
 Use these names for the [#34 source change](https://github.com/niobium-nz/Niobium.Identity/issues/34).
 
 ```yaml
-APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY: ${{ secrets.APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY }}
+APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY: ${{ vars.APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY }}
+APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE: ${{ secrets.APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE }}
 APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY: ${{ secrets.APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY }}
 APPSETTING_KV_PASSWORD_HASH_KEY: ${{ secrets.APPSETTING_KV_PASSWORD_HASH_KEY }}
 ```
 
 | GitHub environment secret and Publish variable | Key Vault secret | Function App setting |
 | --- | --- | --- |
-| `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY` | `IDENTITYSERVICEOPTIONS--IDTOKENPUBLICKEY` | `IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY` |
+| `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE` | `IDENTITYSERVICEOPTIONS--IDTOKENPRIVATEKEYPASSCODE` | `IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE` |
 | `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY` | `IDENTITYSERVICEOPTIONS--IDTOKENPRIVATEKEY` | `IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY` |
 | `APPSETTING_KV_PASSWORD_HASH_KEY` | `PASSWORD-HASH-KEY` | `PASSWORD_HASH_KEY` |
 
-The signing private key and password hash key must stay private. The
-public key can be distributed to verifiers. Keep the TEST signing pair on the same deployment convention.
-TEST uses an unencrypted PKCS#8 RSA private key in PEM format, with no
-passcode setting. Derive the public key from that key in SubjectPublicKeyInfo
-PEM format. The [token builder](https://github.com/niobium-nz/Niobium/blob/152ec113e6c434f7e16af75e2411b016dd0d979f/Niobium.Platform.Identity/BearerTokenBuilder.cs#L57-L71)
+TEST and PROD use the same signing configuration: an encrypted RSA PKCS#8 private key, a separate passphrase, and an ordinary environment variable containing only the matching SubjectPublicKeyInfo public PEM. The key material and passphrase must be independent per tier. Test the same signing and verification code; never share a private key or passphrase with a verifier. The [token builder](https://github.com/niobium-nz/Niobium/blob/152ec113e6c434f7e16af75e2411b016dd0d979f/Niobium.Platform.Identity/BearerTokenBuilder.cs#L57-L71)
 and [verifier](https://github.com/niobium-nz/Niobium/blob/152ec113e6c434f7e16af75e2411b016dd0d979f/Niobium.Platform.Identity/PrincipalParser.cs#L12-L25)
 import the PEM directly. The [password handler](../../src/Niobium.Identity.API.Core/PasswordLoginRequestHandler.cs)
 uses the exact UTF-8 text of `PASSWORD_HASH_KEY`. Even a trailing newline
@@ -111,48 +108,34 @@ Keep the TOTP key separate. The existing generation example below is for
 the authorized custodian preparing the reviewed inputs, not a rotation
 procedure or permission to modify a running service.
 
-Run this in Bash with OpenSSL 3 on a trusted machine. It creates a 3072-bit
-signing pair and an independent 32-byte random value encoded as 64 hex
-characters. It writes private files outside the repository and prints only
-the directory path. Keep the working directory private.
+Run in Bash on the custodian's machine with a supported OpenSSL. This prepares only the TEST signing pair. Leave existing password and delivered-code settings unchanged.
 
 ```bash
 set +x
 set -euo pipefail
 umask 077
-keydir="$(mktemp -d "${TMPDIR:-/tmp}/niobium-identity.XXXXXXXX")"
-openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$keydir/private.pem"
-openssl pkey -in "$keydir/private.pem" -pubout -out "$keydir/public.pem"
-openssl rand -hex 32 | tr -d '\r\n' > "$keydir/password-hash-key"
-test "$(wc -c < "$keydir/password-hash-key")" -eq 64
+keydir="$(mktemp -d "$HOME/niobium-identity-test.XXXXXXXX")"
+openssl rand -hex 32 | tr -d '\r\n' > "$keydir/passphrase.txt"
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 |
+  openssl pkcs8 -topk8 -v2 aes-256-cbc -v2prf hmacWithSHA256 -iter 200000 \
+    -passout "file:$keydir/passphrase.txt" -out "$keydir/private.pem"
+openssl pkey -in "$keydir/private.pem" -passin "file:$keydir/passphrase.txt" -check -noout
+openssl pkey -in "$keydir/private.pem" -passin "file:$keydir/passphrase.txt" -pubout -out "$keydir/public.pem"
 printf 'Private working directory is %s\n' "$keydir"
 ```
 
 ### Supply the approved TEST inputs
 
-These commands create or **overwrite** the three GitHub environment
-entries. Set `keydir` to the private directory containing the approved
-fresh files under the names below. Supply them only for the reviewed
-configuration change; do not run these commands as part of documentation
-work. Run in Bash with an authorized GitHub CLI. Each upload is independent.
-Stop on any failure and reconcile all three inputs before changing Publish.
-
-GitHub CLI [trims trailing CR and LF on standard input](https://github.com/cli/cli/blob/trunk/pkg/cmd/secret/set/set.go).
-The PEM import accepts the final line with or without its line ending.
-The intended newly supplied password key text must arrive byte-for-byte
-as intended; that does not require copying the previous value. If the
-intended value requires trailing line breaks, use an approved transfer
-that preserves them.
+In the matching GitHub Actions TEST environments, set or overwrite only these four entries. Use the same public file unchanged in both repositories. Staging entries does not deploy; coordinate the reviewed source and intended signing inputs before allowing either workflow to run. If any command fails, stop and reconcile. Securely retain the encrypted private key and passphrase separately.
 
 ```bash
 set +x
 set -euo pipefail
 repo=niobium-nz/Niobium.Identity
-test -s "$keydir/private.pem" && test -s "$keydir/public.pem" || exit 1
-test "$(tail -c 1 "$keydir/password-hash-key" | tr -d '\r\n' | wc -c)" -eq 1
-gh secret set APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY --repo "$repo" --env test < "$keydir/public.pem"
 gh secret set APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY --repo "$repo" --env test < "$keydir/private.pem"
-gh secret set APPSETTING_KV_PASSWORD_HASH_KEY --repo "$repo" --env test < "$keydir/password-hash-key"
+gh secret set APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE --repo "$repo" --env test < "$keydir/passphrase.txt"
+gh variable set APPSETTING_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY --repo "$repo" --env test < "$keydir/public.pem"
+gh variable set IDENTITY_ASSERTION_PUBLIC_KEY --repo niobium-nz/Niobium.Invoicing --env test < "$keydir/public.pem"
 ```
 
 Verify the environment names and the agreed public key distribution.
@@ -235,13 +218,13 @@ The [deployment map](../../config/identity-profile-environments.json) and
 [Publish jobs](../../.github/workflows/azure-deploy.yml) now contain the #34
 candidate's intended source-name mapping. This is source-only until the
 reviewed release and effective reference checks qualify each tier. All
-five #34 inputs use matching full GitHub environment secret and runner
+five #34 vault inputs use matching full GitHub environment secret and runner
 names. The layered #49 change adds one independent delivered-code key in each
 tier (4 TEST inputs, 3 PROD inputs); the TEST reference-only list is empty.
 
 | Tier | Inputs to the generic writer on each successful Publish | Other inputs |
 | --- | --- | --- |
-| TEST | `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPUBLICKEY`, `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY`, `APPSETTING_KV_PASSWORD_HASH_KEY`, `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY` | The three #34 targets keep their names. #49 uses one new delivered-code reference. |
+| TEST | `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE`, `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY`, `APPSETTING_KV_PASSWORD_HASH_KEY`, `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY` | The public half comes from the matching GitHub `test` environment variable. #49 uses one new delivered-code reference. |
 | PROD | `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEY`, `APPSETTING_KV_IDENTITYSERVICEOPTIONS__IDTOKENPRIVATEKEYPASSCODE`, `APPSETTING_KV_IDENTITYAPIOPTIONS__TOTPKEY` | The public half is an ordinary setting from the matching GitHub `prod` environment variable; it is not a vault writer input. There is no PROD password input. |
 
 Before this candidate, TEST verified three fixed references without
@@ -270,7 +253,7 @@ signing configuration using the same built-in .NET PEM import APIs as
 the shared runtime and compares the matching public components. It accepts
 the expected single compact or multiline PEM, requires both RSA components
 to be at least 2048 bits for the runtime's RS256 signing, checks the
-matching encrypted private key/passcode in PROD, and refuses malformed
+matching encrypted private key/passcode in each tier, and refuses malformed
 or mismatched inputs and incompatible symmetric signing settings with
 fixed diagnostics. No key material is written to a file, command
 argument, or output by this preflight. This checks the intended direct
@@ -278,8 +261,8 @@ settings, not actual deployed worker or consumer trust readiness.
 The [effective-signing-binding check](../../infra/scripts/AssertIdentitySigningBindings.ps1)
 then checks the existing settings snapshot on provisioned and skipped-
 provisioning paths before the generic managed write. It refuses a deployed
-symmetric signing setting in either tier, an extra TEST private-key
-passcode setting, or missing/ambiguous/incompatible PROD direct public
+symmetric signing setting in either tier, duplicate passcode bindings,
+or missing/ambiguous/incompatible direct public
 settings. The generic vault writer retains its existing reference,
 placeholder, write, receipt and refresh responsibilities. The
 [synthetic signing fixture](../../src/Niobium.Identity.API.Core.Tests/InteractiveAppLoginTests.cs)
@@ -315,7 +298,7 @@ as part of source-only work.
 3. Both paths check the site and vault resource IDs, then compare each
    versionless binding with the expected vault and secret name. The same
    CLI query returns only the total row count, setting names and matched
-   reference names, except a single bounded, exact-name, string-typed PROD
+   reference names, except a single bounded, exact-name, string-typed
    ordinary public verifier candidate gated by the public PEM labels.
    The total must be an integer within the verifier's conservative 1–4096
    row range and equal the projected name count; a missing or null name
@@ -326,7 +309,7 @@ as part of source-only work.
    intended ordinary public setting, without embedding a key in the
    command, saving it, or emitting it in output. It discards the captured
    value after verification. Missing, duplicate, malformed or different
-   verifier data and incompatible symmetric or TEST passcode aliases
+   verifier data and incompatible symmetric or passcode aliases
    block the first managed write. A casing variant or a second spelling
    using `:` in place of `__` also blocks the first write. This is a
    point-in-time configured host check, not proof of active worker
