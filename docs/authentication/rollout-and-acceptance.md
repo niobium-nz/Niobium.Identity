@@ -42,6 +42,18 @@ callbacks and deployed origins before enabling the client.
 Record the exact revision, resolved packages, tier and scope of each check. Verify TEST with approved synthetic fixtures. Separate local behavior, live grants, delivery readiness and consumer acceptance. Use read-only production checks. Historical results apply only to the recorded release.
 <!-- /rule -->
 
+**Current acceptance scope (owner decision, 1 January 2027 NZDT).**
+Email sign-in is the supported positive deployed acceptance for this
+refactoring. New password enrollment/reset and positive deployed
+username/password proof are explicitly deferred under
+[#77](https://github.com/niobium-nz/Niobium.Identity/issues/77).
+That issue remains open; no password enrollment or deployed password
+test has been qualified by this decision. Existing authentication
+behavior and regression coverage are unchanged. Email acceptance must
+still include the required independent receipt and coordinated consumer
+rollout for the corrected delivery design. Existing-path email suites
+alone do not demonstrate those outcomes.
+
 ### Identity and framework
 
 1. Record the source revisions and resolved direct and transitive versions.
@@ -138,10 +150,13 @@ Readiness metadata does not prove the actual PROD token caller when its
 managed identity selector is absent, the version used by every running
 worker, or successful interactive PROD authentication. Both native TEST
 suites verified the existing email proof, not a positive deployed
-synthetic username/password login. That specific test remains under
-[#34](https://github.com/niobium-nz/Niobium.Identity/issues/34); no supported
-fresh password provisioning/reset path has been established. The
-separate [#49 TOTP configuration migration](https://github.com/niobium-nz/Niobium.Identity/issues/49)
+synthetic username/password login. The deployment-configuration scope of
+[#34](https://github.com/niobium-nz/Niobium.Identity/issues/34) is complete.
+No supported fresh password provisioning/reset path has been established;
+the owner subsequently deferred that capability and positive deployed
+password proof under [#77](https://github.com/niobium-nz/Niobium.Identity/issues/77).
+Email-only acceptance is the current scope, not a successful password
+test. The separate [#49 TOTP configuration migration](https://github.com/niobium-nz/Niobium.Identity/issues/49)
 is complete. [#43](https://github.com/niobium-nz/Niobium.Identity/issues/43)
 and [#45](https://github.com/niobium-nz/Niobium.Identity/issues/45)–[#48](https://github.com/niobium-nz/Niobium.Identity/issues/48)
 still require reviewed consumer/route activation, independent TEST inbox

@@ -20,6 +20,15 @@ requirement. Do not design rotation machinery or make existing-data
 migration a release prerequisite. The normal [deployment controls](deployment-settings.md)
 and [review and delivery process](../pr-approval-handoff.md) still apply.
 
+For the current refactoring the owner chose email-only positive deployed
+acceptance on 1 January 2027 NZDT. The first-password enrollment/reset
+capability and positive deployed password proof are deferred, not
+verified, in [#77](https://github.com/niobium-nz/Niobium.Identity/issues/77).
+This decision neither changes current authentication behavior nor
+requires resetting any account. The consequences for password logins
+below remain relevant to the operator; existing password regression
+coverage remains required.
+
 ## Affected tables and fields
 
 Source/schema inventory at main `86f6e4ac6481b2a96bb3603624ee8ffac6eccf29`.
