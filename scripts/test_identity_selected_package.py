@@ -119,6 +119,7 @@ class SelectedEvidenceTests(unittest.TestCase):
             evidence.BINARY: str(self.binary), "RUNNER_TEMP": str(self.runner),
             "AZURE_ENV_NAME": "test", "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_JOB": "test",
             "GITHUB_REF": "refs/heads/fictional-feature",
+            "GITHUB_REPOSITORY": "niobium-nz/Niobium.Identity", "GITHUB_SHA": "f" * 40,
         }
         self.revision = "f" * 40
 
@@ -141,7 +142,7 @@ class SelectedEvidenceTests(unittest.TestCase):
         p.parent.mkdir(parents=True, exist_ok=True)
         archive = self.state / evidence.PACKAGE
         with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
-            for name, value in entries() + ([] if retired is None else [(retired, b"fictional legacy descriptor")]):
+            for name, value in entries() + [(evidence.MARKER_NAME, (self.state / evidence.MARKER_NAME).read_bytes())] + ([] if retired is None else [(retired, b"fictional legacy descriptor")]):
                 member = zipfile.ZipInfo(name)
                 member.create_system = 3
                 member.compress_type = zipfile.ZIP_DEFLATED
@@ -273,6 +274,39 @@ class SelectedEvidenceTests(unittest.TestCase):
         with self.assertRaises((PublishError, OSError)):
             self.phase("service-predeploy")
         self.assertFalse((self.state / "service-predeploy.json").exists())
+
+    def test_receipt_requires_complete_exact_test_selection_and_cannot_be_repeated(self):
+        archive, _ = self.selected()
+        with self.assertRaises(PublishError):
+            evidence.export_deployment_receipt(self.root, self.env, binding=self.binding)
+        for phase in evidence.PHASES:
+            evidence.selected_phase(self.root, self.env, phase, binding=self.binding)
+        evidence.export_deployment_receipt(self.root, self.env, binding=self.binding)
+        receipt = evidence.read_record(Path(self.env["RUNNER_TEMP"]) / "identity-v2-deployment-receipt.json")
+        self.assertEqual({"contract", "tier", "source", "run", "attempt", "job", "service", "packageSha256", "releaseMarker"}, set(receipt))
+        self.assertEqual("test", receipt["tier"])
+        self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), receipt["packageSha256"])
+        expected = evidence.release_marker(self.binding(self.root, self.env), "test")
+        self.assertEqual(expected, receipt["releaseMarker"])
+        with self.assertRaises(PublishError):
+            evidence.export_deployment_receipt(self.root, self.env, binding=self.binding)
+
+    def test_marker_is_domain_bound_to_exact_source_run_attempt_job_and_tier(self):
+        context = self.binding(self.root, self.env)
+        expected = evidence.release_marker(context, "test")
+        for changed in ({"source": "a" * 40}, {"run": "124"}, {"attempt": "2"}):
+            self.assertNotEqual(expected, evidence.release_marker({**context, **changed}, "test"))
+        self.assertNotEqual(expected, evidence.release_marker({**context, "job": "prod"}, "prod"))
+        for changed in ({"source":"A"*40}, {"run":"01"}, {"attempt":1}, {"service":"other"}, {"job":"prod"}):
+            with self.assertRaises(ValueError):
+                evidence.release_marker({**context, **changed}, "test")
+
+    def test_marker_changed_after_prepare_refuses_before_package_selection(self):
+        self.prepare()
+        self.build_fictional()
+        (self.state / evidence.MARKER_NAME).write_bytes(b"0" * 64)
+        with self.assertRaises(PublishError):
+            evidence.selected_phase(self.root, self.env, "select", binding=self.binding)
 
     def test_binary_drift_refuses_after_initial_workflow_check(self):
         archive, projection = self.selected()
@@ -457,9 +491,13 @@ if tool == "azd":
         insist(not any(name.startswith("APPSETTING_KV_") for name in os.environ))
         path = package()
         insist(args == ["package", "niobiumidentity", "--output-path", str(path), "--no-prompt"] and not path.exists())
+        marker = path.with_name("identity-release.marker")
+        insist(os.environ.get("IDENTITY_RELEASE_MARKER_PATH") == str(marker)
+                and marker.read_bytes() == b"a" * 64)
         path.write_bytes(b"fictional selected archive bytes")
         record("package")
     elif args == ["provision", "--no-state", "--no-prompt"]:
+        insist("IDENTITY_RELEASE_MARKER_PATH" not in os.environ)
         insist(projected() == expected)
         record("provision")
         if os.environ.get("FIXTURE_REFUSE") == "provision":
@@ -467,6 +505,7 @@ if tool == "azd":
             pathlib.Path("infra/main.bicepparam.backup").write_text("original")
             raise SystemExit(19)
     elif args[:1] == ["deploy"]:
+        insist("IDENTITY_RELEASE_MARKER_PATH" not in os.environ)
         insist(not any(name.startswith("APPSETTING_KV_") for name in os.environ))
         path = package()
         insist(args == ["deploy", "niobiumidentity", "--from-package", str(path), "--no-prompt"]
@@ -498,7 +537,7 @@ elif tool == "python3":
         print("FICTIONAL_REGISTRATION=present")
     elif args[:1] == ["scripts/identity_selected_package.py"] and len(args) == 2:
         phase = args[1]
-        insist(phase in ("prepare", "select", "workflow-predeploy", "complete", "cleanup"))
+        insist(phase in ("prepare", "select", "workflow-predeploy", "complete", "export-deployment-receipt", "cleanup"))
         record(phase)
         if phase != "cleanup":
             insist(not projected())
@@ -508,11 +547,13 @@ elif tool == "python3":
                     and (tier != "prod" or os.environ["GITHUB_REF"] == "refs/heads/main"))
             if os.environ.get("FIXTURE_REFUSE") == phase:
                 raise SystemExit(19)
+            insist("IDENTITY_RELEASE_MARKER_PATH" not in os.environ)
+            package().with_name("identity-release.marker").write_bytes(b"a" * 64)
         elif phase != "cleanup":
             insist(package().read_bytes() == b"fictional selected archive bytes")
     elif args in (["scripts/profile_grants.py", "--reconcile"], ["scripts/profile_grants.py", "--verify"],
                   ["scripts/email_registration.py", "--verify"],
-                  ["scripts/email_registration.py", "--check-test-route"]):
+                  ["scripts/email_registration.py", "--check-test-route"], ["scripts/check_notification_sender.py", "test"]):
         if args[0] == "scripts/email_registration.py":
             insist(not projected())
         record(pathlib.Path(args[0]).stem + ":" + args[1])
@@ -577,7 +618,7 @@ else:
                 expected += ["email_registration:--verify",
                              "workflow-predeploy", "deploy", "complete"]
                 if tier == "test":
-                    expected.append("email_registration:--check-test-route")
+                    expected.extend(["email_registration:--check-test-route", "check_notification_sender:test", "export-deployment-receipt"])
                 failure_phase = "-ValidateOnly" if refuse == "missing-input" else refuse
                 if failure_phase:
                     expected = expected[:expected.index(failure_phase) + 1]

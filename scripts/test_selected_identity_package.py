@@ -82,6 +82,20 @@ class SelectedPackageTests(unittest.TestCase):
                     self.assertEqual(self.digest(path), self.check(path))
                     self.assertEqual(["selected.zip"], sorted(p.name for p in self.root.iterdir()))
 
+    def test_explicit_hosted_marker_required_and_exact_even_after_repinning(self):
+        from identity_release_receipt import MARKER_NAME
+        marker = "a" * 64
+        path = self.make(entries() + [(MARKER_NAME, marker.encode())])
+        self.assertEqual(self.digest(path), verify_package_v2(path, self.digest(path), marker))
+        with self.assertRaises(PublishError):
+            self.check(path)
+        for extra in ([], [(MARKER_NAME, b"b" * 64)], [(MARKER_NAME.upper(), marker.encode())],
+                      [("extra/" + MARKER_NAME, marker.encode())],
+                      [(MARKER_NAME, marker.encode()), ("extra/" + MARKER_NAME, marker.encode())]):
+            path = self.make(entries() + extra)
+            with self.assertRaises(PublishError):
+                verify_package_v2(path, self.digest(path), marker)
+
     def test_expected_sha_is_required_and_actual_bytes_cannot_change(self):
         path = self.make()
         digest = self.digest(path)

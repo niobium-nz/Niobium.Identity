@@ -101,7 +101,14 @@ class NotificationSenderTests(unittest.TestCase):
         self.assertIn("AzureWebJobsServiceBus__clientId: sharedManagedIdentity.outputs.clientId", app)
         jobs = (root / ".github/workflows/azure-deploy.yml").read_text().split("\n  prod:")
         for stage, job in zip(("test", "prod"), jobs, strict=True):
-            check = f"run: python3 scripts/check_notification_sender.py {stage}"
+            check = f"python3 scripts/check_notification_sender.py {stage}"
+            if stage == "test":
+                self.assertLess(job.index("python3 scripts/identity_selected_package.py complete"), job.index(check))
+                self.assertLess(job.index("python3 scripts/email_registration.py --check-test-route"), job.index(check))
+                self.assertLess(job.index(check), job.index("python3 scripts/identity_selected_package.py export-deployment-receipt"))
+            else:
+                self.assertIn("run: " + check, job)
+                self.assertNotIn("export-deployment-receipt", job)
             self.assertEqual(1, job.count("scripts/check_notification_sender.py"))
             self.assertLess(job.index("- name: Publish"), job.index(check))
             self.assertNotIn("APPSETTING_NOTIFICATIONQUEUEOPTIONS", job)

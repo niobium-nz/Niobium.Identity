@@ -167,7 +167,8 @@ class IdentityEnvironmentTests(unittest.TestCase):
                                     '--output-path "$IDENTITY_SELECTED_PACKAGE_DIR/identity.zip" --no-prompt')
         self.assertNotIn("azd package --no-prompt", lines)
         self.assertTrue(package_case < named_package < package_end)
-        self.assertEqual("python3 scripts/identity_selected_package.py prepare", lines[named_package - 1])
+        self.assertEqual("python3 scripts/identity_selected_package.py prepare", lines[named_package - 2])
+        self.assertEqual('export IDENTITY_RELEASE_MARKER_PATH="$IDENTITY_SELECTED_PACKAGE_DIR/identity-release.marker"', lines[named_package - 1])
         self.assertEqual("python3 scripts/identity_selected_package.py select", lines[named_package + 1])
         self.assertEqual(["python3 scripts/profile_grants.py --reconcile", "else"], lines[provision+1:provision+3])
         self.assertEqual(["python3 scripts/profile_grants.py --verify",

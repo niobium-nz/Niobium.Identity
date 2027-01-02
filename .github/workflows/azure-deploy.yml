@@ -129,6 +129,7 @@ jobs:
               (
                 unset "${!APPSETTING_KV_@}"
                 python3 scripts/identity_selected_package.py prepare
+                export IDENTITY_RELEASE_MARKER_PATH="$IDENTITY_SELECTED_PACKAGE_DIR/identity-release.marker"
                 "$IDENTITY_SELECTED_PACKAGE_AZD" package niobiumidentity --output-path "$IDENTITY_SELECTED_PACKAGE_DIR/identity.zip" --no-prompt
                 python3 scripts/identity_selected_package.py select
               )
@@ -161,10 +162,16 @@ jobs:
           esac
           if [[ "$AZURE_ENV_NAME" == "test" ]]; then
             python3 scripts/email_registration.py --check-test-route
+            python3 scripts/check_notification_sender.py test
+            python3 scripts/identity_selected_package.py export-deployment-receipt
           fi
       
-      - name: Verify the TEST Identity sender assignment on notifycommand
-        run: python3 scripts/check_notification_sender.py test
+      - name: Upload exact successful TEST deployment receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: identity-v2-deployment-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/identity-v2-deployment-receipt.json
+          if-no-files-found: error
 
   prod:
     if: github.ref == 'refs/heads/main'

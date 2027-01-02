@@ -29,6 +29,10 @@
     </None>
   </ItemGroup>
 
+  <ItemGroup Condition="'$(IDENTITY_RELEASE_MARKER_PATH)' != ''">
+    <None Include="$(IDENTITY_RELEASE_MARKER_PATH)" Link="identity-release.marker" TargetPath="identity-release.marker" CopyToPublishDirectory="Always" />
+  </ItemGroup>
+
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.Azure.Functions.Worker" Version="2.52.0" />

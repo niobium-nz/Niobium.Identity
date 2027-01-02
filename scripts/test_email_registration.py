@@ -51,7 +51,9 @@ class EmailRegistrationTests(unittest.TestCase):
         refusal = lines.index("*)", named+1, end)
         self.assertIn("exit 1", lines[refusal+1:end])
         self.assertEqual(['if [[ "$AZURE_ENV_NAME" == "test" ]]; then',
-                          "python3 scripts/email_registration.py --check-test-route", "fi"],
+                          "python3 scripts/email_registration.py --check-test-route",
+                          "python3 scripts/check_notification_sender.py test",
+                          "python3 scripts/identity_selected_package.py export-deployment-receipt", "fi"],
                          lines[end + 1:])
         self.assertEqual(workflow.count("--check-test-route"), 1)
         policy = json.loads(POLICY.read_text())

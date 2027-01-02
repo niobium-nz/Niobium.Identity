@@ -11,6 +11,8 @@ import unicodedata
 import zipfile
 import zlib
 
+from identity_release_receipt import MARKER_NAME, marker_valid
+
 from verify_functions_metadata import (
     ASSEMBLY, PublishError, require, require_canonical_fields, verify_current_http_functions,
 )
@@ -75,7 +77,7 @@ def verify_metadata(host, worker_data, functions):
 def verify_unconfigured_publish(directory):
     """CI-only check. An unconfigured developer build is not a deployment package."""
     require(directory.is_dir() and not directory.is_symlink(), DESCRIPTOR_ERROR)
-    require(all(child.name.casefold() not in RETIRED_DESCRIPTORS for child in directory.iterdir()), DESCRIPTOR_ERROR)
+    require(all(child.name.casefold() not in RETIRED_DESCRIPTORS | {MARKER_NAME} for child in directory.iterdir()), DESCRIPTOR_ERROR)
     verify_directory_metadata(directory)
 
 
@@ -275,7 +277,7 @@ def read_member(file, info, data_offset, maximum):
     return raw
 
 
-def verify_package_v2(path, expected_sha256):
+def verify_package_v2(path, expected_sha256, expected_marker=None):
     """Exact descriptor-free selected ZIP; never infer v2 from missing data."""
     require(isinstance(expected_sha256, str) and len(expected_sha256) == 64
             and all(c in "0123456789abcdef" for c in expected_sha256), ZIP_ERROR)
@@ -285,6 +287,17 @@ def verify_package_v2(path, expected_sha256):
         with zipfile.ZipFile(file, "r", allowZip64=False) as package:
             entries, data_offsets = package_members(file, package, central_count, central_offset)
             require(entries[ASSEMBLY].file_size > 0, ZIP_ERROR)
+            # A hosted marker must be exact and unique at the package root;
+            # reject alias/nested copies, even when the outer ZIP is repinned.
+            marker_names = [info.filename for info in package.infolist()
+                            if any(part.casefold() == MARKER_NAME for part in info.filename.rstrip("/").split("/"))]
+            if expected_marker is None:
+                require(not marker_names, ZIP_ERROR)
+            else:
+                require(marker_valid(expected_marker) and marker_names == [MARKER_NAME]
+                        and MARKER_NAME in entries
+                        and read_member(file, entries[MARKER_NAME], data_offsets[MARKER_NAME], 64)
+                        == expected_marker.encode("ascii"), ZIP_ERROR)
             verify_metadata(*(decode_json(read_member(file, entries[name], data_offsets[name], MAX_METADATA_BYTES))
                               for name in ("host.json", "worker.config.json", "functions.metadata")))
         require(sha256_file(file, size) == expected_sha256, ZIP_ERROR)
@@ -299,6 +312,9 @@ def main():
         elif len(sys.argv) == 4 and sys.argv[1] == "--package-v2":
             digest = verify_package_v2(Path(sys.argv[2]), sys.argv[3])
             print("Verified selected Identity v2 package SHA256 " + digest + " and descriptor-free worker/three HTTP trigger contracts.")
+        elif len(sys.argv) == 5 and sys.argv[1] == "--package-v2-with-marker":
+            digest = verify_package_v2(Path(sys.argv[2]), sys.argv[3], sys.argv[4])
+            print("Verified selected Identity v2 package SHA256 " + digest + " with exact independently expected opaque marker.")
         else:
             require(False)
     except PublishError as exc:

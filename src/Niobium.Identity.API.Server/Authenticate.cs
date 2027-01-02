@@ -10,6 +10,10 @@ namespace Niobium.Identity.API.Server
         public async Task<IActionResult> RunAsync(
             [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "applications/{application:guid}/auth")]
             HttpRequest req, Guid application,
-            CancellationToken cancellationToken) => await authenticator.AuthenticateAsync(req, application, cancellationToken);
+            CancellationToken cancellationToken)
+        {
+            ReleaseMarker.Apply(req.HttpContext.Response);
+            return await authenticator.AuthenticateAsync(req, application, cancellationToken);
+        }
     }
 }

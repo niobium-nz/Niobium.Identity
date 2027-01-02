@@ -11,6 +11,8 @@ import sys
 import zipfile
 import zlib
 
+from identity_release_receipt import MARKER_NAME, RECEIPT, marker as release_marker
+
 from verify_identity_publish import (
     MAX_PACKAGE_BYTES, PublishError,
     decode_json, file_epoch, held_regular, require, sha256_file, verify_package_v2,
@@ -235,6 +237,15 @@ def prepare(root, env, *, binding=run_binding, probe=probe_cli):
           and absent(state / PACKAGE) and absent(state / "prepared.json"))
     context = {"contract": CONTRACT, "binding": binding(root, env), "tier": tier, "directory": directory, "state": str(state),
                "binary": str(binary), "binaryIdentity": before, "version": VERSION, "commit": COMMIT}
+    marker_path = state / MARKER_NAME
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    with os.fdopen(os.open(marker_path, flags, 0o600), "wb") as file:
+        # Nonsecret marker is readable by the packaged worker; its input
+        # remains under the exact 0700 owner-private state directory.
+        os.fchmod(file.fileno(), 0o644)
+        file.write(release_marker(context["binding"], context["tier"]).encode("ascii"))
+    check(identity(marker_path, 64, 0o644, owner=True)["sha256"] ==
+          hashlib.sha256(release_marker(context["binding"], context["tier"]).encode("ascii")).hexdigest())
     write_record(state / "prepared.json", context)
     write_record(marker, context)
     print(f"Identity selected package CLI {VERSION} commit {COMMIT}, SHA256 {before['sha256']}; required flags verified.")
@@ -265,15 +276,19 @@ def selection_for(root, state, context, existing=None):
     server = root / RETIRED_PROJECTION
     check(absent(server) and (not server.parent.exists() or all(
         entry.name.casefold() not in (server.name.casefold(), RETIRED_RUNTIME) for entry in server.parent.iterdir())))
+    release = release_marker(context["binding"], context["tier"])
+    check(identity(state / MARKER_NAME, 64, 0o644, owner=True)["sha256"] ==
+          hashlib.sha256(release.encode("ascii")).hexdigest())
     selected = {
         "contract": CONTRACT,
+        "releaseMarker": release,
         "contextSha256": hashlib.sha256(canonical(context)).hexdigest(),
         "package": identity(package, MAX_PACKAGE_BYTES, owner=True),
     }
     check(not stat.S_IMODE(selected["package"]["epoch"][2]) & 0o022)
     if existing is not None:
         check(selected == existing)
-    verify_package_v2(package, selected["package"]["sha256"])
+    verify_package_v2(package, selected["package"]["sha256"], release)
     check(identity(package, MAX_PACKAGE_BYTES, owner=True) == selected["package"])
     return selected
 
@@ -308,6 +323,24 @@ def selected_phase(root, env, action, *, binding=run_binding):
           f"selection receipt SHA256 {phase_record['selectionSha256']}.")
 
 
+def export_deployment_receipt(root, env, *, binding=run_binding):
+    # Only the exact owning TEST workflow can export a categorical receipt
+    # after the existing successful package phase and workflow checks.
+    state, context = context_for(root, env, binding=binding)
+    check(context["tier"] == "test" and env.get("GITHUB_REPOSITORY") == "niobium-nz/Niobium.Identity"
+          and env.get("GITHUB_SHA") == context["binding"]["source"])
+    selected = read_record(state / "selection.json")
+    check(selection_for(root, state, context, selected) == selected)
+    digest = hashlib.sha256(canonical(selected)).hexdigest()
+    for phase in PHASES:
+        check(not absent(state / f"{phase}.json"))
+        check(read_record(state / f"{phase}.json") == {"selectionSha256": digest, "phase": phase})
+    value = {"contract": RECEIPT, "tier": "test", **context["binding"],
+             "packageSha256": selected["package"]["sha256"],
+             "releaseMarker": selected["releaseMarker"]}
+    write_record(exact_path(env["RUNNER_TEMP"]) / "identity-v2-deployment-receipt.json", value)
+
+
 def cleanup(root, env, *, binding=run_binding):
     # Only remove the owned fixed checkout marker. The private runner-temp
     # directory is not uploaded; ordinary hosted runner cleanup owns it.
@@ -327,6 +360,8 @@ def main():
         action = sys.argv[1]
         if action == "prepare":
             prepare(ROOT, os.environ)
+        elif action == "export-deployment-receipt":
+            export_deployment_receipt(ROOT, os.environ)
         elif action == "cleanup":
             cleanup(ROOT, os.environ)
         else:

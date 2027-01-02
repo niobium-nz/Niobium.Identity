@@ -224,7 +224,7 @@ order and outcome.
 The local v2 source candidate [publish verifier](../../scripts/verify_identity_publish.py) retains bounded worker, host and assembly checks and requires the exact closed three HTTP triggers. It rejects the retired delivery descriptor and aliases. The SDK directory-only check remains unconfigured metadata evidence, not deployment proof. The explicit v2 mode accepts one selected ZIP and the SHA256 recorded at selection; the old v1 descriptor-dependent interface is not a fallback.
 
 ```text
-python3 scripts/verify_identity_publish.py --package-v2 <selected-zip> <expected-sha256>
+python3 scripts/verify_identity_publish.py --package-v2-with-marker <selected-zip> <expected-sha256> <independently-expected-marker>
 ```
 
 It uses ordinary held regular files, nonblocking open on POSIX and
@@ -268,6 +268,22 @@ public package archives (repository trust required, offline revocation);
 selected dependency assets matched the archives. This establishes
 compatibility with actual local generated metadata, not the historical
 or next selected native package.
+
+### Local A4a immutable release marker (not deployed)
+
+The reviewed candidate embeds an opaque source/run/attempt/tier/service
+marker in the exact selected Server package. It is not a credential,
+authorization assertion or package attestation by itself. Both ordinary
+tiers use the same optional non-authentication response header. Hosted
+selected packages require the expected exact root marker, with missing,
+changed, nested or alias copies refused; ordinary unconfigured developer
+publishes remain unqualified and contain no marker. A complete TEST
+package sequence and the existing address-free route and sender checks
+must precede the bounded nonsecret deployment receipt export in the
+same held source/ZIP workflow; no recipient or private context uploaded.
+The separate native handoff reader and same-revision response check are
+still local A4b work; do not deploy or request a notification on this
+incremental source alone.
 
 ### Current corresponding both-tier selected-package qualification
 
