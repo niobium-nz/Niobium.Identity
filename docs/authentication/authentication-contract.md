@@ -1,54 +1,22 @@
 # Authentication, assertions and token exchange
 
+**Coordinated source candidate, not deployed.** The current candidate registers the typed app-scoped POST, the shared ordinary Notification broker and the existing Profile routes. The legacy deployed evidence below refers to immutable historical source. The owner-approved [trigger-only acceptance](https://github.com/niobium-nz/Niobium.Identity/issues/43#issuecomment-8296636122) retires deployed code inspection/redemption, with full isolated verification tests. Package/fixture and protected rollout are separately required; no actual new route or provider receipt is claimed.
+
 [Documentation index](README.md) | [Architecture](architecture.md)
 
 <a id="observed-authentication-api-not-a-new-oauth-endpoint"></a>
 
-## Current deployed authentication at /auth
+## Current local typed authentication contract
 
 <a id="rule-login"></a>
 
 <!-- rule:login -->
-Until the coordinated #45 migration is reviewed and accepted, preserve the current /auth Basic envelope, registered password and email handlers and bearer response header. Resolve an active user before issuance. Validate the signature, issuer, lifetime, single exact App ID audience, matching GroupSid and nonempty user Sid. Keep credentials out of URLs and logs.
+Use the app-scoped typed POST with one exact mode. Resolve the active matching user and finish audit before issuance; validate signature, issuer, lifetime, single exact selected App ID audience, matching GroupSid and nonempty Sid. Bind original browser and service ownership; never put credentials in URLs or logs. No retired Basic/email-challenge fallback, deployed reader or real code redemption in CI. Preserve isolated owning and consumer tests and coordinated protected release acceptance.
 <!-- /rule -->
 
-The [Authenticate Function](../../src/Niobium.Identity.API.Server/Authenticate.cs)
-accepts GET and POST on `/auth`. The [host](../../src/Niobium.Identity.API.Server/host.json)
-uses an empty route prefix. Send credentials only over HTTPS in the
-Authorization header. Use POST for new integrations. The
-[credential reader](../../src/Niobium.Identity.API.Core/HttpRequestExtensions.cs)
-decodes Base64 as UTF-8 and splits on the first colon. Preserve the remaining
-credential, including its method prefix and any additional colons.
+The [local registered Function](../../src/Niobium.Identity.API.Server/Authenticate.cs) delegates exactly `POST /applications/{application:guid}/auth` to the [typed owning handler](../../src/Niobium.Identity.API.Core/AppLoginHttp.cs). The root HTTP prefix and shared ordinary Notification composition remain. See [email contract](../email-registration.md#consumer-contract) and the detailed typed HTTP behavior below. The previous unscoped/challenge [immutable deployed contract](https://github.com/niobium-nz/Niobium.Identity/blob/04e9f0ec40531630882e95dc320708cbb774e8ce/docs/authentication/authentication-contract.md) is historical evidence only, no fallback or available test instruction.
 
-[Core](../../src/Niobium.Identity.API.Core/DependencyModule.cs) registers two
-Basic handlers. [Password](../../src/Niobium.Identity.API.Core/PasswordLoginRequestHandler.cs)
-uses `<app-guid>|<username>:PIN:<password>` for an existing username Login.
-[Verified email](../email-registration.md#consumer-contract) starts with a
-separate POST to `/applications/{app-guid}/email-challenges` and redeems
-`EMAIL:` credentials through `/auth`. A successful email challenge request
-returns 202. The [abstract OAuth handler](../../src/Niobium.Identity.API.Core/OAuthLoginRequestHandler.cs)
-has tests but no registered provider here.
-
-| [Authenticator](../../src/Niobium.Identity.API.Core/Authenticator.cs) branch | HTTP response |
-| --- | --- |
-| Authorization header parser returns false | 400 |
-| No registered handler matches | 501 |
-| Handler returns a challenge | 403 with `WWW-Authenticate` carrying the kind and subject |
-| Authenticated user and application, successful issuance and audit | 200 with a bearer assertion in the `Authorization` response header |
-| Handler returns neither success nor a challenge | 401 |
-
-The 403 and 401 rows describe handler results. Both
-registered handlers can throw on rejected credentials. Invalid Base64 can
-also throw during decoding. Check host error handling for exceptions before
-assuming an HTTP status. The Channel client reads the response headers.
-
-The [challenge Function](../../src/Niobium.Identity.API.Server/EmailChallenges.cs)
-sets `Cache-Control: no-store`. The [assertion response helper](https://github.com/niobium-nz/Niobium/blob/59ca77572d04ce58fc0ed1384420fce05dbbc494/Niobium.Platform.Identity/HttpRequestExtensions.cs#L9-L13)
-sets and exposes `Authorization` without setting a cache directive.
-Verify the issuer response separately from the consumer's `/token` cache
-policy. Use clients configured to request no-store and reject redirects.
-
-## Service-owned challenge flow - current deployed contract
+## Service-owned typed login flow - local coordinated source
 
 ```mermaid
 sequenceDiagram
@@ -56,42 +24,31 @@ sequenceDiagram
     participant UI as Service-owned login UI
     participant ID as Headless Identity
     participant AS as Service authorization server
-    User->>UI: Start login within service transaction
-    alt Verified email
-        UI->>ID: POST email-challenges for selected app
-        ID-->>UI: 202 with challenge ID
-        UI-->>User: Request eight-digit code
-        User->>UI: Code for this transaction
-        UI->>ID: POST /auth with app, mailbox, challenge and code
-    else Existing password account
-        UI->>ID: POST /auth with app and password credentials
-    end
-    ID-->>UI: Signed integration-bound assertion
-    UI->>AS: Assertion bound to protected login transaction
-    AS->>AS: Validate assertion and resolve service entitlements
-    AS-->>UI: Complete authorized service transaction
+    User->>UI: Start selected app transaction
+    UI->>ID: Typed email initiation for selected app
+    ID-->>UI: 202 accepted Notification handoff
+    Note over UI,ID: Deployed CI stops here: no receipt or actual code retrieval
+    User->>UI: Normal product code verification
+    UI->>ID: Typed email verification for same app and mailbox
+    ID-->>UI: Verified signed assertion only
+    UI->>AS: Assertion bound to protected transaction
+    AS->>AS: Verify subject and resolve owned entitlements
+    AS-->>UI: Authorized service transaction
 ```
 
-Keep the result bound to the original browser transaction. Never put
-credentials or assertions in a query string, log or analytics event.
-Verify [production delivery](../production-email-setup.md) separately.
-The current TEST implementation uses [private Login inspection](../email-registration.md#test-inspection). The [corrected shared delivery target](../development/messaging-reuse.md) requires real isolated TEST delivery after the reviewed migration; do not treat current inspection as provider delivery evidence.
+In isolated tests, an injected captured broker supplies invented proof to the actual owning verification. Deployed CI must never retrieve or redeem a real code or continue login; normal product behavior and complete isolated regression remain. The [owner-approved trigger-only acceptance](https://github.com/niobium-nz/Niobium.Identity/issues/43#issuecomment-8296636122) does not claim provider/inbox receipt.
 
 ## Approved interactive request structure - pending coordinated migration
 
 The [#45 agreed request contract](https://github.com/niobium-nz/Niobium.Identity/issues/45#issuecomment-8143623386)
-defines the future app-scoped POST and deliberately differs from the current
-deployed challenge flow above. Update the shared framework clients, Identity,
-Invoicing, Portal, fixtures and route acceptance together; the current routes,
-handlers, models and clients are not migrated by this source slice.
+defines the app-scoped POST now registered in the local source candidate. The earlier deployed challenge flow is historical; update all remaining consumers and protected acceptance together before any actual deployment.
 
-The nonregistered [owning bridge](../../src/Niobium.Identity.API.Core/AppLoginCoordinator.cs)
+The local [owning bridge](../../src/Niobium.Identity.API.Core/AppLoginCoordinator.cs)
 uses the signed `Niobium.Identity` 5.0.188 shared `AppLoginRequest.TryParse` contract to
 classify the already parsed JSON body and preserve its immutable typed input.
-It replaces the duplicate local shape classifier in this nonregistered source.
+It replaces the prior duplicate local shape classifier.
 The shared package was published from Niobium [#65](https://github.com/niobium-nz/Niobium/pull/65)
-and its exact public repository-signed release was verified. The active route
-and transport do not adopt these new shapes here. The same full four-shape, either-pair-
+and its exact public repository-signed release was verified. The candidate uses these shapes; no actual route is deployed by this source change. The same full four-shape, either-pair-
 order, decoded-name, null/omission, exact string and refusal tests are
 [retained here](../../src/Niobium.Identity.API.Core.Tests/InteractiveLoginRequestShapeTests.cs).
 It returns no request on structural refusal and does not verify evidence.
@@ -115,11 +72,8 @@ package or this held compile.
 This is neither a parser of HTTP requests nor a proof verifier. Valid JSON
 parsing with bounded body size, the route application, transport headers,
 mixed-input refusal, mailbox/username validity, policy, credential and active
-account verification, durable writes and delivery belong to the future
-coordinated handler. A structural shape is not permission, authentication
-success, a prompt, accepted delivery or an assertion. No current route,
-authorization, login handler, storage behavior, provider or production
-configuration is changed by the structural bridge. See the
+account verification, durable writes and delivery belong to the coordinated typed handler. A structural shape is not permission, authentication
+success, a prompt, accepted delivery or an assertion. The structural bridge alone supplies no authorization or provider access. See the
 [shared messaging design](../development/messaging-reuse.md) and owning
 [#47](https://github.com/niobium-nz/Niobium.Identity/issues/47)
 and [#48](https://github.com/niobium-nz/Niobium.Identity/issues/48) before that
@@ -130,15 +84,14 @@ compatibility switch is activated here.
 ### Held owning interactive coordination - candidate only
 
 The internal [app-login coordinator](../../src/Niobium.Identity.API.Core/AppLoginCoordinator.cs)
-is a held, nonregistered implementation of the agreed complete-set ordering.
+implements the agreed complete-set ordering in the local registered typed handler.
 It snapshots the complete shared immutable structure from the already parsed body before any dependency call, and uses the existing selected
 app context; it does not parse or admit HTTP requests, activate the new
 route, or accept a client-selected app, User, policy or continuation.
 It parses the complete shared structure before any dependency, and separately
-requires a positively observed existing app admission. The current Basic
-handlers, route and their registered dependencies remain unchanged.
+requires a positively observed existing app admission. The retired email/Basic route is not registered or used as fallback.
 
-Email delivery uses the [held delivered-code lifecycle](../email-registration.md#held-delivered-code-lifecycle-not-the-current-registered-path)
+Email delivery uses the [held delivered-code lifecycle](../email-registration.md#delivered-code-lifecycle-local-coordinated-candidate-not-deployed)
 and can only produce an internal acceptance outcome, without a User,
 additional proof, audit or assertion. Verification can only continue
 from its exact successful conditional-consumption and linked active User
@@ -312,9 +265,7 @@ This evidence does not establish inbox delivery or hosted acceptance.
 
 The [HTTP handler](../../src/Niobium.Identity.API.Core/AppLoginHttp.cs)
 implements the [approved contract](https://github.com/niobium-nz/Niobium.Identity/issues/45#issuecomment-8143623386)
-for `POST /applications/{app}/auth`. It is not yet a registered Function.
-Keep the existing routes until the shared client, consumers, historical
-Login rows, configuration and delivery checks can switch together.
+for `POST /applications/{app}/auth`. The local Function registers this exact route; no alternative old route. Coordinated protected consumer acceptance and actual deployment remain pending.
 
 Supply the app from the path. Create a fresh repository lifecycle for
 each interactive request with the operation token passed to the factory.

@@ -1,5 +1,7 @@
 # Reuse Notification and framework typed messaging
 
+**Coordinated source candidate, not deployed.** The current candidate registers the typed app-scoped POST, the shared ordinary Notification broker and the existing Profile routes. The legacy deployed evidence below refers to immutable historical source. The owner-approved [trigger-only acceptance](https://github.com/niobium-nz/Niobium.Identity/issues/43#issuecomment-8296636122) retires deployed code inspection/redemption, with full isolated verification tests. Package/fixture and protected rollout are separately required; no actual new route or provider receipt is claimed.
+
 This is the corrected owner design, not a new delivery activation. The
 [existing Identity configuration and presentation](../email-registration.md#configured-delivery-and-consumer-presentation)
 describes the current deployed custom sender and the separately packaged
@@ -13,7 +15,7 @@ required future pattern. [Identity #44](https://github.com/niobium-nz/Niobium.Id
 <a id="rule-messaging-reuse"></a>
 
 <!-- rule:messaging-reuse -->
-Identity owns generic login/TOTP orchestration; Notification owns rendering and provider delivery; Niobium owns typed broker transport and lifecycle. Configure matching TEST or PROD resources through deployment options, not source-level tier switches. Inject test doubles in local tests; verify actual isolated TEST delivery separately. Preserve stable business and envelope identity, expiry and sensitive-data handling. Use shared capability issues rather than adding another application transport.
+Identity owns generic login/TOTP orchestration; Notification owns rendering and provider delivery; Niobium owns typed broker transport and lifecycle. Configure matching TEST or PROD resources through deployment options, not source-level tier switches. Inject test doubles in local tests; verify actual isolated TEST notification trigger/handoff only, not inbox receipt or real code retrieval/redemption. Preserve stable business and envelope identity, expiry and sensitive-data handling. Use shared capability issues rather than adding another application transport.
 <!-- /rule -->
 
 ## Ownership and verified existing patterns
@@ -24,7 +26,7 @@ Identity owns generic login/TOTP orchestration; Notification owns rendering and 
 | Notification | Existing `NotifyCommand` contract, app/channel template, rendering, provider submission and delivery lifecycle. |
 | Niobium | Shared typed broker registration, transport, stable envelope semantics and shared message lifetime capability. |
 | Deployment | Matching per-environment transport options, workload and resource selection. No new service-specific infrastructure to hide a missing common API. |
-| Tests | Isolated injected fake broker for unit tests; real matching TEST integration is a separate deployed check. |
+| Tests | Isolated injected fake broker for full owning and consumer tests; real matching TEST integration separately checks initiation through notification handoff. |
 
 Use the [framework's responsibilities and registration](https://github.com/niobium-nz/Niobium/blob/9c260d0e150417006d35b238654dfc393b803179/docs/messaging.md#responsibilities-and-registration),
 [contract-derived queue routing](https://github.com/niobium-nz/Niobium/blob/9c260d0e150417006d35b238654dfc393b803179/docs/messaging.md#confirmed-routing-convention)
@@ -40,8 +42,8 @@ sensitive message contents through a logging fake.
 
 The target uses the same application composition with supplied options
 selecting the corresponding isolated TEST and PROD Notification resources.
-The current [Identity sender](../../src/Niobium.Identity.API.Server/NotificationEmailCodeSender.cs),
-`IEmailCodeSender` and [descriptor](../../src/Niobium.Identity.API.Server/EmailDeliveryDescriptor.cs)
+The current [Identity sender](https://github.com/niobium-nz/Niobium.Identity/blob/04e9f0ec40531630882e95dc320708cbb774e8ce/src/Niobium.Identity.API.Server/NotificationEmailCodeSender.cs),
+`IEmailCodeSender` and [descriptor](https://github.com/niobium-nz/Niobium.Identity/blob/04e9f0ec40531630882e95dc320708cbb774e8ce/src/Niobium.Identity.API.Server/EmailDeliveryDescriptor.cs)
 are the implementation being evaluated for replacement, not mandatory
 new templates. The separately tracked implementation must preserve
 authorization and verified resource selection. See [deployment settings](deployment-settings.md)
@@ -96,9 +98,7 @@ The future actual calling
 lifecycle must preserve the same established ID/deadline and ordinary composed
 message semantics across attempts. The scalar projection snapshots the
 current body but cannot prove the provenance of its input or those durable
-invariants by itself. The components are not registered or invoked by the
-current application; actual broker selection, startup, delivery and end-to-end acceptance remain
-separate.
+invariants by itself. The components alone establish no actual broker selection, startup or delivery evidence. The local coordinated implementation registers the typed owning path; actual acceptance is separately governed by the trigger-only decision.
 
 The combined
 [fictional compatibility test](../../src/Niobium.Identity.API.Core.Tests/DeliveredNotificationCompatibilityTests.cs)
@@ -239,28 +239,29 @@ the hosted process or calls a real sender. Separate fixture selectors
 demonstrate the independent configuration paths. These checks did not themselves qualify the actual configuration release.
 The [31 December release evidence](../authentication/rollout-and-acceptance.md#signing-and-delivered-code-configuration-31-december-2026)
 now qualifies the signing and delivered-code settings in both tiers.
-Coordinated client migration, writer/route activation and independent TEST
-mailbox receipt remain open. The
-[key-cutover requirements](key-cutover-impact.md) do not require preserving
-existing material or migrating existing data.
+Coordinated client migration, writer/route activation and protected TEST
+trigger-only acceptance remain separate. The former independent TEST inbox
+receipt and deployed-code inspection gates are superseded by the owner’s
+2 January decision. The [key-cutover requirements](key-cutover-impact.md)
+do not require preserving existing material or migrating existing data.
 
-Keep the current synthetic Login inspection fixtures and consuming
-presentation guidance labeled as the existing implementation until their
-reviewed migration. The approved target is a real TEST Identity-to-TEST
-Notification test with one designated reusable synthetic recipient after
-readiness; verify a new expected delivery independently of account creation
-or returning-user behavior, which belong in controlled local tests.
-Do not send current `test.invalid` inspection fixtures to a provider. A
-no-address route probe, a fake broker, an accepted enqueue and mailbox
-receipt are distinct evidence. Production verification remains read-only
-and no-send. No such new deployed delivery is claimed here.
-
+Historical synthetic Login inspection evidence is retained for its specific
+former implementation only; never invoke, recreate or read those deployed
+codes. The approved current integration target is one exact configured
+TEST request through ordinary Notification trigger/handoff after readiness,
+with no mailbox retrieval, provider receipt or real code redemption. Full
+owning and consumer account behavior belongs in controlled isolated tests.
+Do not send historical `test.invalid` fixtures to a provider. Address-free
+readiness, fake/captured broker, accepted notification handoff and mailbox
+receipt are distinct evidence; only handoff is required for deployed CI.
+Production verification remains read-only and no-send. No new deployed
+handoff or provider receipt is claimed by this source documentation.
 Before adding delivery infrastructure, use the [reuse-first review example](agent-guidance.md#rule-reuse-design):
 trace the original and current login flow, both sibling call sites, exact
 package behavior and real missing capability. Test actual shared composition
 with a captured synthetic command, stable identity, expiry, duplicate and
 failure behavior before replacement; review the consumer migration and
-separate deployed TEST delivery evidence.
+separate actual deployed TEST notification handoff evidence.
 
 ## Verify access to the existing Notification queue
 
@@ -287,55 +288,40 @@ Azure CLI subscription, repeat this read-only check using
 `python3 scripts/check_notification_sender.py test` or
 `python3 scripts/check_notification_sender.py prod`.
 
-This prepares access only. The TEST package still uses the existing
-inspection fixture. No probe sends a message. Verify the new route,
-per-app template, actual delivery and mailbox receipt separately.
-Follow the [operator guide](../production-email-setup.md) for grant
-reconciliation. Keep production verification read-only.
+This prepares access only. The historically deployed TEST package used inspection, now retired by owner direction; the local v2 source candidate uses the ordinary shared broker. No readiness probe sends a message. Verify the configured route, per-app template and matching sender, then separately request one notification handoff without claiming provider or mailbox receipt.
 
 ## Request one TEST login email from CI
 
 [The manual workflow](../../.github/workflows/request-test-email.yml)
 implements the request half of [#43](https://github.com/niobium-nz/Niobium.Identity/issues/43#issuecomment-8143531854).
-A passing request leaves **receipt unverified**. Keep it separate from the
-[deployment readiness probe](../../scripts/email_registration.py), which
-retries address-free requests. The new app-scoped route must be live on
-TEST before dispatch. The existing operator-assisted package cannot run
-this integration.
+A passing request is the documented Notification trigger/handoff only: **receipt unverified; login not completed**. The owner-approved [#43 decision](https://github.com/niobium-nz/Niobium.Identity/issues/43#issuecomment-8296636122) does not require inbox access, real code retrieval or redemption. Keep this separate from the [deployment readiness probe](../../scripts/email_registration.py), which retries address-free requests. The new app-scoped route must be live on TEST before any dispatch.
 
-1. Verify the reviewed TEST deployment and its public route, the workload's
-   TEST Notification queue access, the selected app's `EmailVerification`
-   template and the expected sender. Keep deployments and other sends
-   to this mailbox out of the observation window.
-2. In this repository's `test` environment, use the existing
-   `CUSTOM_DOMAIN_NAME` secret, set `TEST_IDENTITY_APP_ID` to the selected
-   logical app GUID as a variable and set the `TEST_NOTIFICATION_RECIPIENT`
-   secret to one approved reusable TEST mailbox. Follow Notification's
-   [recipient convention](https://github.com/niobium-nz/Niobium.Notification/blob/7ba6eb7d7da104a0f552d54f712cc1f647248b5a/docs/delivery-and-operations.md#real-test-integration).
-   Configure these inputs separately for Identity. Verify their scope
-   privately and exclude same-name repository or organization defaults.
-   No address, URL, app or code is a dispatch input.
-3. Have the recipient check the inbox baseline privately. Once no earlier
-   delivery is pending, select `main`, confirm readiness and dispatch once.
-   [The runner](../../scripts/request_test_email.py) checks the TEST origin
-   against the deployment map, then posts the single email entry with
-   `credential` omitted to `/applications/{app}/auth`. It checks for a
-   non-cacheable 202 with the email method prompt. It follows no redirects
-   and never resends, reads a Login or signs in. An existing account works.
-4. The recipient must independently confirm exactly one fresh message
-   from the expected sender with the expected template and six ASCII digits,
-   including any leading zeros. Use the dispatch time as a conservative
-   start for the ten-minute window. End the check on expiry. A stale,
-   ambiguous, missing or malformed message cannot pass. Report the run,
-   acceptance and receipt outcomes separately. Keep addresses, message
-   content, codes and screenshots out of evidence.
-5. The job serializes requests in this repository. The private observation
-   continues after the job exits. Never queue another dispatch during that
-   window or rerun an uncertain send. Check for delayed delivery first.
-   A fresh manual dispatch still observes the one-minute cooldown and
-   five-send hourly limit per app and address.
-
-[Offline tests](../../scripts/test_request_test_email.py) replace HTTPS
-with a local double. They cover the single request, TEST isolation,
-failure handling, prompt validation and private output. Account behavior
+1. Verify the reviewed TEST deployment and its public typed route, the workload's matching active TEST Notification queue access, the selected app's `EmailVerification` template and expected sender. No request may be pending or in an uncertain state.
+2. In this repository's `test` environment, use the existing `CUSTOM_DOMAIN_NAME` secret, `TEST_IDENTITY_APP_ID` variable and `TEST_NOTIFICATION_RECIPIENT` secret for one approved TEST destination. Verify scope privately; exclude same-name defaults. No address, URL, app or code is a dispatch input. This local source change does not establish those values or authorize a new actual send.
+3. Select protected `main` and the exact successful current-main TEST
+   deployment run ID, confirm readiness and dispatch once. The local A4b
+   source uses only the fixed repository's native current protected-main readback and read-only run/attempt,
+   job, artifact and current TEST deployment/status metadata. The complete
+   native newest-first list, strict UTC timestamps, exact repository and
+   deployment parent URLs and owning run interval select currentness;
+   opaque numeric IDs are never used as time. Recheck both lists before
+   returning the selection; the manual
+   environment does not create a new deployment and shares the owning
+   `test-deploy` lock. The independently selected receipt archive is
+   bounded and checked against native original byte digest and exact
+   source/package marker. Reconfirm the identical native selection after materialization and immediately before the request. Missing or unsupported metadata refuses rather
+   than trusting a typed marker or older successful run.
+4. [The runner](../../scripts/request_test_email.py) first makes one
+   address-free typed 400/no-store request to the selected TEST origin,
+   requires the exact opaque package marker, then submits the existing
+   one configured email entry and requires its exact 202/no-store prompt
+   and the same marker. No retry, alternate route, code retrieval,
+   redemption, mailbox check or completed login. The separate categorical
+   handoff receipt binds the exact deployment and native request run and
+   records receipt/login completion as false. A response mismatch after
+   emission refuses; it never sends again.
+[Offline request tests](../../scripts/test_request_test_email.py) replace
+HTTPS with local doubles. [Native metadata fixtures](../../scripts/test_identity_handoff_native.cjs)
+and [receipt archive fixtures](../../scripts/test_identity_handoff_receipt.py)
+are invented only and cover failure handling, exact prompt/marker and private output. The current native API format and actual handoff remain unqualified; do not activate or dispatch this local source until the coordinated reviewed transition. Account behavior
 belongs in the separate login tests. Keep production checks read-only.

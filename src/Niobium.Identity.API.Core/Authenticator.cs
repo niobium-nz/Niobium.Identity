@@ -6,7 +6,7 @@ using Niobium.Platform.Identity;
 
 namespace Niobium.Identity.API
 {
-    internal class Authenticator(Lazy<IDomainRepository<AuthenticationDomain, User>> repository, IEnumerable<ILoginRequestHandler> loginRequestHandlers) : IAuthenticator
+    internal class Authenticator(Lazy<IDomainRepository<AuthenticationDomain, User>> repository, IEnumerable<ILoginRequestHandler> loginRequestHandlers)
     {
         public async Task<IActionResult> AuthenticateAsync(HttpRequest req, CancellationToken cancellationToken = default)
         {

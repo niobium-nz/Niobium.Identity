@@ -284,18 +284,4 @@ ambient identities. Verify the effective workload and its account-scoped
 grants separately. No environment name or Profile authorization rule
 provides storage isolation. Keep local credentials scoped to disposable data.
 
-Until the consumer login migration the deployment still projects a
-[delivery descriptor](email-registration.md#configured-delivery-and-consumer-presentation).
-Packaging and predeploy verify the tier, subscription, tenant, workload
-and resources. The staged [ordinary Notification settings source](development/messaging-reuse.md#app-login-registration)
-uses the same matching stage guard and existing assigned identity, with a
-separate Service Bus selector and typed-broker namespace. Both inputs
-are infrastructure-owned; only predeploy after provisioning (or existing
-configuration on a skipped run) requires their positive metadata readback
-alongside the Table settings. Packaging before provisioning still uses
-the existing descriptor without requiring new host settings. The current
-host does not register the held broker merely because options are present.
-Startup requires the packaged workload to match the configured client. Only the operator-assisted package selects existing
-fixture keys and inspection. The descriptor cannot select the Table
-endpoint. Verify the [direct queue sender role](development/messaging-reuse.md#verify-access-to-the-existing-notification-queue)
-in each tier. The TEST grant alone does not enable delivery.
+Historically the then-deployed package projected a tier-specific delivery descriptor. The local v2 source candidate retires that descriptor and uses the same ordinary Notification broker composition in both tiers. Existing source/run/job/tier package custody plus independent predeploy resource metadata remain mandatory: verify the enabled tenant/subscription, exact workload attachment and named user-assigned identity, the matching active Notification queue and all expected Table/Notification settings. Packaging before provisioning no longer requires generated tier data. The descriptor-free package and old reader retirement must be reviewed before the staged owning Identity deployment. Complete the later coordinated protected consumer acceptance before declaring the full cutover. Verify the [direct queue sender role](development/messaging-reuse.md#verify-access-to-the-existing-notification-queue) in each tier. A TEST grant or configuration readback does not prove provider receipt or login.

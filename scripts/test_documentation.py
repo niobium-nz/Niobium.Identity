@@ -72,6 +72,23 @@ class DocumentationTests(unittest.TestCase):
                 self.assertEqual(path.read_text(encoding="utf-8"), expected,
                                  "Review changes and run python3 scripts/generate_docs.py")
         self.assertLessEqual((ROOT / "AGENTS.md").stat().st_size, 12288)
+        agent = self.docs["AGENTS.md"]
+        self.assertIn("Deployed TEST acceptance stops at notification handoff", agent)
+        self.assertIn("never retrieve email or codes", agent)
+        self.assertNotIn("inspect only their exact Login rows", agent)
+        rollout = self.docs["docs/authentication/rollout-and-acceptance.md"]
+        messaging = self.docs["docs/development/messaging-reuse.md"]
+        self.assertIn("Deployed TEST verifies notification trigger/handoff only", rollout)
+        self.assertIn("earlier deployed code inspection, redemption", rollout)
+        self.assertNotIn("3. Request and redeem a TEST challenge", rollout)
+        self.assertNotIn("Current TEST uses [private Login inspection]", rollout)
+        self.assertNotIn("independent TEST inbox\nreceipt and new credential", rollout)
+        self.assertNotIn("mailbox receipt remain open", messaging)
+        self.assertIn("only handoff is required for deployed CI", messaging)
+        self.assertNotIn("The current [TEST sign-up]", self.docs["docs/production-email-setup.md"])
+        email = self.docs["docs/email-registration.md"]
+        self.assertNotIn("actual TEST mailbox delivery remain separate", email)
+        self.assertIn("reviewed staged Identity-first prelaunch deployment and handoff", email)
 
     def test_vault_inputs_keep_the_complete_github_name_in_both_environments(self):
         guide = self.docs["docs/development/deployment-settings.md"]
@@ -98,7 +115,7 @@ class DocumentationTests(unittest.TestCase):
             with self.subTest(field=field):
                 self.assertRegex(guide, r"`(?:[A-Z][A-Za-z0-9]*\.)?" + re.escape(field) + r"`")
         self.assertIn("not a live-data inventory", guide)
-        self.assertIn("held, not current registered route", guide)
+        self.assertIn("local source candidate, not deployed", guide)
         self.assertIn("not necessarily invalidated", guide)
         for path in ("docs/development/deployment-settings.md", "docs/email-registration.md",
                      "docs/model-contracts.md", "docs/authentication/rollout-and-acceptance.md",
@@ -110,8 +127,8 @@ class DocumentationTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn("key-cutover", {r["id"] for r in context.lookup(self.routes, phrase)})
         for path in ("src/Niobium.Identity.API.Core/PasswordLoginRequestHandler.cs",
-                     "src/Niobium.Identity.API.Core/Login.Email.cs",
-                     "src/Niobium.Identity.API.Core/EmailRegistration.cs",
+                     "src/Niobium.Identity.API.Core/Login.cs",
+                     "src/Niobium.Identity.API.Core/TOTPLoginLifecycle.cs",
                      "src/Niobium.Identity.API.Core/DeliveredLoginRepositoryStore.cs",
                      "src/Niobium.Identity.API.Core/DeliveredLoginRepositoryOutcomeAdapter.cs",
                      "docs/development/repository-contracts.md",
@@ -161,7 +178,7 @@ class DocumentationTests(unittest.TestCase):
                 self.assertNotEqual(rows[0][4], rows[1][4])
         workflow = (ROOT / ".github/workflows/azure-deploy.yml").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r"^\s*IDENTITY_SELECTED_PACKAGE_MODE: '([^']+)'$", workflow, re.M),
-                         ["test-required", "prod-required"])
+                         ["test-v2-required", "prod-v2-required"])
         self.assertIn("selected ZIP", guide)
         self.assertNotIn("not an active workflow", guide)
 
@@ -287,7 +304,7 @@ class DocumentationTests(unittest.TestCase):
             "scripts/request_test_email.py": {"messaging-reuse", "environment"},
             "scripts/test_request_test_email.py": {"messaging-reuse", "environment"},
             "src/Niobium.Identity.API.Core/ProfileRepository.cs": {"repository-reuse", "profile", "reuse-design"},
-            "src/Niobium.Identity.API.Core/EmailRegistration.cs": {"repository-reuse", "email"},
+            "src/Niobium.Identity.API.Core/DeliveredLoginRepositoryStore.cs": {"repository-reuse", "email"},
             "src/Niobium.Identity.API.Core.Tests/TOTPKeyOptionsTests.cs": {"email"},
             "src/Niobium.Identity.API.Core/Authenticator.cs": {"repository-reuse"},
             "src/Niobium.Identity.API.Core/AppLoginHttp.cs": {"login"},
@@ -303,12 +320,10 @@ class DocumentationTests(unittest.TestCase):
             "infra/main.bicep": {"messaging-reuse", "environment", "deployment-settings"},
             "infra/function-app.bicep": {"messaging-reuse", "environment", "deployment-settings"},
             "scripts/check_identity_environment.py": {"messaging-reuse", "environment"},
-            "src/Niobium.Identity.API.Server/NotificationEmailCodeSender.cs": {"notification", "messaging-reuse", "reuse-design"},
-            "src/Niobium.Identity.API.Core/DeliveredNotificationChannel.cs": {"messaging-reuse"},
+            "src/Niobium.Identity.API.Core/DeliveredNotificationChannel.cs": {"notification", "messaging-reuse", "reuse-design"},
             "src/Niobium.Identity.API.Core.Tests/DeliveredNotificationChannelTests.cs": {"messaging-reuse"},
-            "src/Niobium.Identity.API.Server/AppLoginRegistration.cs": {"messaging-reuse", "environment", "login"},
+            "src/Niobium.Identity.API.Server/AppLoginRegistration.cs": {"email", "messaging-reuse", "environment", "login"},
             "src/Niobium.Identity.API.Core.Tests/AppLoginCompositionTests.cs": {"messaging-reuse", "environment", "login"},
-            "src/Niobium.Identity.API.Server/EmailDeliveryDescriptor.cs": {"email", "messaging-reuse"},
             "src/Niobium.Identity.API.Server/Program.cs": {"environment", "build", "reuse-design"},
         }
         for path, expected in cases.items():

@@ -24,10 +24,8 @@ def make_function(name, entry, parameter, route, methods):
 def current_functions():
     # Keep this fixture independent of the validator's expected-data table.
     return [
-        make_function("EmailChallenges", "EmailChallenges.RunAsync", "request",
-                      "applications/{application:guid}/email-challenges", ("post",)),
         make_function("Authenticate", "Authenticate.RunAsync", "req",
-                      "auth", ("get", "post")),
+                      "applications/{application:guid}/auth", ("post",)),
         make_function("GetProfile", "Profile.GetProfile", "req",
                       "profile/{tenant}/{user}", ("get",)),
         make_function("SetProfile", "Profile.SetProfile", "req",
@@ -41,12 +39,17 @@ class CurrentFunctionsMetadataTests(unittest.TestCase):
 
     def test_method_and_row_order_not_semantic(self):
         functions = current_functions()
-        functions[1]["bindings"][0]["methods"].reverse()
+        functions[0]["bindings"][0]["methods"].reverse()
         functions.reverse()
         verify_current_http_functions(functions)
 
-    def test_retains_unrelated_function_entry_compatibility(self):
-        verify_current_http_functions(current_functions() + [{"name": "UnrelatedExistingDependency"}])
+    def test_legacy_routes_and_unexpected_trigger_inventory_refuse(self):
+        for extra in (make_function("EmailChallenges", "EmailChallenges.RunAsync", "request",
+                                    "applications/{application:guid}/email-challenges", ("post",)),
+                      make_function("LegacyAuthenticate", "Authenticate.RunAsync", "req", "auth", ("get", "post")),
+                      {"name": "UnrelatedExistingDependency"}):
+            with self.subTest(name=extra["name"]), self.assertRaises(PublishError):
+                verify_current_http_functions(current_functions() + [extra])
 
     def test_missing_duplicate_or_name_only_required_functions_refuse(self):
         for index, row in enumerate(current_functions()):
@@ -99,7 +102,7 @@ class CurrentFunctionsMetadataTests(unittest.TestCase):
         for value in (None, "get", ["get"], ["post", "post"], ["get", "post", "other"],
                       ["GET", "post"], ["get", True], ["get", {}]):
             functions = current_functions()
-            functions[1]["bindings"][0]["methods"] = value
+            functions[0]["bindings"][0]["methods"] = value
             with self.subTest(value=value), self.assertRaises(PublishError):
                 verify_current_http_functions(functions)
 
@@ -126,14 +129,14 @@ class CurrentFunctionsMetadataTests(unittest.TestCase):
         functions[0]["bindings"].append({"Type": "httpTrigger"})
         with self.assertRaises(PublishError):
             verify_current_http_functions(functions)
-        # Uninterpreted unrelated names and properties remain outside the check.
+        # Uninterpreted unrelated properties remain outside the check.
         functions = current_functions()
         functions[0]["futureProperty"] = {"Arbitrary": True, "arbitrary": False}
-        verify_current_http_functions(functions + [{"name": "UnrelatedExistingDependency"}])
+        verify_current_http_functions(functions)
 
     def test_bad_manifest_shape_refuses(self):
         for functions in (None, {}, [], [None], [{"name": True}],
-                          current_functions() + [{"name": str(i)} for i in range(61)]):
+                          current_functions() + [{"name": str(i)} for i in range(62)]):
             with self.assertRaises(PublishError):
                 verify_current_http_functions(functions)
 

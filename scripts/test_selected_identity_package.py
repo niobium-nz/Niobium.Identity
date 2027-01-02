@@ -13,15 +13,15 @@ import zipfile
 import zlib
 
 from test_functions_metadata import current_functions
-from verify_identity_publish import ASSEMBLY, DESCRIPTOR, PublishError, verify_package
+from verify_identity_publish import ASSEMBLY, PublishError, verify_package_v2
 
 HOST = {"version": "2.0", "extensions": {"http": {"routePrefix": ""}}}
 WORKER = {"description": {"language": "dotnet-isolated", "defaultWorkerPath": ASSEMBLY, "workerIndexing": "true"}}
-PROJECTION = b'{"fictional":"nonsecret descriptor fixture"}'
+DESCRIPTOR = "identity-email-delivery.json"
 
 
 def entries():
-    return [(DESCRIPTOR, PROJECTION), (ASSEMBLY, b"fictional nonempty assembly"),
+    return [(ASSEMBLY, b"fictional nonempty assembly"),
             ("host.json", json.dumps(HOST).encode()), ("worker.config.json", json.dumps(WORKER).encode()),
             ("functions.metadata", json.dumps(current_functions()).encode()), ("extra/fictional.txt", b"unrelated invented file")]
 
@@ -36,10 +36,6 @@ class SelectedPackageTests(unittest.TestCase):
         self.scratch = tempfile.TemporaryDirectory()
         self.addCleanup(self.scratch.cleanup)
         self.root = Path(self.scratch.name)
-        self.projected = self.root / "projected.json"
-        self.projected.write_bytes(PROJECTION)
-        if os.name == "posix":
-            self.projected.chmod(0o644)
 
     def make(self, contents=None, *, streaming=False, mode=0o644, extra_mode=None, comment=b"", compression=zipfile.ZIP_DEFLATED, member_extra=None, member_comment=None):
         target = self.root / "selected.zip"
@@ -52,8 +48,6 @@ class SelectedPackageTests(unittest.TestCase):
                 member.compress_type = compression
                 if name.endswith("/"):
                     kind = stat.S_IFDIR | 0o755
-                elif name == DESCRIPTOR:
-                    kind = stat.S_IFREG | mode
                 else:
                     kind = stat.S_IFREG | 0o644
                 if extra_mode and name == extra_mode[0]:
@@ -74,7 +68,7 @@ class SelectedPackageTests(unittest.TestCase):
         return hashlib.sha256(path.read_bytes()).hexdigest()
 
     def check(self, path, digest=None):
-        return verify_package(path, self.projected, self.digest(path) if digest is None else digest)
+        return verify_package_v2(path, self.digest(path) if digest is None else digest)
 
     def refuse(self, path):
         with self.assertRaises((PublishError, ValueError, OSError, zipfile.BadZipFile)):
@@ -86,7 +80,21 @@ class SelectedPackageTests(unittest.TestCase):
                 with self.subTest(streaming=streaming, compression=compression):
                     path = self.make(entries() + [("extra/", b"")], streaming=streaming, compression=compression)
                     self.assertEqual(self.digest(path), self.check(path))
-                    self.assertEqual(["projected.json", "selected.zip"], sorted(p.name for p in self.root.iterdir()))
+                    self.assertEqual(["selected.zip"], sorted(p.name for p in self.root.iterdir()))
+
+    def test_explicit_hosted_marker_required_and_exact_even_after_repinning(self):
+        from identity_release_receipt import MARKER_NAME
+        marker = "a" * 64
+        path = self.make(entries() + [(MARKER_NAME, marker.encode())])
+        self.assertEqual(self.digest(path), verify_package_v2(path, self.digest(path), marker))
+        with self.assertRaises(PublishError):
+            self.check(path)
+        for extra in ([], [(MARKER_NAME, b"b" * 64)], [(MARKER_NAME.upper(), marker.encode())],
+                      [("extra/" + MARKER_NAME, marker.encode())],
+                      [(MARKER_NAME, marker.encode()), ("extra/" + MARKER_NAME, marker.encode())]):
+            path = self.make(entries() + extra)
+            with self.assertRaises(PublishError):
+                verify_package_v2(path, self.digest(path), marker)
 
     def test_expected_sha_is_required_and_actual_bytes_cannot_change(self):
         path = self.make()
@@ -100,47 +108,30 @@ class SelectedPackageTests(unittest.TestCase):
             self.check(path, digest)
         self.refuse(path)  # even matching digest must refuse a noncanonical archive
 
-    def test_digest_and_projection_rechecked_after_successful_metadata_validation(self):
+    def test_digest_rechecked_after_successful_metadata_validation(self):
         from verify_identity_publish import verify_metadata
-        for changed in ("package", "projection"):
-            with self.subTest(changed=changed):
-                self.projected.write_bytes(PROJECTION)
-                archive = self.make()
-                expected = self.digest(archive)
-                def mutate_after_validation(*args):
-                    verify_metadata(*args)
-                    target = archive if changed == "package" else self.projected
-                    with target.open("r+b") as file:
-                        original = file.read(1)
-                        file.seek(0)
-                        file.write(bytes([original[0] ^ 1]))
-                with patch("verify_identity_publish.verify_metadata", side_effect=mutate_after_validation), self.assertRaises(PublishError):
-                    self.check(archive, expected)
-        self.projected.write_bytes(PROJECTION)
+        archive = self.make()
+        expected = self.digest(archive)
+        def mutate_after_validation(*args):
+            verify_metadata(*args)
+            with archive.open("r+b") as file:
+                original = file.read(1)
+                file.seek(0)
+                file.write(bytes([original[0] ^ 1]))
+        with patch("verify_identity_publish.verify_metadata", side_effect=mutate_after_validation), self.assertRaises(PublishError):
+            self.check(archive, expected)
 
-    def test_exact_descriptor_projection_and_archive_mode_mandatory(self):
-        path = self.make()
-        self.projected.write_bytes(b"different fictional projection")
-        self.refuse(path)
-        self.projected.write_bytes(PROJECTION)
-        for mode in (0o600, 0o666, 0o777):
-            self.refuse(self.make(mode=mode))
-        self.refuse(self.make(extra_mode=(DESCRIPTOR, stat.S_IFLNK | 0o777)))
-        self.refuse(self.make([(n, v) for n, v in entries() if n != DESCRIPTOR]))
+    def test_retired_descriptor_refused_even_with_exact_archive_digest(self):
+        for name in (DESCRIPTOR, DESCRIPTOR.upper(), "identity-email-delivery.generated.json",
+                     "extra/" + DESCRIPTOR, DESCRIPTOR + "/"):
+            self.refuse(self.make(entries() + [(name, b"" if name.endswith("/") else b"fictional")]))
 
-    @unittest.skipUnless(os.name == "posix", "Unix file permissions and symbolic link")
-    def test_projection_and_selected_path_must_be_exact_ordinary_files(self):
+    @unittest.skipUnless(os.name == "posix", "Unix symbolic link")
+    def test_selected_path_must_be_exact_ordinary_file(self):
         path = self.make()
-        self.projected.chmod(0o600)
-        self.refuse(path)
-        self.projected.chmod(0o644)
         alias = self.root / "alias.zip"
         alias.symlink_to(path)
         self.refuse(alias)
-        descriptor_alias = self.root / "alias.json"
-        descriptor_alias.symlink_to(self.projected)
-        with self.assertRaises(PublishError):
-            verify_package(path, descriptor_alias, self.digest(path))
 
     def test_duplicate_aliases_traversal_and_conflicting_paths_refuse_without_extraction(self):
         for extras in ([("HOST.JSON", b"alias")], [("../fictional.txt", b"escape")],
@@ -150,7 +141,7 @@ class SelectedPackageTests(unittest.TestCase):
             with self.subTest(case=extras[0][0]):
                 self.refuse(self.make(entries() + extras))
         self.refuse(self.make(extra_mode=("extra/fictional.txt", stat.S_IFLNK | 0o777)))
-        self.assertEqual(["projected.json", "selected.zip"], sorted(p.name for p in self.root.iterdir()))
+        self.assertEqual(["selected.zip"], sorted(p.name for p in self.root.iterdir()))
 
     def test_zip_comment_prefix_and_unapproved_compression_refuse_even_with_matching_sha(self):
         self.refuse(self.make(comment=b"fictional comment"))
@@ -161,12 +152,12 @@ class SelectedPackageTests(unittest.TestCase):
 
     def test_only_known_non_path_extra_metadata_and_unambiguous_member_spelling(self):
         timestamp = struct.pack("<HHBI", 0x5455, 5, 1, 1)
-        path = self.make(member_extra=(DESCRIPTOR, timestamp))
+        path = self.make(member_extra=(ASSEMBLY, timestamp))
         self.assertEqual(self.digest(path), self.check(path))
         for tag in (0x7075, 0x0001, 0x9901, 0x1234):
-            self.refuse(self.make(member_extra=(DESCRIPTOR, struct.pack("<HH", tag, 0))))
-        self.refuse(self.make(member_extra=(DESCRIPTOR, timestamp + timestamp)))
-        self.refuse(self.make(member_comment=(DESCRIPTOR, b"fictional comment")))
+            self.refuse(self.make(member_extra=(ASSEMBLY, struct.pack("<HH", tag, 0))))
+        self.refuse(self.make(member_extra=(ASSEMBLY, timestamp + timestamp)))
+        self.refuse(self.make(member_comment=(ASSEMBLY, b"fictional comment")))
         self.refuse(self.make(entries() + [("extra/ambiguous.", b"fictional")]))
         self.refuse(self.make(entries() + [("extra/ambiguous ", b"fictional")]))
 
@@ -188,12 +179,12 @@ class SelectedPackageTests(unittest.TestCase):
         path = self.make()
         digest = self.digest(path)
         out = io.StringIO()
-        with patch.object(sys, "argv", ["verify", "--package", str(path), str(self.projected), digest]), redirect_stdout(out):
+        with patch.object(sys, "argv", ["verify", "--package-v2", str(path), digest]), redirect_stdout(out):
             main()
         self.assertIn(digest, out.getvalue())
         self.assertNotIn(str(path), out.getvalue())
-        self.assertNotIn(PROJECTION.decode(), out.getvalue())
-        with patch.object(sys, "argv", ["verify", "--package", str(path), str(self.projected), "0" * 64]), self.assertRaises(SystemExit) as denied:
+        self.assertIn("v2", out.getvalue())
+        with patch.object(sys, "argv", ["verify", "--package-v2", str(path), "0" * 64]), self.assertRaises(SystemExit) as denied:
             main()
         self.assertEqual("Identity selected package is invalid or ambiguous.", str(denied.exception))
 

@@ -15,7 +15,7 @@ import zipfile
 
 import identity_selected_package as evidence
 from test_selected_identity_package import entries
-from verify_identity_publish import DESCRIPTOR, PublishError
+from verify_identity_publish import PublishError
 
 VERSION = f"azd version {evidence.VERSION} (commit {evidence.COMMIT}) (stable)\n".encode()
 PACKAGE_HELP = b"Usage:\n  azd package <service> [flags]\nFlags:\n      --output-path string   File or folder path\n"
@@ -115,10 +115,11 @@ class SelectedEvidenceTests(unittest.TestCase):
         self.digest_pin.start()
         self.addCleanup(self.digest_pin.stop)
         self.env = {
-            evidence.MODE: "test-required", evidence.DIRECTORY: str(self.state),
+            evidence.MODE: "test-v2-required", evidence.DIRECTORY: str(self.state),
             evidence.BINARY: str(self.binary), "RUNNER_TEMP": str(self.runner),
             "AZURE_ENV_NAME": "test", "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_JOB": "test",
             "GITHUB_REF": "refs/heads/fictional-feature",
+            "GITHUB_REPOSITORY": "niobium-nz/Niobium.Identity", "GITHUB_SHA": "f" * 40,
         }
         self.revision = "f" * 40
 
@@ -136,23 +137,17 @@ class SelectedEvidenceTests(unittest.TestCase):
     def prepare(self):
         evidence.prepare(self.root, self.env, binding=self.binding, probe=self.probe)
 
-    def projection_bytes(self, tier=None):
-        return evidence.canonical({"stage": tier or self.env["AZURE_ENV_NAME"], "fictional": "nonsecret descriptor fixture"})
-
-    def build_fictional(self, projection=None):
-        p = self.root / evidence.PROJECTION
+    def build_fictional(self, retired=None):
+        p = self.root / evidence.RETIRED_PROJECTION
         p.parent.mkdir(parents=True, exist_ok=True)
-        projection = self.projection_bytes() if projection is None else projection
-        p.write_bytes(projection)
-        p.chmod(0o644)
         archive = self.state / evidence.PACKAGE
         with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
-            for name, value in entries():
+            for name, value in entries() + [(evidence.MARKER_NAME, (self.state / evidence.MARKER_NAME).read_bytes())] + ([] if retired is None else [(retired, b"fictional legacy descriptor")]):
                 member = zipfile.ZipInfo(name)
                 member.create_system = 3
                 member.compress_type = zipfile.ZIP_DEFLATED
                 member.external_attr = (stat.S_IFREG | 0o644) << 16
-                z.writestr(member, projection if name == DESCRIPTOR else value)
+                z.writestr(member, value)
         archive.chmod(0o600)
         return archive, p
 
@@ -174,13 +169,13 @@ class SelectedEvidenceTests(unittest.TestCase):
         keys = [evidence.read_record(self.state / f"{action}.json")["selectionSha256"]
                 for action in evidence.PHASES]
         self.assertEqual(1, len(set(keys)))
-        self.assertEqual(self.projection_bytes(), projection.read_bytes())
+        self.assertFalse(projection.exists())
         evidence.cleanup(self.root, self.env, binding=self.binding)
         self.assertFalse((self.root / evidence.MARKER).exists())
         self.assertTrue(archive.is_file())
 
     def production_env(self):
-        return {**self.env, evidence.MODE: "prod-required", "AZURE_ENV_NAME": "prod",
+        return {**self.env, evidence.MODE: "prod-v2-required", "AZURE_ENV_NAME": "prod",
                 "GITHUB_JOB": "prod", "GITHUB_REF": "refs/heads/main"}
 
     def test_production_own_explicit_tier_sequence_then_exact_cleanup(self):
@@ -189,7 +184,7 @@ class SelectedEvidenceTests(unittest.TestCase):
         prepared = evidence.read_record(self.state / "prepared.json")
         self.assertEqual("prod", prepared["tier"])
         self.assertEqual("prod", prepared["binding"]["job"])
-        self.assertEqual(self.projection_bytes("prod"), projection.read_bytes())
+        self.assertFalse(projection.exists())
         for action in evidence.PHASES:
             self.phase(action)
         selected = evidence.read_record(self.state / "selection.json")
@@ -223,6 +218,8 @@ class SelectedEvidenceTests(unittest.TestCase):
             {**self.env, "AZURE_ENV_NAME": "prod"},
             {**self.env, "GITHUB_JOB": "prod"},
             {**self.env, evidence.MODE: "prod-legacy"},
+            {**self.env, evidence.MODE: "test-required"},
+            {**self.production_env(), evidence.MODE: "prod-required"},
             {**self.production_env(), "GITHUB_REF": "refs/heads/fictional-feature"},
             {**self.production_env(), "GITHUB_JOB": "test"},
             {**self.production_env(), "AZURE_ENV_NAME": "test"},
@@ -236,20 +233,35 @@ class SelectedEvidenceTests(unittest.TestCase):
             self.assertFalse((self.root / evidence.MARKER).exists())
             self.assertFalse(any(self.state.iterdir()))
 
-    def test_projection_tier_is_independent_of_archive_byte_equality(self):
+    def test_old_or_mixed_descriptor_contract_refuses(self):
         self.env = self.production_env()
         self.prepare()
-        for other in (self.projection_bytes("test"), b'{"fictional":"missing stage"}',
-                      b'{"stage":"prod","Stage":"test"}',
-                      b'{"stage":"prod","stage":"test"}'):
-            archive, projected = self.build_fictional(other)
-            self.assertEqual(other, projected.read_bytes())
+        for name in ("identity-email-delivery.json", "Identity-email-delivery.generated.json"):
+            self.build_fictional(name)
             with self.assertRaises(PublishError):
                 self.phase("select")
             self.assertFalse((self.state / "selection.json").exists())
-        self.build_fictional()
+        archive, retired = self.build_fictional()
+        retired.write_bytes(b"fictional stale descriptor")
+        with self.assertRaises(PublishError):
+            self.phase("select")
+        retired.unlink()
         self.phase("select")
         self.phase("workflow-predeploy")
+        self.assertEqual(evidence.CONTRACT, evidence.read_record(self.state / "selection.json")["contract"])
+
+    def test_v1_prepared_record_cannot_be_promoted_to_v2(self):
+        self.prepare()
+        self.build_fictional()
+        marker = self.root / evidence.MARKER
+        prepared = self.state / "prepared.json"
+        value = evidence.read_record(prepared)
+        del value["contract"]
+        for path in (marker, prepared):
+            path.write_bytes(evidence.canonical(value))
+        with self.assertRaises(PublishError):
+            self.phase("select")
+        self.assertFalse((self.state / "selection.json").exists())
 
     def test_order_and_repeat_refuse_without_next_marker(self):
         self.selected()
@@ -263,6 +275,39 @@ class SelectedEvidenceTests(unittest.TestCase):
             self.phase("service-predeploy")
         self.assertFalse((self.state / "service-predeploy.json").exists())
 
+    def test_receipt_requires_complete_exact_test_selection_and_cannot_be_repeated(self):
+        archive, _ = self.selected()
+        with self.assertRaises(PublishError):
+            evidence.export_deployment_receipt(self.root, self.env, binding=self.binding)
+        for phase in evidence.PHASES:
+            evidence.selected_phase(self.root, self.env, phase, binding=self.binding)
+        evidence.export_deployment_receipt(self.root, self.env, binding=self.binding)
+        receipt = evidence.read_record(Path(self.env["RUNNER_TEMP"]) / "identity-v2-deployment-receipt.json")
+        self.assertEqual({"contract", "tier", "source", "run", "attempt", "job", "service", "packageSha256", "releaseMarker"}, set(receipt))
+        self.assertEqual("test", receipt["tier"])
+        self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), receipt["packageSha256"])
+        expected = evidence.release_marker(self.binding(self.root, self.env), "test")
+        self.assertEqual(expected, receipt["releaseMarker"])
+        with self.assertRaises(PublishError):
+            evidence.export_deployment_receipt(self.root, self.env, binding=self.binding)
+
+    def test_marker_is_domain_bound_to_exact_source_run_attempt_job_and_tier(self):
+        context = self.binding(self.root, self.env)
+        expected = evidence.release_marker(context, "test")
+        for changed in ({"source": "a" * 40}, {"run": "124"}, {"attempt": "2"}):
+            self.assertNotEqual(expected, evidence.release_marker({**context, **changed}, "test"))
+        self.assertNotEqual(expected, evidence.release_marker({**context, "job": "prod"}, "prod"))
+        for changed in ({"source":"A"*40}, {"run":"01"}, {"attempt":1}, {"service":"other"}, {"job":"prod"}):
+            with self.assertRaises(ValueError):
+                evidence.release_marker({**context, **changed}, "test")
+
+    def test_marker_changed_after_prepare_refuses_before_package_selection(self):
+        self.prepare()
+        self.build_fictional()
+        (self.state / evidence.MARKER_NAME).write_bytes(b"0" * 64)
+        with self.assertRaises(PublishError):
+            evidence.selected_phase(self.root, self.env, "select", binding=self.binding)
+
     def test_binary_drift_refuses_after_initial_workflow_check(self):
         archive, projection = self.selected()
         self.phase("workflow-predeploy")
@@ -271,9 +316,9 @@ class SelectedEvidenceTests(unittest.TestCase):
             self.phase("project-predeploy")
         self.assertFalse((self.state / "project-predeploy.json").exists())
 
-    def test_projection_drift_refuses_before_workflow_check(self):
+    def test_retired_projection_reappearing_refuses_before_workflow_check(self):
         archive, projection = self.selected()
-        projection.write_bytes(b"changed fictional descriptor")
+        projection.write_bytes(b"fictional stale descriptor")
         with self.assertRaises(PublishError):
             self.phase("workflow-predeploy")
         self.assertFalse((self.state / "workflow-predeploy.json").exists())
@@ -388,8 +433,8 @@ class WorkflowSourceTests(unittest.TestCase):
 
     def test_both_hosted_tiers_use_distinct_explicit_selected_modes(self):
         workflow = (evidence.ROOT / ".github/workflows/azure-deploy.yml").read_text()
-        self.assertEqual(1, workflow.count("IDENTITY_SELECTED_PACKAGE_MODE: 'test-required'"))
-        self.assertEqual(1, workflow.count("IDENTITY_SELECTED_PACKAGE_MODE: 'prod-required'"))
+        self.assertEqual(1, workflow.count("IDENTITY_SELECTED_PACKAGE_MODE: 'test-v2-required'"))
+        self.assertEqual(1, workflow.count("IDENTITY_SELECTED_PACKAGE_MODE: 'prod-v2-required'"))
         self.assertEqual(1, workflow.count('run: &publish |'))
         self.assertEqual(1, workflow.count('run: *publish'))
         package = workflow.index('package niobiumidentity --output-path')
@@ -401,7 +446,7 @@ class WorkflowSourceTests(unittest.TestCase):
         self.assertTrue(package < selection < provision < final < deploy < complete)
         self.assertEqual(0, workflow.count("azd package --no-prompt"))
         self.assertEqual(0, workflow.count("azd deploy --no-prompt"))
-        self.assertEqual(2, workflow.count("test-required|prod-required)"))
+        self.assertEqual(2, workflow.count("test-v2-required|prod-v2-required)"))
         self.assertNotIn("prod-legacy)", workflow)
         self.assertNotIn("azd package --no-prompt", workflow)
         self.assertNotIn("azd deploy --no-prompt", workflow)
@@ -446,9 +491,13 @@ if tool == "azd":
         insist(not any(name.startswith("APPSETTING_KV_") for name in os.environ))
         path = package()
         insist(args == ["package", "niobiumidentity", "--output-path", str(path), "--no-prompt"] and not path.exists())
+        marker = path.with_name("identity-release.marker")
+        insist(os.environ.get("IDENTITY_RELEASE_MARKER_PATH") == str(marker)
+                and marker.read_bytes() == b"a" * 64)
         path.write_bytes(b"fictional selected archive bytes")
         record("package")
     elif args == ["provision", "--no-state", "--no-prompt"]:
+        insist("IDENTITY_RELEASE_MARKER_PATH" not in os.environ)
         insist(projected() == expected)
         record("provision")
         if os.environ.get("FIXTURE_REFUSE") == "provision":
@@ -456,6 +505,7 @@ if tool == "azd":
             pathlib.Path("infra/main.bicepparam.backup").write_text("original")
             raise SystemExit(19)
     elif args[:1] == ["deploy"]:
+        insist("IDENTITY_RELEASE_MARKER_PATH" not in os.environ)
         insist(not any(name.startswith("APPSETTING_KV_") for name in os.environ))
         path = package()
         insist(args == ["deploy", "niobiumidentity", "--from-package", str(path), "--no-prompt"]
@@ -487,21 +537,23 @@ elif tool == "python3":
         print("FICTIONAL_REGISTRATION=present")
     elif args[:1] == ["scripts/identity_selected_package.py"] and len(args) == 2:
         phase = args[1]
-        insist(phase in ("prepare", "select", "workflow-predeploy", "complete", "cleanup"))
+        insist(phase in ("prepare", "select", "workflow-predeploy", "complete", "export-deployment-receipt", "cleanup"))
         record(phase)
         if phase != "cleanup":
             insist(not projected())
         if phase == "prepare":
-            insist(os.environ["IDENTITY_SELECTED_PACKAGE_MODE"] == tier + "-required"
+            insist(os.environ["IDENTITY_SELECTED_PACKAGE_MODE"] == tier + "-v2-required"
                     and os.environ["GITHUB_JOB"] == tier
                     and (tier != "prod" or os.environ["GITHUB_REF"] == "refs/heads/main"))
             if os.environ.get("FIXTURE_REFUSE") == phase:
                 raise SystemExit(19)
+            insist("IDENTITY_RELEASE_MARKER_PATH" not in os.environ)
+            package().with_name("identity-release.marker").write_bytes(b"a" * 64)
         elif phase != "cleanup":
             insist(package().read_bytes() == b"fictional selected archive bytes")
     elif args in (["scripts/profile_grants.py", "--reconcile"], ["scripts/profile_grants.py", "--verify"],
                   ["scripts/email_registration.py", "--verify"],
-                  ["scripts/email_registration.py", "--check-test-route"]):
+                  ["scripts/email_registration.py", "--check-test-route"], ["scripts/check_notification_sender.py", "test"]):
         if args[0] == "scripts/email_registration.py":
             insist(not projected())
         record(pathlib.Path(args[0]).stem + ":" + args[1])
@@ -537,7 +589,7 @@ else:
                     target.chmod(0o700)
                 env = {"PATH": str(tools) + ":/usr/bin:/bin", "HOME": str(tmp),
                        "RUNNER_TEMP": str(runner), "FIXTURE_EVENTS": str(events),
-                       "IDENTITY_SELECTED_PACKAGE_MODE": tier + "-required", "AZURE_ENV_NAME": tier,
+                       "IDENTITY_SELECTED_PACKAGE_MODE": tier + "-v2-required", "AZURE_ENV_NAME": tier,
                        "GITHUB_JOB": tier, "GITHUB_REF": "refs/heads/main" if tier == "prod" else "refs/heads/fictional"}
                 env.update({ "APPSETTING_KV_" + name: "fixture-only-" + tier + "-" + name
                              for name in required[tier] })
@@ -566,7 +618,7 @@ else:
                 expected += ["email_registration:--verify",
                              "workflow-predeploy", "deploy", "complete"]
                 if tier == "test":
-                    expected.append("email_registration:--check-test-route")
+                    expected.extend(["email_registration:--check-test-route", "check_notification_sender:test", "export-deployment-receipt"])
                 failure_phase = "-ValidateOnly" if refuse == "missing-input" else refuse
                 if failure_phase:
                     expected = expected[:expected.index(failure_phase) + 1]
@@ -578,12 +630,12 @@ else:
 
     def test_current_mandatory_checks_and_hook_order_retained(self):
         config = (evidence.ROOT / "azure.yaml").read_text()
-        project_verify = config.index("scripts/project_email_delivery.py --verify")
+        project_verify = config.index("scripts/verify_delivery_binding.py")
         resources = config.index('scripts/check_identity_environment.py "$AZURE_ENV_NAME" --verify-resources')
         project_gate = config.index("scripts/identity_selected_package.py project-predeploy")
         service_gate = config.index("scripts/identity_selected_package.py service-predeploy")
         self.assertTrue(project_verify < resources < project_gate < service_gate)
-        self.assertIn("python3 ../../scripts/project_email_delivery.py", config)
+        self.assertNotIn("project_email_delivery.py", config)
         self.assertIn("dotnet test --solution ../../Niobium.Identity.API.slnx --configuration Release", config)
         project = (evidence.ROOT / "src/Niobium.Identity.API.Server/Niobium.Identity.API.Server.csproj").read_text()
         self.assertNotIn("verify_identity_publish.py", project)

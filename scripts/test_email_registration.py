@@ -46,28 +46,31 @@ class EmailRegistrationTests(unittest.TestCase):
                             '--from-package "$IDENTITY_SELECTED_PACKAGE_DIR/identity.zip" --no-prompt')
         self.assertNotIn("azd deploy --no-prompt", lines)
         self.assertTrue(deploy_case < named < end)
-        self.assertIn("test-required|prod-required)", lines[deploy_case + 1:named])
+        self.assertIn("test-v2-required|prod-v2-required)", lines[deploy_case + 1:named])
         self.assertEqual("python3 scripts/identity_selected_package.py complete", lines[named+1])
         refusal = lines.index("*)", named+1, end)
         self.assertIn("exit 1", lines[refusal+1:end])
         self.assertEqual(['if [[ "$AZURE_ENV_NAME" == "test" ]]; then',
-                          "python3 scripts/email_registration.py --check-test-route", "fi"],
+                          "python3 scripts/email_registration.py --check-test-route",
+                          "python3 scripts/check_notification_sender.py test",
+                          "python3 scripts/identity_selected_package.py export-deployment-receipt", "fi"],
                          lines[end + 1:])
         self.assertEqual(workflow.count("--check-test-route"), 1)
         policy = json.loads(POLICY.read_text())
         row = policy["test"]
         env = {"AZURE_ENV_NAME": "test", "AZURE_RESOURCE_GROUP": row["resourceGroup"],
                "CUSTOM_DOMAIN_NAME": row["publicHost"]}
-        send = Mock(side_effect=[(503, False), (400, True), (404, True), (400, True)])
+        send = Mock(side_effect=[(503, False), (400, True), (400, True), (400, True), (404, False)])
         wait = Mock()
         registrations.check_test_route(env, send, wait)
         wait.assert_called_once_with(5)
         zero = str(uuid.UUID(int=0))
-        app = send.call_args_list[-1].args[1]
+        app = send.call_args_list[-2].args[1]
         self.assertNotEqual(uuid.UUID(app).int, 0)
         self.assertEqual([c.args for c in send.call_args_list],
                          [(row["publicHost"], key, body) for key, body in
-                          [(zero, b"null"), (zero, b"null"), (zero, b"{}"), (app, b"{}")]])
+                          [(zero, b"null"), (zero, b"null"), (zero, b"{}"), (app, b"{}"), (zero, b"null")]])
+        self.assertEqual({"retired": True}, send.call_args_list[-1].kwargs)
         send.reset_mock()
         for wrong in ({"AZURE_ENV_NAME": "prod"}, {"CUSTOM_DOMAIN_NAME": policy["prod"]["publicHost"]}):
             with self.assertRaises(BoundaryError):
@@ -76,6 +79,20 @@ class EmailRegistrationTests(unittest.TestCase):
         for invalid in [(302, False), (400, False), (202, True), (404, False)]:
             with self.assertRaises(BoundaryError):
                 registrations.check_test_route(env, Mock(return_value=invalid), wait)
+
+    def test_retired_route_must_be_absent_and_probe_never_accepts_address_input(self):
+        row = json.loads(POLICY.read_text())["test"]
+        env = {"AZURE_ENV_NAME": "test", "AZURE_RESOURCE_GROUP": row["resourceGroup"],
+               "CUSTOM_DOMAIN_NAME": row["publicHost"]}
+        send = Mock(side_effect=[(400, True)] * 4)
+        with self.assertRaises(registrations.TestRouteFailure):
+            registrations.check_test_route(env, send, Mock())
+        self.assertEqual(4, send.call_count)
+        from unittest.mock import patch
+        with patch("email_registration.http.client.HTTPSConnection") as connect:
+            with self.assertRaises(BoundaryError):
+                registrations.typed_route_response(row["publicHost"], str(uuid.UUID(int=0)), b'{"fictional":"address"}')
+            connect.assert_not_called()
 
     def test_verify_ignores_secret_values_and_refuses_missing_or_legacy_bindings(self):
         for tier, row in json.loads(POLICY.read_text()).items():
@@ -110,9 +127,9 @@ class EmailRegistrationTests(unittest.TestCase):
         def pause(seconds):
             nonlocal now
             now += seconds
-        send = Mock(side_effect=[(404, False)] * 12 + [(400, True), (404, True), (400, True)])
+        send = Mock(side_effect=[(404, False)] * 12 + [(400, True), (400, True), (400, True), (404, False)])
         registrations.check_test_route(env, send, pause, clock)
-        self.assertEqual(15, send.call_count)
+        self.assertEqual(16, send.call_count)
         self.assertEqual(60, now)
         now = 0
         def slow(*args):
@@ -141,7 +158,7 @@ class EmailRegistrationTests(unittest.TestCase):
             registrations.report_test_route_prefix(env | {"AZURE_ENV_NAME": "prod"}, send)
         send.assert_not_called()
         with self.assertRaises(BoundaryError):
-            registrations.challenge_response(row["publicHost"], str(uuid.UUID(int=0)), b"null", prefix="/other")
+            registrations.typed_route_response(row["publicHost"], str(uuid.UUID(int=0)), b"null", prefix="/other")
 
     def test_default_site_comparison_uses_only_the_attested_test_default_and_no_address(self):
         row = json.loads(POLICY.read_text())["test"]

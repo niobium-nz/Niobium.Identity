@@ -13,7 +13,7 @@ hooks:
     shell: sh
     run: |
       set -e
-      python3 scripts/project_email_delivery.py --verify
+      python3 scripts/verify_delivery_binding.py
       python3 scripts/check_identity_environment.py "$AZURE_ENV_NAME" --verify-resources
       python3 scripts/identity_selected_package.py project-predeploy
   postprovision:
@@ -38,7 +38,6 @@ services:
         shell: sh
         run: |
           set -e
-          python3 ../../scripts/project_email_delivery.py
           dotnet test --solution ../../Niobium.Identity.API.slnx --configuration Release
       predeploy:
         shell: sh

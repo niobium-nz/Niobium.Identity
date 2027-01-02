@@ -1,4 +1,4 @@
-"""Read only existing non-secret management metadata for the packaged delivery authority."""
+"""Read only existing non-secret management metadata for ordinary same-tier delivery authority."""
 from contextlib import contextmanager
 import subprocess
 from uuid import UUID

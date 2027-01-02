@@ -23,14 +23,16 @@ public sealed partial class TOTPLoginLifecycleTests
             BoundLogin login = new(tables);
             LegacyEmailMigration migration = new(new(tables.Factory.Object), login.Clock);
             var key = Key(App, Original);
-            var old = new Login
+            // Invented historical persisted shape only; the retired writer is
+            // no longer available. No old code/proof is needed or inspected.
+            Guid oldOperation = Guid.NewGuid();
+            var old = new TableEntity(key.Partition, key.Row)
             {
-                PartitionKey = key.Partition, RowKey = key.Row, RegistrationPending = true, RegistrationID = Marker,
+                ["User"] = Guid.Empty, ["RegistrationPending"] = true, ["RegistrationID"] = Marker,
+                ["Challenge"] = oldOperation, ["SentAt"] = Start, ["WindowStart"] = Start,
+                ["Sends"] = 1, ["AttemptsLeft"] = 5, ["EmailChallengeConsumed"] = false,
             };
-            Assert.IsNotNull(old.Issue(RandomNumberGenerator.GetBytes(32), Start, inspectInTest: false));
-            var legacyRepository = new CloudTableRepository<Login>(tables.Factory.Object,
-                NullLogger<CloudTableRepository<Login>>.Instance) { TableName = nameof(Login) };
-            await legacyRepository.CreateAsync(old, replaceIfExist: false);
+            await tables.RawLogin.AddEntityAsync(old);
             var stored = await login.ReadLogin(Original);
             Assert.IsFalse(stored.ContainsKey("Credentials"));
             login.Clock.Now = Start.AddMinutes(10).AddTicks(-1);
@@ -52,7 +54,7 @@ public sealed partial class TOTPLoginLifecycleTests
             Assert.AreEqual(DeliveredCredentialReadShape.KnownNoUsableVerifier,
                 DeliveredCredentialRepresentation.Read(changed.GetString("Credentials"), out var inactive));
             Assert.IsNotNull(inactive);
-            Assert.IsTrue(inactive.OperationId == old.Challenge.ToString("N"));
+            Assert.IsTrue(inactive.OperationId == oldOperation.ToString("N"));
             Assert.AreEqual(Start, inactive.SendWindowStart);
             Assert.AreEqual(Start, inactive.OriginalIssuedAt);
             Assert.AreEqual(Start.AddMinutes(1), inactive.ResendNotBefore);
@@ -139,15 +141,16 @@ public sealed partial class TOTPLoginLifecycleTests
             Assert.AreEqual(LoginLifecycleWriteOutcome.Unknown, await migration.PrepareAsync(key, original, default));
             Assert.AreEqual(before.ETag, (await login.ReadLogin(Original)).ETag);
 
-            // The subsequent email writer fetched this same row and merged its own fields.
-            var repository = new CloudTableRepository<Login>(tables.Factory.Object,
-                NullLogger<CloudTableRepository<Login>>.Instance) { TableName = nameof(Login) };
-            var existing = await repository.RetrieveAsync(key.Partition, key.Row);
-            Assert.IsNotNull(existing);
-            var secret = RandomNumberGenerator.GetBytes(32);
-            for (int i = 0; i < 5; i++)
-                Assert.IsNotNull(existing.Issue(secret, Start.AddMinutes(i), inspectInTest: false));
-            await repository.UpdateAsync(existing, preconditionCheck: true, mergeIfExists: true);
+            // Model the exact prior persisted merge shape with invented fields,
+            // preserving the historical credential as opaque input.
+            Guid lastOperation = Guid.NewGuid();
+            var historicalMerge = new TableEntity(key.Partition, key.Row)
+            {
+                ["RegistrationPending"] = false, ["Challenge"] = lastOperation,
+                ["SentAt"] = Start.AddMinutes(4), ["WindowStart"] = Start,
+                ["Sends"] = 5, ["AttemptsLeft"] = 5, ["EmailChallengeConsumed"] = false,
+            };
+            await tables.RawLogin.UpdateEntityAsync(historicalMerge, before.ETag, TableUpdateMode.Merge);
             var merged = await login.ReadLogin(Original);
             Assert.IsTrue(merged.GetString("Credentials") == credential);
             Assert.IsFalse(merged.ContainsKey("RegistrationID"));
@@ -168,7 +171,7 @@ public sealed partial class TOTPLoginLifecycleTests
             Assert.AreEqual(DeliveredCredentialReadShape.KnownNoUsableVerifier,
                 DeliveredCredentialRepresentation.Read(updated.GetString("Credentials"), out var inactive));
             Assert.IsNotNull(inactive);
-            Assert.IsTrue(inactive.OperationId == existing.Challenge.ToString("N"));
+            Assert.IsTrue(inactive.OperationId == lastOperation.ToString("N"));
             Assert.AreEqual(Start, inactive.SendWindowStart);
             Assert.AreEqual(Start.AddMinutes(4), inactive.OriginalIssuedAt);
             Assert.AreEqual(5, inactive.SendCount);

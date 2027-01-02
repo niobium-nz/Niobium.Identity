@@ -23,7 +23,7 @@ Keep actual values in the approved environment configuration.
 | Owner | Required configuration or decision |
 | --- | --- |
 | Identity | Authentication methods, signing-key storage and matching verifier configuration, effective issuer, assertion lifetime and delivered-code key. Any nonempty logical App GUID can use verified email. |
-| Notification | [Check the Identity queue assignment, production sender and per-app template](../production-email-setup.md). Current TEST uses [private Login inspection](../email-registration.md#test-inspection); the [corrected delivery target](../development/messaging-reuse.md) requires actual isolated TEST delivery separately. |
+| Notification | [Check the Identity queue assignment, production sender and per-app template](../production-email-setup.md). The historical TEST inspection mechanism is retired by the owner. Both configured tiers use the same ordinary [shared delivery composition](../development/messaging-reuse.md); deployed TEST verifies notification trigger/handoff only. |
 | Identity Profile | Entra directory and API resource, trusted managed identity client GUIDs and shared read/write policy with an optional role. The policy applies across every app partition in that tier. |
 | Each integrating service | Supported App IDs, expected audience, issuer and public key, service token issuer/resource, signing material, exchange clients, business registration and data ownership rules. |
 | Invoicing OAuth | Real static client IDs, public/confidential authentication policy, exact callback URIs, allowed resources/scopes, transaction/code persistence and expiry, service-owned login integration point |
@@ -39,8 +39,23 @@ callbacks and deployed origins before enabling the client.
 <a id="rule-rollout"></a>
 
 <!-- rule:rollout -->
-Record the exact revision, resolved packages, tier and scope of each check. Verify TEST with approved synthetic fixtures. Separate local behavior, live grants, delivery readiness and consumer acceptance. Use read-only production checks. Historical results apply only to the recorded release.
+Record the exact revision, resolved packages, tier and scope of each check. Deployed TEST verifies notification trigger/handoff only, with no email/code retrieval, redemption, receipt or login completion. Full code verification and service-owned consumer outcomes belong to isolated synthetic tests. Separate local behavior, live grants and delivery readiness. Use read-only production checks. Historical results apply only to the recorded release.
 <!-- /rule -->
+
+**Current acceptance scope (owner decisions, 1–2 January 2027 NZDT).**
+Email-only positive acceptance remains the scope of this refactoring; new
+password enrollment/reset and positive deployed username/password proof are
+explicitly deferred under [#77](https://github.com/niobium-nz/Niobium.Identity/issues/77).
+The [2 January trigger-only decision](https://github.com/niobium-nz/Niobium.Identity/issues/43#issuecomment-8296636122)
+supersedes earlier deployed code inspection, redemption and independent
+mailbox receipt. CI integration verifies one actual configured TEST request
+through notification trigger/handoff, not delivery receipt or completed
+login. Full owning code verification, assertion issuance and service-owned
+consumer behavior (including registration, exchange, session and permission
+outcomes) must pass isolated tests with in-memory mocks or captured synthetic
+broker input. Coordinate the reviewed consumer/route/fixture migration and
+preserve unrelated legitimate deployed checks. Existing-path email suites
+alone cannot certify the new source or actual handoff.
 
 ### Identity and framework
 
@@ -51,10 +66,15 @@ Record the exact revision, resolved packages, tier and scope of each check. Veri
    review on every pushed head and changed integration comparison.
    Include repeated assertion validation with one key, host and client
    redirect settings and malformed exchange requests.
-3. Request and redeem a TEST challenge with a dedicated synthetic Login.
-   Check code clearing, replay denial and the resulting app-bound assertion.
-   The [deployment route check](../email-registration.md#test-inspection)
-   sends invalid input and cannot prove redemption. These are current implementation checks. The [corrected delivery design](../development/messaging-reuse.md) separately requires the new TEST-to-TEST receipt; mocked account behavior and no-address readiness are different evidence. Check production mail prerequisites separately without smoke sends.
+3. Verify the current reviewed typed TEST deployment and matching queue,
+   sender and per-app template without sending during readiness. Then use
+   the [one exact protected TEST request](../development/messaging-reuse.md#request-one-test-login-email-from-ci)
+   and verify its notification trigger/handoff only. Never read/retrieve or
+   redeem a deployed code, inspect the Login store or mailbox, or claim
+   provider receipt or completed login. In isolated synthetic tests exercise
+   actual owning code consumption, clearing, replay denial and resulting
+   app-bound assertion, with captured or mocked broker data. Check production
+   mail prerequisites separately without smoke sends.
 4. Exercise two apps on one host, the same row GUID in both, an unlisted
    client, create-only retries and revocation across apps. Confirm the
    consumer never forwards a user credential to Profile. Verify matching
@@ -68,16 +88,19 @@ Record the exact revision, resolved packages, tier and scope of each check. Veri
 1. Verify registered clients, callbacks, PKCE, protected login transaction,
    one-time codes, concurrent redemption, scopes, resource binding, business
    ownership and issuer metadata. A read token must fail on draft writes.
-2. Test the registered ChatGPT client in TEST, including first enrollment,
-   returning sign-in and denial of another biller's data. Preserve Entra
-   workload authentication, the Profile API resource and Azure deployment
-   identity independently of interactive sign-in.
-3. For the owner-approved local Portal scenario, serve the actual Release
-   browser artifact locally against matching TEST services. Use a synthetic
-   biller. Test an owned read, remembered and nonremembered sessions and
-   renewal. Record browser, build and API versions. Distinguish simulated
-   expiry from elapsed server-token expiry. Keep this verification local
-   without provisioning a new site or activating a production Portal client.
+2. In isolated registered-client tests verify first enrollment, returning
+   sign-in and denial of another biller's data using the real local owning
+   and service-owned login/registration/exchange boundaries with synthetic
+   captured or mocked inputs. No deployed code redemption is part of CI.
+   Preserve Entra workload authentication, the Profile API resource and
+   Azure deployment identity independently of interactive sign-in.
+3. For the coordinated Portal scenario, serve the actual Release browser
+   artifact locally with matching isolated synthetic/intercepted service
+   fixtures and a synthetic biller. Test owned reads, remembered and
+   nonremembered sessions and renewal. Record browser/build/API versions and
+   distinguish simulated expiry from elapsed server-token expiry. Earlier
+   deployed browser evidence is historical; no new deployed login, site or
+   production Portal client activation is implied.
 
 Record PR links, test results including skips, independent code and
 security review receipts, formal current-head approval, deployed revisions
@@ -114,7 +137,7 @@ consumer path, not the held new login protocol.
 | Evidence | Exact revision and result |
 | --- | --- |
 | Identity source and reviewed deployment | [PR #75](https://github.com/niobium-nz/Niobium.Identity/pull/75), [fresh formal approval](https://github.com/niobium-nz/Niobium.Identity/pull/75#pullrequestreview-6569326083), merge `796ed51a676b051c80bae7268b777487b3265b75`. [Native verification](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52871458058) and PR TEST passed. [Reviewed main deployment, attempt 2](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52886813572/attempts/2): TEST and PROD publication and Notification sender assignment passed. |
-| Invoicing actual TEST | [Deployment 52877462645](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/52877462645), exact candidate `92b74e7a29977108f5bd7349d05b15fee19602b5`: candidate and independent main `6041b35a94384bb2188c74906f1fd3b59f67b300` suites each passed 143/143 (0 failures or skips), and protected Test deployment verified status succeeded. They obtain a fresh synthetic email proof using the existing path. |
+| Invoicing actual TEST | [Deployment 52877462645](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/52877462645), exact candidate `92b74e7a29977108f5bd7349d05b15fee19602b5`: candidate and independent main `6041b35a94384bb2188c74906f1fd3b59f67b300` suites each passed 143/143 (0 failures or skips), and protected Test deployment verified status succeeded. Those historical suites obtained a fresh synthetic email proof using the former path; do not repeat that deployed procedure. |
 | Invoicing reviewed production | [PR #196](https://github.com/niobium-nz/Niobium.Invoicing/pull/196), [formal approval](https://github.com/niobium-nz/Niobium.Invoicing/pull/196#pullrequestreview-6569319576), squash merge `a936e3479476f553fab318302412f002d9ddbad9`. [PROD publish and the five designated read-only checks](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/52892797035) succeeded. |
 | Current reviewed-main read-only cross-service diagnostic | [TEST 52892878284](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/52892878284) and [PROD 52893603452](https://github.com/niobium-nz/Niobium.Invoicing/actions/runs/52893603452) both passed on reviewed diagnostic main `a936e3479476f553fab318302412f002d9ddbad9`, observing TEST candidate `92b74e7a` and production `a936e347`. Both reported matching direct public verifier/issuer and resolved Identity Key Vault references. The PROD check also passed the selected Notification sender and existing EmailVerification template. |
 
@@ -138,15 +161,20 @@ Readiness metadata does not prove the actual PROD token caller when its
 managed identity selector is absent, the version used by every running
 worker, or successful interactive PROD authentication. Both native TEST
 suites verified the existing email proof, not a positive deployed
-synthetic username/password login. That specific test remains under
-[#34](https://github.com/niobium-nz/Niobium.Identity/issues/34); no supported
-fresh password provisioning/reset path has been established. The
-separate [#49 TOTP configuration migration](https://github.com/niobium-nz/Niobium.Identity/issues/49)
+synthetic username/password login. The deployment-configuration scope of
+[#34](https://github.com/niobium-nz/Niobium.Identity/issues/34) is complete.
+No supported fresh password provisioning/reset path has been established;
+the owner subsequently deferred that capability and positive deployed
+password proof under [#77](https://github.com/niobium-nz/Niobium.Identity/issues/77).
+Email-only acceptance is the current scope, not a successful password
+test. The separate [#49 TOTP configuration migration](https://github.com/niobium-nz/Niobium.Identity/issues/49)
 is complete. [#43](https://github.com/niobium-nz/Niobium.Identity/issues/43)
 and [#45](https://github.com/niobium-nz/Niobium.Identity/issues/45)–[#48](https://github.com/niobium-nz/Niobium.Identity/issues/48)
-still require reviewed consumer/route activation, independent TEST inbox
-receipt and new credential lifecycle acceptance. This dated evidence does
-not authorize additional credential changes or certify later releases.
+required further coordinated consumer/route work. The formerly required
+independent TEST inbox receipt has been superseded by the 2 January
+trigger-only decision; current acceptance is defined above, with full
+isolated lifecycle coverage. This dated evidence does not authorize
+additional credential changes or certify later releases.
 
 ## Original redesign dependency order
 

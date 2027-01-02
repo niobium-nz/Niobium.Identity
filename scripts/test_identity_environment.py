@@ -150,7 +150,7 @@ class IdentityEnvironmentTests(unittest.TestCase):
         self.assertEqual(len(jobs), 2)
         publish = publish_shell(jobs[0])
         self.assertEqual(1, jobs[1].count("run: *publish"))
-        for stage, mode, job in zip(("test", "prod"), ("test-required", "prod-required"), jobs):
+        for stage, mode, job in zip(("test", "prod"), ("test-v2-required", "prod-v2-required"), jobs):
             lines = [s.strip() for s in job.splitlines()]
             self.assertTrue(f"AZURE_ENV_NAME: '{stage}'" in lines, "Publish step must pin its tier.")
             self.assertTrue(f"AZURE_RESOURCE_GROUP: '{self.policy[stage]['resourceGroup']}'" in lines, "Publish step must pin its resource group.")
@@ -167,7 +167,8 @@ class IdentityEnvironmentTests(unittest.TestCase):
                                     '--output-path "$IDENTITY_SELECTED_PACKAGE_DIR/identity.zip" --no-prompt')
         self.assertNotIn("azd package --no-prompt", lines)
         self.assertTrue(package_case < named_package < package_end)
-        self.assertEqual("python3 scripts/identity_selected_package.py prepare", lines[named_package - 1])
+        self.assertEqual("python3 scripts/identity_selected_package.py prepare", lines[named_package - 2])
+        self.assertEqual('export IDENTITY_RELEASE_MARKER_PATH="$IDENTITY_SELECTED_PACKAGE_DIR/identity-release.marker"', lines[named_package - 1])
         self.assertEqual("python3 scripts/identity_selected_package.py select", lines[named_package + 1])
         self.assertEqual(["python3 scripts/profile_grants.py --reconcile", "else"], lines[provision+1:provision+3])
         self.assertEqual(["python3 scripts/profile_grants.py --verify",
@@ -182,7 +183,7 @@ class IdentityEnvironmentTests(unittest.TestCase):
         self.assertEqual("python3 scripts/identity_selected_package.py complete", lines[named_deploy+1])
         for start, command, end in ((package_case, named_package, package_end),
                                     (deploy_case, named_deploy, deploy_end)):
-            self.assertEqual("test-required|prod-required)", lines[start+1])
+            self.assertEqual("test-v2-required|prod-v2-required)", lines[start+1])
             refusal = lines.index("*)", command + 1, end)
             self.assertIn("exit 1", lines[refusal+1:end])
             self.assertNotIn("prod-legacy)", lines[start:end])
@@ -195,7 +196,7 @@ class IdentityEnvironmentTests(unittest.TestCase):
         deploy = re.search(r"^  predeploy:\n    shell: sh\n    run: \|\n((?:      [^\n]+\n)+)", cfg, re.M)
         self.assertIsNotNone(pre); self.assertIsNotNone(deploy)
         deploy_script = "\n".join(line[6:] for line in deploy.group(1).splitlines())
-        self.assertEqual(["set -e", "python3 scripts/project_email_delivery.py --verify",
+        self.assertEqual(["set -e", "python3 scripts/verify_delivery_binding.py",
                           'python3 scripts/check_identity_environment.py "$AZURE_ENV_NAME" --verify-resources',
                           "python3 scripts/identity_selected_package.py project-predeploy"], deploy_script.splitlines())
         # Execute the registered shell commands against synthetic metadata only.
@@ -236,16 +237,13 @@ class IdentityEnvironmentTests(unittest.TestCase):
                                           capture_output=True, text=True).returncode
                 self.assertEqual(0, run(pre.group(1), env))
                 self.assertNotEqual(0, run(deploy_script, env))
-                projected = subprocess.run(["python3", "scripts/project_email_delivery.py"], cwd=fixture, env=env, capture_output=True)
-                # The actual prepackage projection must be able to succeed
-                # against the prior deployment before infrastructure changes.
-                self.assertEqual(0, projected.returncode)
-                # The same candidate is not yet eligible for predeploy until
-                # the ordinary Notification bindings are positively observed.
-                refusal = subprocess.run([sys.executable, "scripts/project_email_delivery.py", "--verify"],
+                # Packaging is now tier-neutral; only predeploy verifies the
+                # ordinary configured workload against the actual resource metadata.
+                self.assertFalse((fixture / "src/Niobium.Identity.API.Server/identity-email-delivery.generated.json").exists())
+                refusal = subprocess.run([sys.executable, "scripts/verify_delivery_binding.py"],
                                           cwd=fixture, env=env, capture_output=True, text=True)
                 self.assertNotEqual(0, refusal.returncode)
-                self.assertEqual("Identity email delivery projection failed (deployment-notification).", refusal.stderr.strip())
+                self.assertEqual("Identity delivery binding failed (deployment-notification).", refusal.stderr.strip())
                 self.assertNotEqual(0, run(deploy_script, env))
                 # Simulate the fulfilled provisioning/skipped-binding contract:
                 # no provider action, only a new sanitized fixture snapshot.
@@ -256,13 +254,13 @@ class IdentityEnvironmentTests(unittest.TestCase):
                     self.assertNotEqual(0, run(deploy_script, env | {"MOCK_QUEUE": json.dumps(other_queue)}))
                 self.assertNotEqual(0, run(deploy_script, env | {
                     "MOCK_SETTINGS": json.dumps({"total": len(names), "names": names, "matched": names[1:]})}))
-                refused = subprocess.run([sys.executable, "scripts/project_email_delivery.py", "--verify"],
+                refused = subprocess.run([sys.executable, "scripts/verify_delivery_binding.py"],
                     cwd=fixture, env=env | {"MOCK_ACCOUNT": json.dumps({
                         "id": subscription, "tenantId": tenant,
                         "environmentName": "invented-private-metadata", "state": "Enabled"})},
                     capture_output=True, text=True)
                 self.assertNotEqual(0, refused.returncode)
-                self.assertEqual("Identity email delivery projection failed (account-match).", refused.stderr.strip())
+                self.assertEqual("Identity delivery binding failed (account-match).", refused.stderr.strip())
                 self.assertNotIn("invented-private-metadata", refused.stdout + refused.stderr)
                 self.assertNotEqual(0, run(pre.group(1), env | {"CUSTOM_DOMAIN_NAME": self.policy[other]["publicHost"]}))
                 self.assertNotEqual(0, run(deploy_script, env | {"MOCK_BINDINGS": json.dumps([self.policy[other]["publicHost"]])}))

@@ -155,10 +155,10 @@ def test_function_index(env, read=read_json):
                   "--name", row["functionApp"], "--subscription", subscription, "--query", "[].name"])
     require(isinstance(names, list) and len(names) <= 64 and all(isinstance(name, str) for name in names),
             "Function index unavailable.")
-    expected = {"emailchallenges", (row["functionApp"] + "/EmailChallenges").lower()}
+    expected = {"authenticate", (row["functionApp"] + "/Authenticate").lower()}
     matches = sum(name.lower() in expected for name in names)
     require(matches <= 1, "Function index unavailable.")
-    return "email-trigger-present" if matches else "email-trigger-absent" if names else "empty"
+    return "auth-trigger-present" if matches else "auth-trigger-absent" if names else "empty"
 
 
 def report_test_function_index(env, read=read_json):
@@ -170,7 +170,7 @@ def report_test_function_index(env, read=read_json):
         print("Identity TEST management function index unavailable.", flush=True)
 
 
-def test_indexed_challenge_route(env, read=read_json):
+def test_indexed_auth_route(env, read=read_json):
     scope = native_test_scope(env, read)
     if scope is None:
         return None
@@ -178,25 +178,25 @@ def test_indexed_challenge_route(env, read=read_json):
     # The exact Function GET is distinct from key commands. Project only
     # the known route binding, methods, authorization level and disablement.
     info = read(["functionapp", "function", "show", "--resource-group", row["resourceGroup"],
-                 "--name", row["functionApp"], "--function-name", "EmailChallenges",
+                 "--name", row["functionApp"], "--function-name", "Authenticate",
                  "--subscription", subscription, "--query",
                  "{name:name,disabled:isDisabled,bindings:config.bindings[].{type:type,route:route,methods:methods,authLevel:authLevel}}"])
-    expected = {"emailchallenges", (row["functionApp"] + "/EmailChallenges").lower()}
+    expected = {"authenticate", (row["functionApp"] + "/Authenticate").lower()}
     require(isinstance(info, dict) and isinstance(info.get("name"), str) and info["name"].lower() in expected,
-            "Indexed challenge route unavailable.")
+            "Indexed auth route unavailable.")
     disabled = info.get("disabled")
     disablement = "disabled" if disabled is True else "enabled" if disabled is False else "unknown"
     bindings = info.get("bindings")
     require(isinstance(bindings, list) and len(bindings) <= 16
-            and all(isinstance(binding, dict) for binding in bindings), "Indexed challenge route unavailable.")
+            and all(isinstance(binding, dict) for binding in bindings), "Indexed auth route unavailable.")
     triggers = [binding for binding in bindings if isinstance(binding.get("type"), str)
                 and binding["type"].lower() == "httptrigger"]
-    require(len(triggers) == 1, "Indexed challenge route unavailable.")
+    require(len(triggers) == 1, "Indexed auth route unavailable.")
     trigger = triggers[0]
     route = trigger.get("route")
     methods = trigger.get("methods")
     auth = trigger.get("authLevel")
-    return ("expected" if route == "applications/{application:guid}/email-challenges"
+    return ("expected" if route == "applications/{application:guid}/auth"
             else "different" if isinstance(route, str) else "unknown",
             "post-only" if isinstance(methods, list) and len(methods) == 1
             and isinstance(methods[0], str) and methods[0].lower() == "post"
@@ -205,14 +205,14 @@ def test_indexed_challenge_route(env, read=read_json):
             else "different" if isinstance(auth, str) else "unknown", disablement)
 
 
-def report_test_indexed_challenge_route(env, read=read_json):
+def report_test_indexed_auth_route(env, read=read_json):
     try:
-        result = test_indexed_challenge_route(env, read)
+        result = test_indexed_auth_route(env, read)
         if result is not None:
             route, methods, auth, disabled = result
-            print(f"Identity TEST indexed challenge metadata: route={route}, methods={methods}, auth={auth}, disablement={disabled} (not readiness proof).", flush=True)
+            print(f"Identity TEST indexed auth metadata: route={route}, methods={methods}, auth={auth}, disablement={disabled} (not readiness proof).", flush=True)
     except Exception:
-        print("Identity TEST indexed challenge metadata unavailable.", flush=True)
+        print("Identity TEST indexed auth metadata unavailable.", flush=True)
 
 
 def test_default_hostname(env, read=read_json):

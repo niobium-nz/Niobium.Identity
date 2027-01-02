@@ -336,4 +336,78 @@ public sealed partial class TOTPLoginLifecycleTests
             Assert.AreEqual(AppLoginCheckOutcome.Unknown, await subject.ValidateBearerAsync(App, password.Assertion, default));
             Assert.AreEqual(AppLoginCandidateOutcome.Unavailable, (await Submit(UsernameBody())).Outcome);
         });
+
+    [TestMethod]
+    public Task CapturedEmailUsesOneOrdinaryAddressAcrossTwoAppsWithoutSharingIdentity() =>
+        Tables.WithTablesAsync(async tables =>
+        {
+            using var issuer = IsolatedIssuer();
+            BoundLogin delivery = new(tables);
+            var users = new CloudTableRepository<User>(tables.Factory.Object, NullLogger<CloudTableRepository<User>>.Instance)
+                { TableName = tables.RawUser.Name };
+            var logins = new CloudTableRepository<Login>(tables.Factory.Object, NullLogger<CloudTableRepository<Login>>.Instance)
+                { TableName = tables.RawLogin.Name };
+            Lazy<IRepository<User>> repository = new(() => users);
+            using GenericDomainRepository<AuthenticationDomain, User> domains = new(
+                () => new(repository, [], new(() => issuer.GetRequiredService<ITokenBuilder>())), repository);
+            var settings = new Mock<IConfigurationProvider>(MockBehavior.Strict);
+            InteractiveAppLogin subject = new(new(new(() => logins), settings.Object), new(() => domains),
+                issuer.GetRequiredService<PrincipalParser>());
+            using var policy = WorkerPolicy(RandomNumberGenerator.GetBytes(32), permits: 10);
+            CapturingNotificationBroker broker = new();
+            TOTPLoginLifecycle Operation(CancellationToken token) => TOTPLoginLifecycle.ForRepository(tables.Factory.Object,
+                policy, new DeliveredNotificationChannel(broker, delivery.Clock), delivery.Clock, token);
+            string AddressBody(string address, string? code = null) => code is null
+                ? JsonSerializer.Serialize(new { logins = new[] { new { loginKind = "email", identity = address } } })
+                : JsonSerializer.Serialize(new { logins = new[] { new { loginKind = "email", identity = address, credential = code } } });
+            async Task<string> Journey(Guid app, Guid other, bool first)
+            {
+                await Expect(subject, Operation, Post(AddressBody(Original)), 202, "email", app);
+                await Expect(subject, Operation, Post(AddressBody(Mailbox)), 429, application: app);
+                Assert.IsNotNull(broker.Body);
+                using var command = JsonDocument.Parse(broker.Body);
+                string? code = command.RootElement.GetProperty("parameters").GetProperty("VerificationCode").GetString();
+                Assert.IsTrue(code is { Length: 6 } && code.All(char.IsAsciiDigit));
+                // Only the first journey has no previously established counterpart.
+                if (first) await Expect(subject, Operation, Post(AddressBody(Mailbox, code)), 401, application: other);
+                var success = await Expect(subject, Operation, Post(AddressBody(Mailbox, code)), 200, application: app);
+                string assertion = success.Headers.Authorization.ToString();
+                await Expect(subject, Operation, Post(null, assertion), 204, application: app);
+                await Expect(subject, Operation, Post(null, assertion), 401, application: other);
+                await Expect(subject, Operation, Post(AddressBody(Mailbox, code)), 401, application: app);
+                return assertion;
+            }
+            await Journey(App, OtherApp, first: true);
+            var a = (await tables.RawLogin.GetEntityAsync<TableEntity>(Key(App).Partition, Mailbox)).Value;
+            await Journey(OtherApp, App, first: false);
+            var b = (await tables.RawLogin.GetEntityAsync<TableEntity>(Key(OtherApp).Partition, Mailbox)).Value;
+            Assert.AreNotEqual(a.GetGuid("User"), b.GetGuid("User"));
+            await Journey(App, OtherApp, first: false);
+            var returned = (await tables.RawLogin.GetEntityAsync<TableEntity>(Key(App).Partition, Mailbox)).Value;
+            Assert.AreEqual(a.GetGuid("User"), returned.GetGuid("User"));
+            Assert.HasCount(2, await delivery.Users());
+            Assert.AreEqual(3, broker.Calls);
+            List<TableEntity> rows = [];
+            await foreach (var row in tables.RawLogin.QueryAsync<TableEntity>()) rows.Add(row);
+            Assert.HasCount(2, rows);
+            foreach (var row in rows)
+            {
+                Assert.AreEqual(Mailbox, row.RowKey);
+                Assert.IsFalse(row.ContainsKey("TestEmailCode") || row.ContainsKey("Proof") || row.ContainsKey("Challenge"));
+                Assert.AreEqual(0, row.GetInt32("AttemptsLeft"));
+            }
+        });
+
+    [TestMethod]
+    public void OrdinaryEmailNormalizationNeverCreatesOrAdoptsRetiredSyntheticKeys()
+    {
+        const string address = "abc-00000000000000000000000000000001@test.invalid";
+        Assert.AreEqual(address, Login.NormalizeEmail(address));
+        Assert.IsNull(Login.NormalizeEmail("synthetic|" + address));
+        Assert.IsNull(Login.OriginalEmailRowKey(address, "synthetic|" + address));
+        Assert.AreEqual("Example+tag@example.invalid", Login.NormalizeEmail("Example+tag@EXAMPLE.INVALID"));
+        Assert.AreNotEqual(Login.NormalizeEmail("Example+one@example.invalid"), Login.NormalizeEmail("Example+two@example.invalid"));
+        Assert.AreEqual("Example+tag@EXAMPLE.INVALID", Login.OriginalEmailRowKey("Example+tag@EXAMPLE.INVALID", "Example+tag@example.invalid"));
+    }
+
 }

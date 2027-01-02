@@ -25,9 +25,7 @@ def require_canonical_fields(row, *known):
 ASSEMBLY = "Niobium.Identity.API.Server.dll"
 REQUIRED_FUNCTIONS = {
     "Authenticate": ("Niobium.Identity.API.Server.Authenticate.RunAsync", "req",
-                     "auth", ("get", "post")),
-    "EmailChallenges": ("Niobium.Identity.API.Server.EmailChallenges.RunAsync", "request",
-                        "applications/{application:guid}/email-challenges", ("post",)),
+                     "applications/{application:guid}/auth", ("post",)),
     "GetProfile": ("Niobium.Identity.API.Server.Profile.GetProfile", "req",
                    "profile/{tenant}/{user}", ("get",)),
     "SetProfile": ("Niobium.Identity.API.Server.Profile.SetProfile", "req",
@@ -36,11 +34,10 @@ REQUIRED_FUNCTIONS = {
 
 
 def verify_current_http_functions(functions):
-    """Check exactly the declared fields of each required existing HTTP trigger.
+    """Check the exact new HTTP trigger inventory, with no old route fallback.
 
-    The caller owns bounded JSON decoding and actual artifact selection. Extra
-    unrelated function entries remain allowed as before; their presence does not
-    establish a closed inventory of all routes in the package.
+    The caller owns bounded decoding and actual package selection. This
+    application has exactly the typed auth and existing two Profile triggers.
     """
     require(type(functions) is list and 0 < len(functions) <= 64)
     require(all(type(row) is dict and type(row.get("name")) is str
@@ -52,6 +49,7 @@ def verify_current_http_functions(functions):
     require(len(names) == len(set(names))
             and all(name.casefold() not in required_spellings
                     or name == required_spellings[name.casefold()] for name in names))
+    require(set(names) == set(REQUIRED_FUNCTIONS))
     by_name = {row["name"]: row for row in functions}
 
     for name, (entry_point, parameter, route, methods) in REQUIRED_FUNCTIONS.items():

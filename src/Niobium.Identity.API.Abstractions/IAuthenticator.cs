@@ -5,6 +5,6 @@ namespace Niobium.Identity.API
 {
     public interface IAuthenticator
     {
-        Task<IActionResult> AuthenticateAsync(HttpRequest req, CancellationToken cancellationToken);
+        Task<IActionResult> AuthenticateAsync(HttpRequest req, Guid application, CancellationToken cancellationToken);
     }
 }

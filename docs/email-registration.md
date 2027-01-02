@@ -1,65 +1,29 @@
 # Verified email registration and sign-in
 
+**Coordinated source candidate, not deployed.** The current candidate registers the typed app-scoped POST, the shared ordinary Notification broker and the existing Profile routes. The legacy deployed evidence below refers to immutable historical source. The owner-approved [trigger-only acceptance](https://github.com/niobium-nz/Niobium.Identity/issues/43#issuecomment-8296636122) retires deployed code inspection/redemption, with full isolated verification tests. Package/fixture and protected rollout are separately required; no actual new route or provider receipt is claimed.
+
 Niobium.Identity verifies control of an email address for one logical
 application. The consumer owns the browser, account selection, OAuth
 transaction and any later business registration. Invoicing uses its selected
 management group as the App ID. A valid Identity account can exist without a
 Profile. See [examples](profile-applications.md) and
 [the earlier owner decision](https://github.com/niobium-nz/Niobium.Identity/issues/17).
-This guide documents the current deployed contract; the
-[corrected shared messaging design](development/messaging-reuse.md) and
-tracked login/delivery work identify the pending target. Do not implement
-a new sender from the current procedure.
+This guide documents the coordinated local source candidate and separates its historical deployed evidence. The [corrected shared messaging design](development/messaging-reuse.md) is mandatory; no actual route or deployment is yet accepted.
 
 ## Consumer contract
 
 <a id="rule-email"></a>
 
 <!-- rule:email -->
-Accept any nonempty App GUID independently of Profile grants. Bind each proof to the same Login row, app and challenge. Consume with the exact ETag before resolving the user. Check legacy address spelling first and reject replay. Never store readable codes outside the current isolated TEST inspection fixture. Keep the descriptor bound to its configured workload until consumer migration. Follow shared messaging guidance for the corrected delivery design.
+Accept any nonempty App GUID independently of Profile grants. Bind each proof to the same Login row, app and challenge. Consume with exact ETag before resolving the user. Check legacy address spelling first; reject replay. Never store readable codes or use retired deployed TEST inspection. The v2 source uses ordinary configured workload binding without a descriptor. Follow the reviewed staged Identity-first prelaunch deployment and handoff, then coordinated consumer/protected gate acceptance; never claim full cutover early. Follow shared messaging guidance.
 <!-- /rule -->
 
-1. Select an app your service supports in this environment. Bind it to the
-   original browser session and its request proof. Send
-   `POST /applications/{app-guid}/email-challenges` over HTTPS with
-   `Content-Type: application/json` and one field,
-   `{"email":"person@example.invalid"}`. The example is synthetic. Never
-   send client credentials, a profile ID, a user ID or a delivery override.
-   The [challenge endpoint](../src/Niobium.Identity.API.Server/EmailChallenges.cs)
-   rejects an Authorization header, query string, body over 1024 bytes and
-   duplicate or unknown fields. It sets `Cache-Control: no-store`.
-   Use a bare ASCII mailbox. The current Notification destination limit is
-   50 characters. Keep the address spelling unchanged through redemption.
-   When an existing Login matches that spelling, Identity uses its original
-   row and User ID. Otherwise it looks up or creates the address with the
-   local part unchanged and the domain in lowercase.
-2. HTTP 202 contains only `{"challengeId":"<guid>"}`. This confirms the request
-   was accepted. It says nothing about account existence or mailbox delivery.
-   Keep the ID, application and address bound to the same transaction.
-   The handler returns 400 for invalid input, 404 when the App ID is
-   empty or registration policy is disabled, 429 for throttling and 503
-   when a dependency is unavailable. Do not issue access
-   after any of these failures. Restart an expired flow with a new request.
-3. Prompt for exactly eight digits, retaining leading zeros. The reviewed
-   deployment presents either operator-assisted verification or a mailbox
-   instruction. The existing isolated TEST deployment uses the operator
-   procedure below; production sends through Niobium.Notification. Submit `POST /auth` with
-   the existing Basic envelope. Base64-encode the UTF-8 representation of
-   `<app-guid>|<email>:EMAIL:<challenge-as-32-hex-digits>:<eight-digit-code>`.
-   Use TLS, send no query parameters, reject redirects and never log headers,
-   form values or assertions. The separate `PIN:` method is still available
-   for existing password users. The previous unverified email challenge stub
-   and its legacy codes cannot establish an email session.
-4. Require HTTP 200 and exactly one bearer assertion from the Authorization
-   response header. Validate its signature, issuer, lifetime, subject and
-   selected audience/application. Deny an unknown or switched app. A consumer
-   must not automatically link an email to a similarly named password login.
-   Reuse the signed user GUID when different login methods already point to it.
-5. A first successful verification for a new Login creates the Identity user.
-   The consumer can now ask for its own registration details. Invoicing checks the billing profile using
-   `(App ID, verified User ID)` and can create it using its authorized
-   workload. A website biller or billee without an account never needs
-   to enter this sign-in flow.
+1. Select a supported app from the consumer's own registered configuration and bind it to the original browser transaction. Use the shared typed client with the app-scoped `POST /applications/{app-guid}/auth`. The email request contains one exact email login entry with `credential` omitted. The response is the non-cacheable typed email delivery acceptance (HTTP 202), not an assertion, mailbox receipt or proof of a user account. No fallback to the retired route or Basic envelope.
+2. For normal product sign-in, prompt for exactly six ASCII digits as a string, preserving leading zeros, and submit through the same typed client and the immutable selected app/mailbox. Only the owning verified result may continue. Denial, throttle, malformed, ambiguous or unavailable result grants no access and never reuses a consumed operation. No real code retrieval/redemption belongs to deployed CI; test these steps with captured-broker unit fixtures only.
+3. Require the verified signed assertion, exact selected app/audience and active subject before any service-owned registration/exchange. Preserve the original browser/return/owner guards. Use the same ordinary mailbox presentation in both configured tiers; no TEST-only code reader or fake gate. No password enrollment/reset is introduced; #77 remains deferred.
+4. The owner-approved deployed integration acceptance stops at one documented notification trigger/handoff. It does not claim login complete, provider receipt, mailbox receipt or subsequent authorization. Full first-use/returning/replay, signed result and consumer tests remain isolated local obligations.
+
+The [immutable earlier deployed guide](https://github.com/niobium-nz/Niobium.Identity/blob/04e9f0ec40531630882e95dc320708cbb774e8ce/docs/email-registration.md#consumer-contract) is historical evidence only; do not implement or invoke the retired procedure.
 
 ## Operator setup
 
@@ -95,7 +59,7 @@ See the [owner handoff](development/key-cutover-impact.md).
 
 [Issue #49](https://github.com/niobium-nz/Niobium.Identity/issues/49)
 separates the configuration rename from the coordinated login protocol
-change. The [31 December release](authentication/rollout-and-acceptance.md#signing-and-delivered-code-configuration-31-december-2026) qualified the new configuration in both tiers; the later login route and actual TEST mailbox delivery remain separate. The [options reader](../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
+change. The [31 December release](authentication/rollout-and-acceptance.md#signing-and-delivered-code-configuration-31-december-2026) qualified the new configuration in both tiers; the later typed login route and owner-approved TEST notification trigger/handoff remain separate. The [options reader](../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
 accepts `TOTPKey` and temporarily accepts the deployed `EmailCodeKey`.
 Either name can supply the same 32-byte value. If both names are present,
 the values must be identical. Conflicting bindings stop startup with a
@@ -170,150 +134,25 @@ remain separate.
 
 ### TEST inspection
 
-This is the current operator-assisted deployment and its existing consumer
-fixtures, not a requirement for the corrected design. The
-[approved shared delivery target](development/messaging-reuse.md) replaces
-no-send-only acceptance with separately verified TEST delivery after the
-tracked migrations; no change is active yet.
+Historical operator-assisted TEST inspection is retired by the owner. The [immutable former implementation](https://github.com/niobium-nz/Niobium.Identity/blob/04e9f0ec40531630882e95dc320708cbb774e8ce/docs/email-registration.md#test-inspection) records its historical evidence only; do not invoke, recreate, read or redeem deployed code. The local current source removes the old readable writer and synthetic namespace generation. Existing stored rows are not migrated or inspected; exact raw historical metadata compatibility remains separate and never reads an old code/proof.
 
-After publishing, the [TEST route check](../scripts/email_registration.py)
-sends only JSON `null` or `{}` to the TEST host. It checks rejection of bad
-input, an empty App ID and the `no-store` response. A fresh random
-application GUID must reach address validation, which also requires a working
-verification key. These requests cannot issue a code or create an account.
-Production does not run this check. If the native TEST route still returns a
-server failure after its bounded attempts, it may report recent 15-minute
-counts of only the fixed startup failure categories from the application-centric
-`traces` and `exceptions` tables of the existing TEST Application Insights
-component through the exact resource-scoped Azure Monitor Logs query API,
-using the existing CI login and permissions. The deployed component uses
-this schema; the workspace table names were not accepted by its endpoint.
-These are component observations, not exact-run causal evidence. It does not return raw traces,
-exceptions, settings, identifiers or event bodies, request new access, or
-treat an empty/unavailable aggregate as readiness. The original route failure still fails the deployment. Any terminal route refusal (including 404 and 502) also requests
-the current exact TEST Function's management-plane function inventory (CLI
-projects names only and reports presence/absence of the expected challenge
-trigger from fixed categories), compares only the documented `/api` default
-prefix with the same no-address probe, and the same aggregate can identify
-known Functions host indexing messages. It also requests only the expected
-indexed challenge trigger route/method/authorization/disablement and reads the
-exact same TEST app's AzureCloud default hostname; only the same empty body and
-root/default-prefix routes are compared on that validated host. The report
-contains fixed categories plus HTTP status/no-store, no returned hostname, URL
-or content. None proves original route readiness. The native
-no-address smoke checks a three-minute monotonic observation budget between
-bounded requests, but still requires the original root route, all exact status
-codes and no-store with no late success. After packaging, the deployment workflow verifies
-the selected ZIP contains the expected root-prefix host configuration,
-.NET isolated worker index and all four existing required function entries,
-including the exact challenge trigger. It refuses a missing or different
-required route manifest before upload and repeats validation at predeploy.
-
-The approved TEST host uses the same verification and identity rules.
-It never invokes Notification or Resend for sign-up. The operator retrieves
-only the requested row in `niobiumidentitystdtest`, table `Login`, partition
-`60|<app-guid>`. For an ordinary email, check the original spelling first.
-If that row does not exist, use the address with the domain in lowercase.
-For reserved generated addresses use only `synthetic|<email>`.
-Read `TestEmailCode` privately and enter it in the original UI. The code
-cannot be obtained through a public HTTP response. The runtime selects delivery from the explicit packaged descriptor described
-below. The deployed operator-assisted package selects existing fixture keys
-and readable inspection. That package must match the configured workload.
-Keep that workload restricted to the TEST data account. Neither a request
-nor a setting called `TEST_ENVIRONMENT` can enable inspection.
-
-The [Invoicing TEST workflow](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/.github/workflows/azure-deploy.yml)
-uses the existing Actions OIDC identity on separate candidate and trusted
-runners. Its [Bicep assignment](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/infra/test-login-reader.bicep)
-takes `deployer().objectId` and grants **Storage Table Data Reader** on
-the TEST Login table. The deployer must be able to create that assignment.
-Azure RBAC permits reads of the entire table. The [fixture reader](https://github.com/niobium-nz/Niobium.Invoicing/blob/main/test-support/SyntheticLoginReader.cs)
-requests only the fresh synthetic keys it generated. The assignment conveys
-no write permission, no User or Profile access and no production data access.
-Review other permissions separately and keep real credentials out of TEST.
-
-The Invoicing runtime needs no direct Table access to Identity. The check
-needs no extra Azure client, storage secret, mailbox or GitHub environment.
-Invoicing's `TEST_NOTIFICATION_RECIPIENT` remains an invoice-test fixture.
-It receives no registration codes. Do not put a code in a log, screenshot,
-chat or test report.
-
-Only generated TEST addresses of the form
-`<three lowercase ASCII letters>-<32 lowercase hex digits>@test.invalid`
-use `synthetic|<email>`. Candidate tests use `ivc-` and the independent
-suite uses `ivt-`. Ordinary email logins cannot contain the separator.
-Production uses ordinary email keys. The browser submits only the address.
-Review retention of synthetic accounts and profiles with both service
-owners. Ordinary invoice notification tests use their existing recipient.
+The revised deployed acceptance is initiation through documented Notification trigger/handoff only. No actual inbox, code retrieval, redemption or continued login. Full owning verification, issued assertion, role/session/consumer behavior and negative tests remain isolated local fake/captured broker obligations. A typed readiness probe sends only `null`/`{}` without address/credential and does not issue a code. The reviewed coordinated prelaunch sequence qualifies the owning Identity deployment and trigger-only handoff first, then the matching protected consumer fixtures and release gate; the staged owning deployment alone does not qualify the complete cutover. No actual provider receipt is claimed.
 
 ### Configured delivery and consumer presentation
 
-The custom adapter and packaged descriptor below describe the current accepted
-implementation. Review [the shared messaging target](development/messaging-reuse.md)
-before extending either; these are not a reusable framework standard.
+The earlier [immutable custom sender and descriptor design](https://github.com/niobium-nz/Niobium.Identity/blob/04e9f0ec40531630882e95dc320708cbb774e8ce/docs/email-registration.md#configured-delivery-and-consumer-presentation) records the previously deployed operator-assisted TEST and mailbox PROD implementation. It is historical, not an available test acceptance route.
 
-The same runtime creates and verifies challenges in both tiers and invokes
-the configured delivery adapter only after a successful existing conditional
-persist. The adapter does not decide Login keys, the verification policy,
-user identity, credential lifetime or authorization. The operator-assisted
-adapter completes without sending a message; the mailbox adapter retains
-the existing Notification command and managed identity. Pending challenges,
-stored keys, readable TEST fixture fields and production non-readable proof
-formats are unchanged. There is no Login migration. The TEST queue grant
-prepares the shared sender without changing the current TEST login path.
+The **local v2 source candidate** uses the same ordinary typed Notification broker composition in both tiers. The candidate retires the inactive legacy Core readable writer as well; no source publication or activation is eligible until protected consumer transition and separately reviewed native acceptance. There is no tier-specific runtime file, fixture-reader capability or presentation selected by a deployment descriptor. The [predeploy binding verifier](../scripts/verify_delivery_binding.py) still checks enabled AzureCloud tenant/subscription, exact Function attachment and named user-assigned workload, the matching active Notification queue and all expected effective ordinary Table/Notification settings. The [existing resource verifier](../scripts/check_identity_environment.py) and direct sender assignment check remain. These control-plane checks do not prove provider submission or receipt.
 
-The source [per-tier non-secret descriptors](../config/email-delivery) are
-reviewed deployment configuration. Existing native deployment inputs select
-one descriptor in the [prepackage hook](../azure.yaml), binding it to the
-existing Function's independently verified non-secret workload client ID. The
-read-only metadata check requires the enabled AzureCloud account to match the
-configured tenant/subscription before reading resources. It confirms the
-existing infrastructure declaration of a system-assigned identity plus exactly
-one user-assigned identity, verifies that user-assigned attachment against its
-named resource, client and principal, and checks the matching active
-Notification queue in each tier. The delivery descriptor uses the
-user-assigned workload. After deployment, verify the [direct sender
-assignment](development/messaging-reuse.md#verify-access-to-the-existing-notification-queue).
-A package check alone cannot prove effective access or delivery.
-The .NET project copies the projected file as `identity-email-delivery.json`.
-On POSIX the projection explicitly sets mode `0644` on this one non-secret
-file before atomic replacement: a deployment worker is not the packaging
-account. The deployment checks the selected ZIP for a regular file with that mode
-and the exact projected bytes. A missing descriptor fails deployment.
-Local .NET publish does not require one.
-This corrects the observed TEST startup access-denied errors on this file;
-normal private key, secret and other file modes are not changed.
-The predeploy hook repeats this metadata binding without rewriting the descriptor.
-A refused projection reports only its fixed check category (deployment input,
-metadata read/match or descriptor selection/output); it never prints response
-values, resource identifiers or provider error text.
-This hosted packaging path expects existing matched resources (as in the current
-TEST and PROD); a first new environment is provisioned separately by its normal
-reviewed infrastructure process. There is no new appsettings write, infrastructure
-provision or secret projection required for this change. The worker checks the packaged client ID against the configured workload.
-A missing, mismatched or ambiguous descriptor fails startup when a workload
-is configured. Deployment validates the package against the selected tier.
-Local tooling without a hosted
-descriptor has no configured delivery adapter and cannot gain an isolated
-inspection capability from mutable configuration. After packaging, remove
-the generated untracked descriptor before running a non-hosted local app.
+The [selected package verifier](../scripts/verify_identity_publish.py) requires explicit v2 mode and rejects the retired descriptor or its aliases, retains the exact source/run/job/tier/phase/package and native tool checks, and verifies the three exact HTTP triggers. The directory-only SDK preflight is not release proof. No actual new TEST/PROD package or route is claimed; coordinate consumer fixtures and continuous protected checks first. The old descriptor and reader must not be recreated to pass a check.
 
-The supported presentation hints for consuming services are **operator-assisted**
-and **check-mailbox**, selected from their reviewed, matching deployment
-configuration. These are display instructions only: they confer no
-authorization, cannot select the Identity runtime adapter, and carry no
-verification material. Do not guess delivery from an issuer hostname or
-provide a new public endpoint solely for this hint.
-
-The [standing TEST direction](pr-approval-handoff.md#standing-test-direction)
-applies to legitimate testing without individual owner approval. The existing operator-assisted mode is
-chosen for this deployment. The approved [corrected design](development/messaging-reuse.md) requires a real isolated TEST delivery test; this is pending implementation and consumer migration.
+The owner-approved [trigger-only integration acceptance](https://github.com/niobium-nz/Niobium.Identity/issues/43#issuecomment-8296636122) verifies initiation through the expected Notification handoff, never inbox receipt or real code retrieval/redemption. Full actual code verification and downstream authorization remain isolated unit/in-memory test obligations.
 
 ### Production delivery
 
 Follow the [production email setup guide](production-email-setup.md) for
 the Azure principal, queue scope, per-app template and Resend checks.
-The current TEST deployment uses Login inspection and receives no production queue grant. The corrected design must use matching TEST resources only.
+The historical TEST deployment used Login inspection and receives no production queue grant. The new same-composition candidate must use matching TEST resources only; deployed code inspection is retired.
 
 The approved production Identity host uses its managed identity to send
 `NotifyCommand` to `niobiumnotify-sb-prod.servicebus.windows.net`, queue
@@ -349,65 +188,24 @@ no case-insensitive partition scan or automatic migration.
 
 ### Challenge lifetime and recovery
 
-The [Login model](../src/Niobium.Identity.API.Core/Login.Email.cs) stores
-one active challenge per app and address. The code is random and verification
-uses an HMAC bound to the app, address and challenge. A pending new Login
-has an empty User ID until verification. A fresh code supersedes the previous
-one. Each code expires ten minutes after issuance. Five failed attempts
-exhaust it. Resending an outstanding code requires a minute. A successfully consumed
-challenge allows a new sign-in immediately. Five sends per hour per address
-and app are allowed. The deployment also limits requests to 30 per minute
-per worker process. A caller can select different App IDs, so per-app limits
-alone do not bound traffic to one mailbox. Account for this and for scale-out
-when setting upstream rate limits. Monitor failed Notification deliveries for
-apps without a configured template.
-
-The sender runs after the Login write. A failed enqueue can leave a pending
-row and consume a send attempt. Respect the resend limits before retrying.
-
-Each active challenge attempt updates the exact ETag before Identity can
-resolve a user.
-Success or exhaustion clears the verification proof and the TEST code.
-An untouched expired value cannot authenticate and is replaced at the next
-request. Production Login stores no readable verification code. A partial
-write can be completed after another verified request for the same app and
-mailbox. Create-only inserts and a matching registration ID prevent overwrites.
-Missing or disabled users fail closed. See the [storage tests](../src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs)
-and [email handler tests](../src/Niobium.Identity.API.Core.Tests/EmailLoginRequestHandlerTests.cs).
+The local typed candidate [TOTP lifecycle](../src/Niobium.Identity.API.Core/TOTPLoginLifecycle.cs) establishes one operation per app and ordinary email. The opaque verifier and immutable issuance/deadline are bound to the exact row and operation. The captured Notification contains a random six-digit string; no readable code is persisted. Completion/exhaustion consumes the exact conditional version. No account is resolved before confirmed consumption; missing, unavailable, stale, conflicting or disabled state fails closed. The retained history parser distinguishes historical raw metadata without adopting or reconstructing old credentials. Existing data migration and key rotation remain out of scope.
 
 ## Local verification
 
-Follow the [loopback Azurite setup and full test commands](development/build-and-test.md#reproduce-verification-locally).
-For the registration subset, run from the root using .NET 10.
+Follow the [loopback Azurite setup and full test commands](development/build-and-test.md#reproduce-verification-locally). The [typed HTTP and signed repository tests](../src/Niobium.Identity.API.Core.Tests/InteractiveAppLoginTests.cs) capture the actual invented broker command in test memory, redeem via the owning typed handler, validate the signed assertion, and prove app-scoped A/B/A identity and replay rejection. [Lifecycle tests](../src/Niobium.Identity.API.Core.Tests/TOTPLoginLifecycleTests.cs) retain exact spelling, stored version, rate/expiry and failure isolation. [Repository tests](../src/Niobium.Identity.API.Core.Tests/DeliveredLoginRepositoryBindingTests.cs) prove signed conditional Table writes and no readable credential columns. No actual service, inbox or deployed credentials are touched.
 
-```sh
-IDENTITY_AZURITE=true dotnet run --project src/Niobium.Identity.API.Core.Tests -c Release -- --filter "FullyQualifiedName~EmailRegistrationTests"
-```
-
-The [registration tests](../src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs)
-call both HTTP handlers in process. They request a code, read the generated
-Login key directly, redeem the code and validate the signed assertion with
-an ephemeral key. The same address under two apps produces two users.
-Returning to either app preserves its user. A mismatched app or replay
-cannot obtain an assertion. The test checks that the code is cleared and
-no message is sent. It creates and removes isolated local tables. Deployed
-host routing, Azure permissions and production delivery require separate
-verification.
-
-
-## Held delivered-code lifecycle (not the current registered path)
+## Delivered-code lifecycle (local coordinated candidate, not deployed)
 
 The owner-approved [app login wire contract (#45)](https://github.com/niobium-nz/Niobium.Identity/issues/45#issuecomment-8143623386),
 [first-use and returning lifecycle (#46)](https://github.com/niobium-nz/Niobium.Identity/issues/46#issuecomment-8143624930),
 [legacy link recovery (#47)](https://github.com/niobium-nz/Niobium.Identity/issues/47#issuecomment-8143626339) and
 [delivered-code representation (#48)](https://github.com/niobium-nz/Niobium.Identity/issues/48#issuecomment-8143627554)
-are coordinated changes, not an alternative live sign-in route. The current
-registered email challenge and existing policy remain unchanged. The held
+are coordinated changes, not an alternative live sign-in route. The local source candidate registers the new app-scoped path; no actual deployment is claimed. The
 [owning lifecycle](../src/Niobium.Identity.API.Core/TOTPLoginLifecycle.cs)
 uses an explicit existing-app/policy outcome, a separate supplied proof
 policy and a separate supplied delivery outcome. It neither establishes
 those dependencies nor authenticates a request or exposes a credential.
-The application does not register this path. For one independent request,
+In the local candidate the registered typed handler creates this lifecycle per request. For one independent request,
 `TOTPLoginLifecycle.ForRepository` composes the [operation store](../src/Niobium.Identity.API.Core/DeliveredLoginRepositoryStore.cs)
 with the existing shared table factory and cancellation token. Discard
 the lifecycle after that request, even if it ends before a write. The

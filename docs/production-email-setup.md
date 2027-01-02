@@ -1,5 +1,7 @@
 # Verify production sign-up email
 
+**Coordinated source candidate, not deployed.** The current candidate registers the typed app-scoped POST, the shared ordinary Notification broker and the existing Profile routes. The legacy deployed evidence below refers to immutable historical source. The owner-approved [trigger-only acceptance](https://github.com/niobium-nz/Niobium.Identity/issues/43#issuecomment-8296636122) retires deployed code inspection/redemption, with full isolated verification tests. Package/fixture and protected rollout are separately required; no actual new route or provider receipt is claimed.
+
 This operator guide verifies the current production delivery implementation read-only. For new design and replacement of the custom Identity sender, use [shared messaging reuse](development/messaging-reuse.md), not the current custom configuration as a new infrastructure pattern.
 
 Identity submits a command to Service Bus. Notification reads the app's
@@ -16,7 +18,7 @@ If access is missing, report the gap without widening permissions.
 <a id="rule-notification"></a>
 
 <!-- rule:notification -->
-For the current production delivery, verify the existing configured workload, queue grant, App ID template, placeholders and sending domain privately. Never send codes in production smoke checks. Current TEST uses private Login inspection; follow shared messaging guidance for the pending real isolated TEST delivery design.
+For the current production delivery, verify the existing configured workload, queue grant, App ID template, placeholders and sending domain privately. Never send codes in production smoke checks. The historical TEST inspection mechanism is retired. Both configured tiers use the same ordinary composition in the local candidate. Deployed TEST acceptance is notification trigger/handoff only, never inbox or code retrieval/redemption.
 <!-- /rule -->
 
 1. In [Azure](https://portal.azure.com/), select the production subscription.
@@ -24,7 +26,7 @@ For the current production delivery, verify the existing configured workload, qu
    `niobiumidentity-func-prod`, then **Identity → User assigned**.
 2. Open `niobiumidentity-id-prod`. Record its **Object (principal) ID**
    privately for the comparison below. Azure RBAC assigns roles to that
-   principal. The [Function](../src/Niobium.Identity.API.Server/NotificationEmailCodeSender.cs)
+   principal. The [Function](https://github.com/niobium-nz/Niobium.Identity/blob/04e9f0ec40531630882e95dc320708cbb774e8ce/src/Niobium.Identity.API.Server/NotificationEmailCodeSender.cs)
    selects this identity using its **Client ID**, checked against the retained
    `AzureWebJobsStorage__clientId` and [packaged delivery descriptor](email-registration.md#configured-delivery-and-consumer-presentation).
    The GitHub Actions login deploys resources. The Invoicing workload calls
@@ -135,5 +137,4 @@ and principal before reconciling it. Do not add a second manual grant.
 Report the queue assignment, template row, body placeholders, sending status
 and key scope as verified, missing or inaccessible. This establishes
 configuration readiness. A broker acknowledgement or a successful audit
-cannot prove inbox delivery. The current [TEST sign-up](email-registration.md#test-inspection)
-uses the TEST Login fixture without sending registration email. The owner-approved [corrected TEST delivery design](development/messaging-reuse.md) remains pending; it is not a production smoke send.
+cannot prove inbox delivery. The historical [TEST inspection](email-registration.md#test-inspection) route is retired and must not be used. The owner-approved [current TEST trigger-only design](development/messaging-reuse.md) uses the ordinary configured same-tier Notification handoff; verify initiation only, never inbox/code retrieval or redemption. It is not a production smoke send.

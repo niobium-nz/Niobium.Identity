@@ -9,7 +9,7 @@ import uuid
 
 from check_identity_environment import BoundaryError, POLICY, check_plan, require
 from identity_startup_diagnostics import (report_startup_aggregate, report_test_function_index,
-    report_test_indexed_challenge_route, test_default_hostname, require_test_default_hostname)
+    report_test_indexed_auth_route, test_default_hostname, require_test_default_hostname)
 
 # The generic vault hook is the sole owner of the delivered-code key. This
 # script has no need to read a key, initialize a vault secret or refresh a
@@ -63,15 +63,21 @@ def verify(env, run=subprocess.run):
     require(sorted(names) == sorted([LIMIT_SETTING, TOTP_SETTING]), mismatch)
 
 
-def challenge_response(host, app, payload, *, prefix=""):
+def typed_route_response(host, app, payload, *, prefix="", retired=False):
     require(prefix in ("", "/api"), "Unexpected Identity diagnostic prefix.")
+    require(type(retired) is bool and (not retired or prefix == ""), "Unexpected Identity diagnostic route.")
+    require(type(app) is str and str(uuid.UUID(app)) == app and payload in (b"null", b"{}"),
+            "Unexpected Identity diagnostic request.")
     # No mailbox, credentials, query, redirect following or response content.
     conn = http.client.HTTPSConnection(host, timeout=10)
     try:
-        conn.request("POST", f"{prefix}/applications/{app}/email-challenges", body=payload,
+        route = "email-challenges" if retired else "auth"
+        conn.request("POST", f"{prefix}/applications/{app}/{route}", body=payload,
                      headers={"Content-Type": "application/json"})
         with conn.getresponse() as response:
             directives = response.getheader("Cache-Control", "").lower().split(",")
+            require(all(response.getheader(name) is None for name in ("Authorization", "X-IDT")),
+                    "Unexpected Identity diagnostic response.")
             return response.status, any(d.strip() == "no-store" for d in directives)
     finally:
         conn.close()
@@ -80,17 +86,18 @@ def challenge_response(host, app, payload, *, prefix=""):
 class TestRouteFailure(BoundaryError):
     def __init__(self, status, expected, private):
         self.status = status
-        super().__init__(f"TEST email route expected HTTP {expected} with no-store, got HTTP {status}, no-store={private}.")
+        super().__init__(f"TEST route expected HTTP {expected}" + (" with no-store" if expected != 404 else "") +
+                         f", got HTTP {status}, no-store={private}.")
 
 
-def check_test_route(env, send=challenge_response, pause=time.sleep, clock=time.monotonic):
+def check_test_route(env, send=typed_route_response, pause=time.sleep, clock=time.monotonic):
     policy = json.loads(POLICY.read_text())
     host = check_plan("test", env, policy)["publicHost"]
     require(host == "test.api.identity.niobium.co.nz", "Unexpected TEST Identity origin.")
     # Never supply an address. An empty object cannot create a Login. A fresh
     # nonempty app must reach input validation without any client registration.
     zero = str(uuid.UUID(int=0))
-    checks = [(zero, b"null", 400), (zero, b"{}", 404), (str(uuid.uuid4()), b"{}", 400)]
+    checks = [(zero, b"null", 400), (zero, b"{}", 400), (str(uuid.uuid4()), b"{}", 400)]
     deadline = clock() + 180
     for app, body, expected in checks:
         for attempt in range(24):
@@ -105,9 +112,20 @@ def check_test_route(env, send=challenge_response, pause=time.sleep, clock=time.
             if status not in (0, 404, 429, 500, 502, 503, 504) or attempt == 23 or clock() + 5 >= deadline:
                 raise TestRouteFailure(status, expected, private)
             pause(5)
+    # Confirm the retired route is absent, not merely the new route present.
+    # No address, assertion, credential or issuance is supplied. The host's
+    # unmapped 404 need not have application-level no-store headers.
+    if clock() >= deadline:
+        raise TestRouteFailure(0, 404, False)
+    try:
+        status, private = send(host, zero, b"null", retired=True)
+    except (OSError, http.client.HTTPException):
+        raise TestRouteFailure(0, 404, False) from None
+    if status != 404 or clock() > deadline:
+        raise TestRouteFailure(status, 404, private)
 
 
-def report_test_route_prefix(env, send=challenge_response):
+def report_test_route_prefix(env, send=typed_route_response):
     try:
         policy = json.loads(POLICY.read_text())
         host = check_plan("test", env, policy)["publicHost"]
@@ -133,7 +151,7 @@ def report_route_observation(label, status, private):
     print(f"Identity TEST route observation {label}: HTTP {status}, no-store={private} (not readiness proof).", flush=True)
 
 
-def report_same_test_site_routes(env, select=test_default_hostname, send=challenge_response):
+def report_same_test_site_routes(env, select=test_default_hostname, send=typed_route_response):
     try:
         host = select(env)
         if host is None:
@@ -155,7 +173,7 @@ def report_same_test_site_routes(env, select=test_default_hostname, send=challen
 
 def check_test_route_with_startup(env, check=check_test_route, report=report_startup_aggregate,
                                   report_index=report_test_function_index, report_prefix=report_test_route_prefix,
-                                  report_trigger=report_test_indexed_challenge_route, report_same_site=report_same_test_site_routes):
+                                  report_trigger=report_test_indexed_auth_route, report_same_site=report_same_test_site_routes):
     try:
         check(env)
     except TestRouteFailure as error:
@@ -187,7 +205,7 @@ if __name__ == "__main__":
             print("Verified Identity registration limit and delivered-code setting names.")
         elif sys.argv[1:] == ["--check-test-route"]:
             check_test_route_with_startup(os.environ)
-            print("Verified TEST email challenge routing for a new App ID without issuing a code.")
+            print("Verified TEST typed auth routing and retired route absence without issuing a code.")
         elif not sys.argv[1:]:
             print(project(os.environ))
         else:

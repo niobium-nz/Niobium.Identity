@@ -29,12 +29,8 @@
     </None>
   </ItemGroup>
 
-  <ItemGroup>
-    <None Update="identity-email-delivery.generated.json">
-      <TargetPath>identity-email-delivery.json</TargetPath>
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-      <CopyToPublishDirectory>Always</CopyToPublishDirectory>
-    </None>
+  <ItemGroup Condition="'$(IDENTITY_RELEASE_MARKER_PATH)' != ''">
+    <None Include="$(IDENTITY_RELEASE_MARKER_PATH)" Link="identity-release.marker" TargetPath="identity-release.marker" CopyToPublishDirectory="Always" />
   </ItemGroup>
 
   <ItemGroup>

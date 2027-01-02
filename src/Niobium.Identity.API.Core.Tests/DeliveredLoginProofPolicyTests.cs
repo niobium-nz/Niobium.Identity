@@ -87,21 +87,6 @@ public sealed partial class TOTPLoginLifecycleTests
     }
 
     [TestMethod]
-    public void DeliveredProofSharesTheExistingChallengeDigestWithoutChangingItsWireFormat()
-    {
-        byte[] ephemeral = RandomNumberGenerator.GetBytes(32);
-        var key = Key(App, Original);
-        Login legacy = new() { PartitionKey = key.Partition, RowKey = key.Row };
-        string? code = legacy.Issue(ephemeral, Start, inspectInTest: false);
-        Assert.IsNotNull(code);
-        Assert.IsTrue(code.Length == 8 && code.All(char.IsAsciiDigit));
-        string expected = Convert.ToHexString(HMACSHA256.HashData(ephemeral,
-            Encoding.UTF8.GetBytes($"verify|{key.Partition}|{key.Row}|{legacy.Challenge:N}|{code}")));
-        Assert.IsTrue(legacy.Proof == expected);
-        Assert.IsTrue(legacy.TryConsume(ephemeral, code));
-    }
-
-    [TestMethod]
     public Task DeliveredProofRoundTripsThroughCapturedNotificationAndConditionalTableWrites() =>
         SemanticDeliveredRepositoryCompatibilityTests.WithTablesAsync(async tables =>
         {

@@ -11,7 +11,8 @@ import unicodedata
 import zipfile
 import zlib
 
-from project_email_delivery import DESCRIPTOR_MODE
+from identity_release_receipt import MARKER_NAME, marker_valid
+
 from verify_functions_metadata import (
     ASSEMBLY, PublishError, require, require_canonical_fields, verify_current_http_functions,
 )
@@ -27,11 +28,10 @@ MAX_PATH_BYTES = 512
 MAX_COMPONENT_BYTES = 255
 MAX_PATH_DEPTH = 16
 MAX_METADATA_BYTES = 65536
-MAX_DESCRIPTOR_BYTES = 1024
-DESCRIPTOR = "identity-email-delivery.json"
-REQUIRED = {DESCRIPTOR, ASSEMBLY, "host.json", "worker.config.json", "functions.metadata"}
+RETIRED_DESCRIPTORS = frozenset({"identity-email-delivery.json", "identity-email-delivery.generated.json"})
+REQUIRED = {ASSEMBLY, "host.json", "worker.config.json", "functions.metadata"}
 ZIP_ERROR = "Identity selected package is invalid or ambiguous."
-DESCRIPTOR_ERROR = "Identity publish non-secret descriptor is absent or unreadable by the worker."
+DESCRIPTOR_ERROR = "Retired Identity delivery descriptor is not allowed in the v2 package."
 
 
 def unique_object(pairs):
@@ -74,19 +74,10 @@ def verify_metadata(host, worker_data, functions):
     verify_current_http_functions(functions)
 
 
-def verify(directory):
-    """Existing publish-directory interface; keep all current descriptor checks."""
-    descriptor = directory / DESCRIPTOR
-    require(not descriptor.is_symlink() and descriptor.is_file() and 0 < descriptor.stat().st_size <= MAX_DESCRIPTOR_BYTES
-            and (os.name != "posix" or stat.S_IMODE(descriptor.stat().st_mode) == DESCRIPTOR_MODE),
-            DESCRIPTOR_ERROR)
-    verify_directory_metadata(directory)
-
-
 def verify_unconfigured_publish(directory):
     """CI-only check. An unconfigured developer build is not a deployment package."""
-    require(not os.path.lexists(directory / DESCRIPTOR),
-            "Unexpected deployment descriptor in unconfigured Identity publish.")
+    require(directory.is_dir() and not directory.is_symlink(), DESCRIPTOR_ERROR)
+    require(all(child.name.casefold() not in RETIRED_DESCRIPTORS | {MARKER_NAME} for child in directory.iterdir()), DESCRIPTOR_ERROR)
     verify_directory_metadata(directory)
 
 
@@ -231,6 +222,7 @@ def package_members(file, package, central_count, central_offset):
         parts, directory = canonical_name(info)
         key = "/".join(parts).casefold()
         require(key not in observed, ZIP_ERROR)
+        require(not any(part.casefold() in RETIRED_DESCRIPTORS for part in parts), DESCRIPTOR_ERROR)
         observed[key] = info
         for length in range(1, len(parts) + 1):
             actual = "/".join(parts[:length])
@@ -285,44 +277,44 @@ def read_member(file, info, data_offset, maximum):
     return raw
 
 
-def verify_package(path, projected_descriptor, expected_sha256):
-    """Verify one explicit exact selected ZIP and nonsecret projection, without extraction."""
+def verify_package_v2(path, expected_sha256, expected_marker=None):
+    """Exact descriptor-free selected ZIP; never infer v2 from missing data."""
     require(isinstance(expected_sha256, str) and len(expected_sha256) == 64
             and all(c in "0123456789abcdef" for c in expected_sha256), ZIP_ERROR)
-    with held_regular(projected_descriptor, MAX_DESCRIPTOR_BYTES, DESCRIPTOR_MODE) as (projection, projection_size):
-        projected = projection.read(MAX_DESCRIPTOR_BYTES + 1)
-        require(len(projected) == projection_size, DESCRIPTOR_ERROR)
-        with held_regular(path, MAX_PACKAGE_BYTES) as (file, size):
-            require(sha256_file(file, size) == expected_sha256, ZIP_ERROR)
-            central_offset, central_count = ordinary_central_directory(file, size)
-            with zipfile.ZipFile(file, "r", allowZip64=False) as package:
-                entries, data_offsets = package_members(file, package, central_count, central_offset)
-                descriptor = entries[DESCRIPTOR]
-                mode = descriptor.external_attr >> 16
-                require(descriptor.create_system == 3 and stat.S_IFMT(mode) == stat.S_IFREG
-                        and stat.S_IMODE(mode) == DESCRIPTOR_MODE, DESCRIPTOR_ERROR)
-                require(read_member(file, descriptor, data_offsets[DESCRIPTOR], MAX_DESCRIPTOR_BYTES)
-                        == projected, DESCRIPTOR_ERROR)
-                require(entries[ASSEMBLY].file_size > 0, ZIP_ERROR)
-                verify_metadata(*(decode_json(read_member(file, entries[name], data_offsets[name], MAX_METADATA_BYTES))
-                                  for name in ("host.json", "worker.config.json", "functions.metadata")))
-            require(sha256_file(file, size) == expected_sha256, ZIP_ERROR)
-        projection.seek(0)
-        require(projection.read(MAX_DESCRIPTOR_BYTES + 1) == projected, DESCRIPTOR_ERROR)
+    with held_regular(path, MAX_PACKAGE_BYTES) as (file, size):
+        require(sha256_file(file, size) == expected_sha256, ZIP_ERROR)
+        central_offset, central_count = ordinary_central_directory(file, size)
+        with zipfile.ZipFile(file, "r", allowZip64=False) as package:
+            entries, data_offsets = package_members(file, package, central_count, central_offset)
+            require(entries[ASSEMBLY].file_size > 0, ZIP_ERROR)
+            # A hosted marker must be exact and unique at the package root;
+            # reject alias/nested copies, even when the outer ZIP is repinned.
+            marker_names = [info.filename for info in package.infolist()
+                            if any(part.casefold() == MARKER_NAME for part in info.filename.rstrip("/").split("/"))]
+            if expected_marker is None:
+                require(not marker_names, ZIP_ERROR)
+            else:
+                require(marker_valid(expected_marker) and marker_names == [MARKER_NAME]
+                        and MARKER_NAME in entries
+                        and read_member(file, entries[MARKER_NAME], data_offsets[MARKER_NAME], 64)
+                        == expected_marker.encode("ascii"), ZIP_ERROR)
+            verify_metadata(*(decode_json(read_member(file, entries[name], data_offsets[name], MAX_METADATA_BYTES))
+                              for name in ("host.json", "worker.config.json", "functions.metadata")))
+        require(sha256_file(file, size) == expected_sha256, ZIP_ERROR)
     return expected_sha256
 
 
 def main():
     try:
-        if len(sys.argv) == 2:
-            verify(Path(sys.argv[1]))
-            print("Verified Identity publish descriptor readability, host prefix, worker index and four required HTTP trigger contracts.")
-        elif len(sys.argv) == 3 and sys.argv[1] == "--unconfigured-publish":
+        if len(sys.argv) == 3 and sys.argv[1] == "--unconfigured-publish":
             verify_unconfigured_publish(Path(sys.argv[2]))
             print("Verified unconfigured Identity publish: assembly, worker and HTTP trigger contracts. Not release evidence.")
-        elif len(sys.argv) == 5 and sys.argv[1] == "--package":
-            digest = verify_package(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4])
-            print("Verified selected Identity package SHA256 " + digest + " and descriptor/worker/four HTTP trigger contracts.")
+        elif len(sys.argv) == 4 and sys.argv[1] == "--package-v2":
+            digest = verify_package_v2(Path(sys.argv[2]), sys.argv[3])
+            print("Verified selected Identity v2 package SHA256 " + digest + " and descriptor-free worker/three HTTP trigger contracts.")
+        elif len(sys.argv) == 5 and sys.argv[1] == "--package-v2-with-marker":
+            digest = verify_package_v2(Path(sys.argv[2]), sys.argv[3], sys.argv[4])
+            print("Verified selected Identity v2 package SHA256 " + digest + " with exact independently expected opaque marker.")
         else:
             require(False)
     except PublishError as exc:

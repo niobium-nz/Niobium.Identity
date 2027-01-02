@@ -7,7 +7,8 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 from check_identity_environment import BoundaryError
-from project_email_delivery import DESCRIPTORS, POLICY, ROOT, OUTPUT, DESCRIPTOR_MODE, deployment_plan, project
+from verify_delivery_binding import POLICY, deployment_plan, verify
+ROOT = POLICY.parent.parent
 from email_delivery_resource_binding import ProjectionFailure, workload_binding
 
 TEST_CLIENT = "f0000000-1111-4444-8888-000000000001"
@@ -31,82 +32,28 @@ class EmailDeliveryProjectionTests(unittest.TestCase):
             "AZURE_TENANT_ID": TENANT,
         }
 
-    def test_both_existing_tiers_project_exact_tracked_descriptor(self):
-        with tempfile.TemporaryDirectory() as path:
-            output = Path(path) / OUTPUT.name
-            for stage in ("test", "prod", "test"):
-                env = self.environment(stage)
-                client = TEST_CLIENT if stage == "test" else PROD_CLIENT
-                project(stage, env, self.policy, DESCRIPTORS, output, client)
-                expected = json.loads((DESCRIPTORS / (stage + ".json")).read_bytes())
-                self.assertEqual(json.loads(output.read_bytes()), {**expected, "workloadClientId": client})
-                project(stage, env, self.policy, DESCRIPTORS, output, client, verify=True)
+    def test_both_tiers_bind_exact_workload_and_settings_without_output(self):
+        for stage in ("test", "prod"):
+            env = self.environment(stage)
+            client = TEST_CLIENT if stage == "test" else PROD_CLIENT
+            observed = []
+            def bind(actual, actual_env, row):
+                self.assertEqual((stage, env, self.policy[stage]), (actual, actual_env, row))
+                observed.append("binding")
+                return client
+            def settings(actual, row, selected):
+                self.assertEqual((stage, self.policy[stage], client), (actual, row, selected))
+                observed.append("settings")
+            verify(stage, env, self.policy, bind, settings)
+            self.assertEqual(["binding", "settings"], observed)
 
-    @unittest.skipUnless(os.name == "posix", "Unix worker file permissions")
-    def test_nonsecret_projection_is_worker_readable_under_private_umask(self):
-        with tempfile.TemporaryDirectory() as scratch:
-            directory = Path(scratch)
-            output = directory / OUTPUT.name
-            unrelated = directory / "unrelated-private-fixture"
-            previous = os.umask(0o077)
-            try:
-                unrelated.write_bytes(b"invented private fixture")
-                env = self.environment("test")
-                project("test", env, self.policy, DESCRIPTORS, output, TEST_CLIENT)
-            finally:
-                os.umask(previous)
-            self.assertEqual(0o644, DESCRIPTOR_MODE)
-            self.assertEqual(DESCRIPTOR_MODE, stat.S_IMODE(output.stat().st_mode))
-            self.assertEqual(0o600, stat.S_IMODE(unrelated.stat().st_mode))
-            original = output.read_bytes()
-            for wrong in (0o600, 0o640, 0o666):
-                output.chmod(wrong)
-                with self.assertRaises(BoundaryError):
-                    project("test", env, self.policy, DESCRIPTORS, output, TEST_CLIENT, verify=True)
-                self.assertEqual(wrong, stat.S_IMODE(output.stat().st_mode))
-                self.assertEqual(original, output.read_bytes())
-            output.chmod(DESCRIPTOR_MODE)
-            project("test", env, self.policy, DESCRIPTORS, output, TEST_CLIENT, verify=True)
-
-    def test_wrong_or_missing_stage_and_resource_refuse(self):
-        with tempfile.TemporaryDirectory() as path:
-            output = Path(path) / OUTPUT.name
-            for stage, env in (
-                (None, {}),
-                ("dev", {}),
-                ("test", self.environment("prod")),
-                ("prod", {**self.environment("prod"), "CUSTOM_DOMAIN_NAME": self.policy["test"]["publicHost"]}),
-            ):
-                with self.assertRaises(BoundaryError):
-                    project(stage, env, self.policy, DESCRIPTORS, output, TEST_CLIENT)
-                self.assertFalse(output.exists())
-
-    def test_modified_or_duplicate_descriptor_refuses_without_projecting(self):
-        with tempfile.TemporaryDirectory() as path:
-            directory = Path(path)
-            descriptor = directory / "prod.json"
-            output = directory / OUTPUT.name
-            for body in (
-                b'{"stage":"prod","mode":"operator-assisted","namespace":null}',
-                b'{"stage":"prod","mode":"check-mailbox","namespace":"other.invalid"}',
-                b'{"stage":"prod","stage":"prod","mode":"check-mailbox","namespace":"niobiumnotify-sb-prod.servicebus.windows.net"}',
-                b'{"stage":"prod","mode":"check-mailbox","namespace":"niobiumnotify-sb-prod.servicebus.windows.net","unexpected":true}',
-            ):
-                descriptor.write_bytes(body)
-                with self.assertRaises(BoundaryError):
-                    project("prod", self.environment("prod"), self.policy, directory, output, PROD_CLIENT)
-                self.assertFalse(output.exists())
-
-    def test_predeploy_verification_never_rewrites_missing_stale_or_different_output(self):
-        with tempfile.TemporaryDirectory() as path:
-            output = Path(path) / OUTPUT.name
+    def test_wrong_or_missing_stage_and_resource_refuse_before_binding(self):
+        for stage, env in ((None, {}), ("dev", {}), ("test", self.environment("prod")),
+                           ("prod", {**self.environment("prod"), "CUSTOM_DOMAIN_NAME": self.policy["test"]["publicHost"]})):
+            calls = []
             with self.assertRaises(BoundaryError):
-                project("test", self.environment("test"), self.policy, DESCRIPTORS, output, TEST_CLIENT, verify=True)
-            project("prod", self.environment("prod"), self.policy, DESCRIPTORS, output, PROD_CLIENT)
-            old = output.read_bytes()
-            with self.assertRaises(BoundaryError):
-                project("test", self.environment("test"), self.policy, DESCRIPTORS, output, TEST_CLIENT, verify=True)
-            self.assertEqual(output.read_bytes(), old)
+                verify(stage, env, self.policy, lambda *args: calls.append(args), lambda *args: calls.append(args))
+            self.assertFalse(calls)
 
     def test_existing_workload_and_matching_active_queue_metadata_are_exact_and_read_only(self):
         for stage in ("test", "prod"):
@@ -200,30 +147,26 @@ class EmailDeliveryProjectionTests(unittest.TestCase):
         self.assertEqual("account-read", str(error.exception))
         self.assertNotIn("invented-untrusted-provider-output", str(error.exception))
 
-    def test_predeploy_rejects_a_changed_workload_without_touching_projection(self):
-        with tempfile.TemporaryDirectory() as path:
-            output = Path(path) / OUTPUT.name
-            env = self.environment("test")
-            project("test", env, self.policy, DESCRIPTORS, output, TEST_CLIENT)
-            old = output.read_bytes()
-            with self.assertRaises(BoundaryError):
-                project("test", env, self.policy, DESCRIPTORS, output, PROD_CLIENT, verify=True)
-            self.assertEqual(old, output.read_bytes())
+    def test_predeploy_rejects_mismatched_effective_workload(self):
+        from check_identity_environment import NOTIFICATION_MISMATCH
+        def refused(*args):
+            raise BoundaryError(NOTIFICATION_MISMATCH)
+        with self.assertRaises(ProjectionFailure) as error:
+            verify("test", self.environment("test"), self.policy, lambda *args: TEST_CLIENT, refused)
+        self.assertEqual("deployment-notification", error.exception.category)
 
-    def test_real_package_source_declares_exact_projection_copy_and_native_hooks(self):
+    def test_real_package_source_has_no_descriptor_copy_and_retains_native_hooks(self):
         source = ROOT / "src" / "Niobium.Identity.API.Server" / "Niobium.Identity.API.Server.csproj"
         root = ET.parse(source).getroot()
         item = root.find("./ItemGroup/None[@Update='identity-email-delivery.generated.json']")
-        self.assertIsNotNone(item)
-        self.assertEqual(item.findtext("TargetPath"), "identity-email-delivery.json")
-        self.assertEqual(item.findtext("CopyToPublishDirectory"), "Always")
+        self.assertIsNone(item)
         # Deployment verifies the selected ZIP. Local publish needs only the SDK.
         self.assertIsNone(root.find(".//Exec"))
         self.assertIsNone(root.find("./Target[@AfterTargets='Publish']"))
         self.assertNotIn("AZURE_ENV_NAME", source.read_text())
         hooks = (ROOT / "azure.yaml").read_text()
-        self.assertIn("python3 ../../scripts/project_email_delivery.py", hooks)
-        self.assertIn("python3 scripts/project_email_delivery.py --verify", hooks)
+        self.assertNotIn("project_email_delivery.py", hooks)
+        self.assertIn("python3 scripts/verify_delivery_binding.py", hooks)
         infrastructure = (ROOT / "infra" / "function-app.bicep").read_text()
         self.assertIn("managedIdentities: {\n      systemAssigned: true\n      userAssignedResourceIds: [sharedManagedIdentity.outputs.resourceId]\n    }", infrastructure)
         workflow = (ROOT / ".github" / "workflows" / "azure-deploy.yml").read_text()
