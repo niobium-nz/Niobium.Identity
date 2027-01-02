@@ -51,7 +51,7 @@ test("exact current main run/attempt, unique successful named job and active nat
     job:String(jobId),deployment:String(deploymentId),deploymentStatus:"99",artifact:String(artifactId),
     size:512,digest:"b".repeat(64)});
   assert.ok(Object.isFrozen(result));
-  assert.deepEqual(f.state.reads,["main","run","jobs","artifacts","artifact","deployments","statuses","run","main","deployments","statuses"]);
+  assert.deepEqual(f.state.reads,["main","run","jobs","artifacts","artifact","deployments","statuses","run","main","deployments","statuses","run","main"]);
 });
 test("manual text cannot substitute source/run or native receipt",async()=>{
   for(const change of [
@@ -138,3 +138,39 @@ test("native current deployment, status and complete page remain exact on final 
     }
   }
 });
+
+function pages(f, kind, count=154, change=()=>{}) {
+  const original=f.state[kind][0], rows=Array.from({length:count},(_,i)=>{const id=original.id+i;return {...original,id,url:kind==="deployments"?API+"/deployments/"+id:API+"/deployments/"+deploymentId+"/statuses/"+id,created_at:new Date(Date.parse(original.created_at)-i*1000).toISOString().replace(".000Z","Z")};});
+  const method=kind==="deployments"?"listDeployments":"listDeploymentStatuses", suffix=kind==="deployments"?"/deployments":"/deployments/"+deploymentId+"/statuses", filters=kind==="deployments"?"environment=test&":"";
+  let reads=0; f.github.rest.repos[method]=async args=>{
+    assert.equal(args.per_page,100);assert.equal(args.owner,"niobium-nz");assert.equal(args.repo,"Niobium.Identity");const page=args.page;
+    const last=Math.ceil(rows.length/100), link=(p,rel)=>`<https://api.github.com/repositories/9${suffix}?${filters}per_page=100&page=${p}>; rel="${rel}"`;
+    const links=[];if(page>1)links.push(link(page-1,"prev"),link(1,"first"));if(page<last)links.push(link(page+1,"next"),link(last,"last"));
+    const reply={data:structuredClone(rows.slice((page-1)*100,page*100)),headers:links.length?{link:links.join(", ")}: {}};
+    change(reply,page,++reads,rows);return reply;
+  };
+}
+test("complete native 154-row chronological deployment history spans fixed pages and repeats",async()=>{
+  const f=fixture();pages(f,"deployments");const result=await selectDeploymentReceipt(f);assert.equal(result.deployment,String(deploymentId));
+  const full=fixture();pages(full,"deployments",100);assert.equal((await selectDeploymentReceipt(full)).deployment,String(deploymentId));
+  const s=fixture();s.state.statuses[0].created_at="2027-01-02T00:08:00Z";pages(s,"statuses",154);assert.equal((await selectDeploymentReceipt(s)).deploymentStatus,"99");
+});
+test("native pagination refuses alternate host/path, invalid links, missing/truncated/duplicate or changed pages",async()=>{
+  for(const change of [
+    (r,p)=>{if(p===1)r.headers.link=r.headers.link.replace("api.github.com","example.invalid");},
+    (r,p)=>{if(p===1)r.headers.link=r.headers.link.replace("environment=test","environment=prod");},
+    (r,p)=>{if(p===1)r.headers.link=r.headers.link.replace("page=2>; rel=\"next\"","page=3>; rel=\"next\"");},
+    (r,p)=>{if(p===1)r.data.pop();},
+    (r,p)=>{if(p===2)r.data=[];},
+    (r,p)=>{if(p===2)r.headers={};},
+    (r,p,n,rows)=>{if(p===2)r.data[0]=rows[99];},
+    (r,p,n)=>{if(p===2&&n===4)r.data[0].sha="f".repeat(40);},
+  ]){const f=fixture();pages(f,"deployments",154,change);await assert.rejects(selectDeploymentReceipt(f),{message:REFUSAL});}
+});
+
+ test("protected source or latest run changing on the last second-pass page refuses",async()=>{
+  for(const change of [f=>{f.state.main.commit.sha="f".repeat(40);},f=>{f.state.run.run_attempt++;}]){
+    const f=fixture();pages(f,"deployments",154,(reply,page,reads)=>{if(page===2&&reads===4)change(f);});
+    await assert.rejects(selectDeploymentReceipt(f),{message:REFUSAL});
+  }
+ });
