@@ -302,7 +302,7 @@ A passing request is the documented Notification trigger/handoff only: **receipt
    deployment run ID, confirm readiness and dispatch once. The local A4b
    source uses only the fixed repository's native current protected-main readback and read-only run/attempt,
    job, artifact and current TEST deployment/status metadata. The complete
-   native newest-first list, strict UTC timestamps, exact repository and
+   native newest-first list across fixed page numbers (bounded complete history, no response-selected target), strict UTC timestamps, exact repository and
    deployment parent URLs and owning run interval select currentness;
    opaque numeric IDs are never used as time. Recheck both lists before
    returning the selection; the manual
@@ -323,5 +323,5 @@ A passing request is the documented Notification trigger/handoff only: **receipt
 [Offline request tests](../../scripts/test_request_test_email.py) replace
 HTTPS with local doubles. [Native metadata fixtures](../../scripts/test_identity_handoff_native.cjs)
 and [receipt archive fixtures](../../scripts/test_identity_handoff_receipt.py)
-are invented only and cover failure handling, exact prompt/marker and private output. The current native API format and actual handoff remain unqualified; do not activate or dispatch this local source until the coordinated reviewed transition. Account behavior
+are invented only and cover failure handling, exact prompt/marker and private output. The main v2 deployment passed in both tiers, but the first native manual request stopped before notification because TEST deployment history exceeded one page. The prospective correction reads bounded complete fixed-route pages and repeats exact chronology; it needs ordinary reviewed current deployment and native handoff proof. No notification was requested by the failed run and no login or receipt is claimed. Account behavior
 belongs in the separate login tests. Keep production checks read-only.
