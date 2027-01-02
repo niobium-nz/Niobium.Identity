@@ -15,7 +15,7 @@ This guide documents the coordinated local source candidate and separates its hi
 <a id="rule-email"></a>
 
 <!-- rule:email -->
-Accept any nonempty App GUID independently of Profile grants. Bind each proof to the same Login row, app and challenge. Consume with the exact ETag before resolving the user. Check legacy address spelling first and reject replay. No new runtime may store readable codes; historical deployed TEST inspection is retired by the owner and must not be used. The v2 source candidate uses ordinary configured workload binding without a packaged descriptor; do not deploy until coordinated consumer and protected gate migration. Follow shared messaging guidance for the corrected delivery design.
+Accept any nonempty App GUID independently of Profile grants. Bind each proof to the same Login row, app and challenge. Consume with exact ETag before resolving the user. Check legacy address spelling first; reject replay. Never store readable codes or use retired deployed TEST inspection. The v2 source uses ordinary configured workload binding without a descriptor. Follow the reviewed staged Identity-first prelaunch deployment and handoff, then coordinated consumer/protected gate acceptance; never claim full cutover early. Follow shared messaging guidance.
 <!-- /rule -->
 
 1. Select a supported app from the consumer's own registered configuration and bind it to the original browser transaction. Use the shared typed client with the app-scoped `POST /applications/{app-guid}/auth`. The email request contains one exact email login entry with `credential` omitted. The response is the non-cacheable typed email delivery acceptance (HTTP 202), not an assertion, mailbox receipt or proof of a user account. No fallback to the retired route or Basic envelope.
@@ -59,7 +59,7 @@ See the [owner handoff](development/key-cutover-impact.md).
 
 [Issue #49](https://github.com/niobium-nz/Niobium.Identity/issues/49)
 separates the configuration rename from the coordinated login protocol
-change. The [31 December release](authentication/rollout-and-acceptance.md#signing-and-delivered-code-configuration-31-december-2026) qualified the new configuration in both tiers; the later login route and actual TEST mailbox delivery remain separate. The [options reader](../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
+change. The [31 December release](authentication/rollout-and-acceptance.md#signing-and-delivered-code-configuration-31-december-2026) qualified the new configuration in both tiers; the later typed login route and owner-approved TEST notification trigger/handoff remain separate. The [options reader](../src/Niobium.Identity.API.Core/IdentityAPIOptions.cs)
 accepts `TOTPKey` and temporarily accepts the deployed `EmailCodeKey`.
 Either name can supply the same 32-byte value. If both names are present,
 the values must be identical. Conflicting bindings stop startup with a
@@ -136,7 +136,7 @@ remain separate.
 
 Historical operator-assisted TEST inspection is retired by the owner. The [immutable former implementation](https://github.com/niobium-nz/Niobium.Identity/blob/04e9f0ec40531630882e95dc320708cbb774e8ce/docs/email-registration.md#test-inspection) records its historical evidence only; do not invoke, recreate, read or redeem deployed code. The local current source removes the old readable writer and synthetic namespace generation. Existing stored rows are not migrated or inspected; exact raw historical metadata compatibility remains separate and never reads an old code/proof.
 
-The revised deployed acceptance is initiation through documented Notification trigger/handoff only. No actual inbox, code retrieval, redemption or continued login. Full owning verification, issued assertion, role/session/consumer behavior and negative tests remain isolated local fake/captured broker obligations. A typed readiness probe sends only `null`/`{}` without address/credential and does not issue a code. Existing separate protected consumer fixtures must be migrated before any activation. No actual new route or provider receipt is claimed.
+The revised deployed acceptance is initiation through documented Notification trigger/handoff only. No actual inbox, code retrieval, redemption or continued login. Full owning verification, issued assertion, role/session/consumer behavior and negative tests remain isolated local fake/captured broker obligations. A typed readiness probe sends only `null`/`{}` without address/credential and does not issue a code. The reviewed coordinated prelaunch sequence qualifies the owning Identity deployment and trigger-only handoff first, then the matching protected consumer fixtures and release gate; the staged owning deployment alone does not qualify the complete cutover. No actual provider receipt is claimed.
 
 ### Configured delivery and consumer presentation
 

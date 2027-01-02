@@ -239,28 +239,29 @@ the hosted process or calls a real sender. Separate fixture selectors
 demonstrate the independent configuration paths. These checks did not themselves qualify the actual configuration release.
 The [31 December release evidence](../authentication/rollout-and-acceptance.md#signing-and-delivered-code-configuration-31-december-2026)
 now qualifies the signing and delivered-code settings in both tiers.
-Coordinated client migration, writer/route activation and independent TEST
-mailbox receipt remain open. The
-[key-cutover requirements](key-cutover-impact.md) do not require preserving
-existing material or migrating existing data.
+Coordinated client migration, writer/route activation and protected TEST
+trigger-only acceptance remain separate. The former independent TEST inbox
+receipt and deployed-code inspection gates are superseded by the owner’s
+2 January decision. The [key-cutover requirements](key-cutover-impact.md)
+do not require preserving existing material or migrating existing data.
 
-Keep the current synthetic Login inspection fixtures and consuming
-presentation guidance labeled as the existing implementation until their
-reviewed migration. The approved target is a real TEST Identity-to-TEST
-Notification test with one designated reusable synthetic recipient after
-readiness; verify a new expected delivery independently of account creation
-or returning-user behavior, which belong in controlled local tests.
-Do not send current `test.invalid` inspection fixtures to a provider. A
-no-address route probe, a fake broker, an accepted enqueue and mailbox
-receipt are distinct evidence. Production verification remains read-only
-and no-send. No such new deployed delivery is claimed here.
-
+Historical synthetic Login inspection evidence is retained for its specific
+former implementation only; never invoke, recreate or read those deployed
+codes. The approved current integration target is one exact configured
+TEST request through ordinary Notification trigger/handoff after readiness,
+with no mailbox retrieval, provider receipt or real code redemption. Full
+owning and consumer account behavior belongs in controlled isolated tests.
+Do not send historical `test.invalid` fixtures to a provider. Address-free
+readiness, fake/captured broker, accepted notification handoff and mailbox
+receipt are distinct evidence; only handoff is required for deployed CI.
+Production verification remains read-only and no-send. No new deployed
+handoff or provider receipt is claimed by this source documentation.
 Before adding delivery infrastructure, use the [reuse-first review example](agent-guidance.md#rule-reuse-design):
 trace the original and current login flow, both sibling call sites, exact
 package behavior and real missing capability. Test actual shared composition
 with a captured synthetic command, stable identity, expiry, duplicate and
 failure behavior before replacement; review the consumer migration and
-separate deployed TEST delivery evidence.
+separate actual deployed TEST notification handoff evidence.
 
 ## Verify access to the existing Notification queue
 

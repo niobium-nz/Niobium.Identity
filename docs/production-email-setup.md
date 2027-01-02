@@ -137,5 +137,4 @@ and principal before reconciling it. Do not add a second manual grant.
 Report the queue assignment, template row, body placeholders, sending status
 and key scope as verified, missing or inaccessible. This establishes
 configuration readiness. A broker acknowledgement or a successful audit
-cannot prove inbox delivery. The current [TEST sign-up](email-registration.md#test-inspection)
-uses the TEST Login fixture without sending registration email. The owner-approved [corrected TEST delivery design](development/messaging-reuse.md) remains pending; it is not a production smoke send.
+cannot prove inbox delivery. The historical [TEST inspection](email-registration.md#test-inspection) route is retired and must not be used. The owner-approved [current TEST trigger-only design](development/messaging-reuse.md) uses the ordinary configured same-tier Notification handoff; verify initiation only, never inbox/code retrieval or redemption. It is not a production smoke send.

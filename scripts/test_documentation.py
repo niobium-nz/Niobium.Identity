@@ -76,6 +76,19 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn("Deployed TEST acceptance stops at notification handoff", agent)
         self.assertIn("never retrieve email or codes", agent)
         self.assertNotIn("inspect only their exact Login rows", agent)
+        rollout = self.docs["docs/authentication/rollout-and-acceptance.md"]
+        messaging = self.docs["docs/development/messaging-reuse.md"]
+        self.assertIn("Deployed TEST verifies notification trigger/handoff only", rollout)
+        self.assertIn("earlier deployed code inspection, redemption", rollout)
+        self.assertNotIn("3. Request and redeem a TEST challenge", rollout)
+        self.assertNotIn("Current TEST uses [private Login inspection]", rollout)
+        self.assertNotIn("independent TEST inbox\nreceipt and new credential", rollout)
+        self.assertNotIn("mailbox receipt remain open", messaging)
+        self.assertIn("only handoff is required for deployed CI", messaging)
+        self.assertNotIn("The current [TEST sign-up]", self.docs["docs/production-email-setup.md"])
+        email = self.docs["docs/email-registration.md"]
+        self.assertNotIn("actual TEST mailbox delivery remain separate", email)
+        self.assertIn("reviewed staged Identity-first prelaunch deployment and handoff", email)
 
     def test_vault_inputs_keep_the_complete_github_name_in_both_environments(self):
         guide = self.docs["docs/development/deployment-settings.md"]
