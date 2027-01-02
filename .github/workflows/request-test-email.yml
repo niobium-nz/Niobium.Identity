@@ -8,28 +8,85 @@ on:
         type: boolean
         required: true
         default: false
+      deployment_run:
+        description: 'Exact successful current-main TEST deployment run ID'
+        required: true
+        type: string
 
 permissions:
   contents: read
+  actions: read
+  deployments: read
 
 jobs:
   request:
-    if: inputs.ready && github.repository == 'niobium-nz/Niobium.Identity' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    if: inputs.ready && github.repository == 'niobium-nz/Niobium.Identity' && github.ref == 'refs/heads/main' && github.ref_protected && github.run_attempt == '1'
     runs-on: ubuntu-latest
-    environment: test
+    environment:
+      name: test
+      deployment: false
     concurrency:
-      group: identity-test-login-email
+      group: test-deploy
       cancel-in-progress: false
-    timeout-minutes: 2
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Select exact successful current TEST native deployment
+        id: native
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          TEST_DEPLOYMENT_RUN: ${{ inputs.deployment_run }}
+        with:
+          retries: 0
+          script: |
+            const checkout=(await exec.getExecOutput('git',['rev-parse','HEAD'],{silent:true})).stdout.trim();
+            if(checkout!==context.sha || process.env.GITHUB_REF_PROTECTED!=='true' ||
+               process.env.GITHUB_SERVER_URL!=='https://github.com' || process.env.GITHUB_API_URL!=='https://api.github.com')
+              throw new Error('Unexpected protected source.');
+            const selected=await require('./scripts/identity_handoff_native.cjs').selectDeploymentReceipt({
+              github,context,requestedRun:process.env.TEST_DEPLOYMENT_RUN});
+            core.setOutput('selection',JSON.stringify(selected));
+            core.setOutput('artifact',selected.artifact);
+      - name: Materialize only the exact bounded deployment receipt archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECEIPT_ARTIFACT: ${{ steps.native.outputs.artifact }}
+        run: |
+          set -euo pipefail
+          set -C
+          umask 077
+          [[ "$RECEIPT_ARTIFACT" =~ ^[1-9][0-9]{0,14}$ ]]
+          path="$RUNNER_TEMP/identity-v2-deployment-archive.zip"
+          gh api --hostname github.com --method GET "repos/niobium-nz/Niobium.Identity/actions/artifacts/$RECEIPT_ARTIFACT/zip" 2>/dev/null | head -c 16385 > "$path"
+          test "$(stat -c %s "$path")" -le 16384
+      - name: Reconfirm exact native deployment selection before notification
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          TEST_DEPLOYMENT_RUN: ${{ inputs.deployment_run }}
+          EXPECTED_SELECTION: ${{ steps.native.outputs.selection }}
+        with:
+          retries: 0
+          script: |
+            const selected=await require('./scripts/identity_handoff_native.cjs').selectDeploymentReceipt({
+              github,context,requestedRun:process.env.TEST_DEPLOYMENT_RUN});
+            if(JSON.stringify(selected)!==process.env.EXPECTED_SELECTION)
+              throw new Error('Native deployment selection changed.');
       - name: Request notification handoff once; no receipt or code retrieval
         env:
+          NATIVE_DEPLOYMENT_SELECTION: ${{ steps.native.outputs.selection }}
+          TEST_DEPLOYMENT_RUN: ${{ inputs.deployment_run }}
           AZURE_ENV_NAME: test
           AZURE_RESOURCE_GROUP: rg-niobium-identity-test
           CUSTOM_DOMAIN_NAME: ${{ secrets.CUSTOM_DOMAIN_NAME }}
           TEST_IDENTITY_APP_ID: ${{ vars.TEST_IDENTITY_APP_ID }}
           TEST_NOTIFICATION_RECIPIENT: ${{ secrets.TEST_NOTIFICATION_RECIPIENT }}
         run: python3 -B scripts/request_test_email.py
+      - name: Upload exact accepted handoff receipt (not mailbox receipt)
+        uses: actions/upload-artifact@v4
+        with:
+          name: identity-v2-handoff-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/identity-v2-handoff-receipt.json
+          if-no-files-found: error

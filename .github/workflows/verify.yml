@@ -24,6 +24,11 @@ jobs:
           dotnet-version: '10.x.x'
       - name: Verify environment isolation policy
         run: python3 -m unittest discover -s scripts -p "test_*.py"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify native handoff selection with invented metadata
+        run: node --test scripts/test_identity_handoff_native.cjs
       - name: Restore with vulnerability auditing
         run: dotnet restore Niobium.Identity.API.slnx --nologo
       - name: Build

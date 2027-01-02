@@ -297,10 +297,26 @@ A passing request is the documented Notification trigger/handoff only: **receipt
 
 1. Verify the reviewed TEST deployment and its public typed route, the workload's matching active TEST Notification queue access, the selected app's `EmailVerification` template and expected sender. No request may be pending or in an uncertain state.
 2. In this repository's `test` environment, use the existing `CUSTOM_DOMAIN_NAME` secret, `TEST_IDENTITY_APP_ID` variable and `TEST_NOTIFICATION_RECIPIENT` secret for one approved TEST destination. Verify scope privately; exclude same-name defaults. No address, URL, app or code is a dispatch input. This local source change does not establish those values or authorize a new actual send.
-3. Select `main`, confirm readiness and dispatch once. [The runner](../../scripts/request_test_email.py) checks the TEST origin and posts the single email entry without credential; it requires exact 202, no-store, bounded email method prompt and no assertion. No redirects, retry, Login read, code redemption or continued sign-in. A 202 is the accepted handoff, not external provider receipt.
-4. Record exact run/accepted handoff outcome only. Never read a mailbox, obtain or redeem a real code, or treat this as actual login/registration/session/role proof. On unknown outcome, stop: no automatic rerun. Full owning login and downstream results belong in isolated fake/captured broker tests.
-
-[Offline tests](../../scripts/test_request_test_email.py) replace HTTPS
-with a local double. They cover the single request, TEST isolation,
-failure handling, prompt validation and private output. Account behavior
+3. Select protected `main` and the exact successful current-main TEST
+   deployment run ID, confirm readiness and dispatch once. The local A4b
+   source uses only the fixed repository's native current protected-main readback and read-only run/attempt,
+   job, artifact and current TEST deployment/status metadata; the manual
+   environment does not create a new deployment and shares the owning
+   `test-deploy` lock. The independently selected receipt archive is
+   bounded and checked against native original byte digest and exact
+   source/package marker. Reconfirm the identical native selection after materialization and immediately before the request. Missing or unsupported metadata refuses rather
+   than trusting a typed marker or older successful run.
+4. [The runner](../../scripts/request_test_email.py) first makes one
+   address-free typed 400/no-store request to the selected TEST origin,
+   requires the exact opaque package marker, then submits the existing
+   one configured email entry and requires its exact 202/no-store prompt
+   and the same marker. No retry, alternate route, code retrieval,
+   redemption, mailbox check or completed login. The separate categorical
+   handoff receipt binds the exact deployment and native request run and
+   records receipt/login completion as false. A response mismatch after
+   emission refuses; it never sends again.
+[Offline request tests](../../scripts/test_request_test_email.py) replace
+HTTPS with local doubles. [Native metadata fixtures](../../scripts/test_identity_handoff_native.cjs)
+and [receipt archive fixtures](../../scripts/test_identity_handoff_receipt.py)
+are invented only and cover failure handling, exact prompt/marker and private output. The current native API format and actual handoff remain unqualified; do not activate or dispatch this local source until the coordinated reviewed transition. Account behavior
 belongs in the separate login tests. Keep production checks read-only.
