@@ -58,7 +58,7 @@ IDENTITY_AZURITE=true dotnet run --project src/Niobium.Identity.API.Core.Tests -
 git diff --check
 ```
 
-The [email](../../src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs)
+The [typed email](../../src/Niobium.Identity.API.Core.Tests/InteractiveAppLoginTests.cs)
 and [Profile](../../src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs)
 storage cases use local development storage and disposable tables. Without
 `IDENTITY_AZURITE=true` these cases can be inconclusive. Inspect the results
@@ -74,7 +74,7 @@ publishes with the .NET SDK alone. The [PR verification job](../../.github/workf
 runs a clean Release publish without deployment settings, then checks the generated
 assembly, worker index, root prefix and three exact HTTP trigger contracts. To reproduce it, publish the server project into a new directory and run `python3 scripts/verify_identity_publish.py --unconfigured-publish <directory>`. This unconfigured check rejects a retired descriptor or alias at the publish root; the selected ZIP check rejects them at any member path. Neither the directory check nor local SDK output starts a Functions host, sends a message or qualifies a native deployment.
 
-The [Azure workflow](../../.github/workflows/azure-deploy.yml) has used a separate exact selected ZIP in each tier since #56. In the local v2 candidate, prepackage runs solution tests; predeploy checks ordinary effective Table/Notification workload and resources. [Package evidence](../../scripts/identity_selected_package.py) uses explicit v2 context, verifies the same selected ZIP at every phase and rejects a retired descriptor or legacy mode. Keep all deployment, review and consumer gates mandatory. Historical release evidence below describes the then-current v1 targets, not the local v2 candidate. The still-inactive legacy Core writer is retired in the separately reviewed next slice before any activation.
+The [Azure workflow](../../.github/workflows/azure-deploy.yml) has used a separate exact selected ZIP in each tier since #56. In the local v2 candidate, prepackage runs solution tests; predeploy checks ordinary effective Table/Notification workload and resources. [Package evidence](../../scripts/identity_selected_package.py) uses explicit v2 context, verifies the same selected ZIP at every phase and rejects a retired descriptor or legacy mode. Keep all deployment, review and consumer gates mandatory. Historical release evidence below describes the then-current v1 targets, not the local v2 candidate. The local source candidate also removes the inactive legacy Core writer; coordinated protected consumer acceptance remains required before any activation.
 
 The historical #53 merged-main [native TEST packaging evidence](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52360544298)
 records successful installation using `Azure/setup-azd@v2` with `latest`.
@@ -395,7 +395,7 @@ ZIPs, installed CLI/flags and ordinary successful native releases in both
 tiers. Do not infer provider-side digest attestation, actual email
 delivery, effective per-instance runtime mode or broader credential and
 authority acceptance. Those releases predate the startup and Publish changes above.
-The separate local v2 candidate and the remaining Core retirement/consumer protected gate require independent current native acceptance; no v1 descriptor or reader can be used as fallback.
+The separate local v2 candidate and the remaining consumer protected gate require independent current native acceptance; no v1 descriptor or reader can be used as fallback.
 
 ## Upgrade framework dependencies
 

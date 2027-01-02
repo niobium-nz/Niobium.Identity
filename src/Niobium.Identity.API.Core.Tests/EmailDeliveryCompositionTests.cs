@@ -46,9 +46,6 @@ public sealed class EmailDeliveryCompositionTests
             IHost host = builder.Build();
             try
             {
-                Assert.IsNull(host.Services.GetService<EmailChallengeStoragePolicy>());
-                Assert.IsNull(host.Services.GetService<IEmailCodeSender>());
-                Assert.IsNull(host.Services.GetService<IEmailRegistration>());
                 Assert.IsInstanceOfType<AppScopedAuthenticator>(host.Services.GetRequiredService<IAuthenticator>());
                 var tableFactory = host.Services.GetRequiredService<IAzureTableClientFactory>();
                 Assert.IsTrue(tableFactory.ReportSemanticFailures);
@@ -186,7 +183,5 @@ public sealed class EmailDeliveryCompositionTests
         Assert.AreEqual(1, builder.Services.Count(d => d.ServiceType == typeof(IAuthenticator)));
         Assert.AreEqual(1, builder.Services.Count(d => d.ServiceType == typeof(IMessagingBroker<NotifyCommand>)));
         Assert.AreEqual(1, builder.Services.Count(d => d.ServiceType == typeof(IAzureTableClientFactory)));
-        Assert.AreEqual(0, builder.Services.Count(d => d.ServiceType == typeof(IEmailCodeSender)));
-        Assert.AreEqual(0, builder.Services.Count(d => d.ServiceType == typeof(EmailChallengeStoragePolicy)));
     }
 }

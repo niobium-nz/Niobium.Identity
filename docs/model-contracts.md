@@ -48,18 +48,7 @@ Several applications may share one deployed service.
 | [Profile](../src/Niobium.Identity.API.Server/Profile.cs) | The partition is the logical App ID. Within it the consumer chooses a unique Profile GUID. GET and PUT take both nonempty GUIDs as `/profile/{tenant}/{user}`, meaning `/profile/{appId}/{profileId}`. |
 
 [Verified email](email-registration.md) starts with a pending Login row.
-Only generated TEST addresses matching the [reserved fixture format](email-registration.md#test-inspection)
-use `synthetic|<email>` as the Login identity. For ordinary email in both
-environments the [lookup order](email-registration.md#existing-email-accounts)
-preserves existing row keys and user links. New keys keep the local part
-and lowercase the domain.
-The [registration service](../src/Niobium.Identity.API.Core/EmailRegistration.cs)
-creates the User only after it consumes a valid code.
-[Authenticator](../src/Niobium.Identity.API.Core/Authenticator.cs) resolves
-the account from `Login.User`. For example, the email method under A1 stores
-`60|A1` and `person@example.invalid` with `User = U1`. The username method
-uses kind 90. These are key examples. Check supported handlers and actual
-challenge delivery separately before offering an authentication method.
+The historical `synthetic|<email>` inspection namespace is retired; the local typed candidate accepts only ordinary normalized email and never generates or adopts that prefix. Existing rows are not migrated. The [lookup order](email-registration.md#existing-email-accounts) preserves exact older spelling and user links before the normalized row; new keys keep the local part and lowercase the domain. [TOTP lifecycle](../src/Niobium.Identity.API.Core/TOTPLoginLifecycle.cs) creates or confirms the User only after the exact conditional proof is consumed. [Interactive app login](../src/Niobium.Identity.API.Core/InteractiveAppLogin.cs) signs only the matching active subject and application. For example email under A1 stores `60|A1` and `person@example.invalid` with `User = U1`; username uses kind 90. No actual new route or account migration is claimed.
 
 For `U1 = 1a2b3c4d-1111-4000-8000-000000000001` the User partition is
 `1a2b3c4d`. Multiple logins can point to U1. There need be no Profile.
@@ -243,7 +232,7 @@ the actual null-merge control versus explicit non-null representation
 overwrite, stale ETag rejection, preserved other fields, and raw missing
 marker versus explicit false despite the typed default. A pending reserved
 User remains pending-shaped evidence. This does not test real credentials,
-actual account/authorization decisions or a data migration. The [held owning lifecycle and strict fictional concurrency/interruption tests](email-registration.md#held-delivered-code-lifecycle-not-the-current-registered-path)
+actual account/authorization decisions or a data migration. The [held owning lifecycle and strict fictional concurrency/interruption tests](email-registration.md#delivered-code-lifecycle-local-coordinated-candidate-not-deployed)
 consume the representation through explicit read/write outcomes. The
 [additional isolated semantic generic dictionary fixture](development/repository-contracts.md#isolated-semantic-dictionary-qualification-for-held-delivered-lifecycle)
 qualifies exact raw field-presence preservation, distinct row/table
@@ -260,7 +249,7 @@ successful proof or a new account from unsupported legacy data.
 Any future rename of legacy public members requires its own compatibility
 rollout preserving lookup ranges, normalization, serialized values and
 the consumed Profile and OpenID APIs. Exercise old and new keys using the
-[email registration](../src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs)
+[typed email and signed assertion](../src/Niobium.Identity.API.Core.Tests/InteractiveAppLoginTests.cs)
 and [Profile endpoint](../src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs)
 fixtures on [loopback Azurite](development/build-and-test.md#reproduce-verification-locally).
 The current key contract requires no migration.

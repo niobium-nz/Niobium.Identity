@@ -18,7 +18,7 @@ If access is missing, report the gap without widening permissions.
 <a id="rule-notification"></a>
 
 <!-- rule:notification -->
-For the current production delivery, verify the existing configured workload, queue grant, App ID template, placeholders and sending domain privately. Never send codes in production smoke checks. Current TEST uses private Login inspection; follow shared messaging guidance for the pending real isolated TEST delivery design.
+For the current production delivery, verify the existing configured workload, queue grant, App ID template, placeholders and sending domain privately. Never send codes in production smoke checks. The historical TEST inspection mechanism is retired. Both configured tiers use the same ordinary composition in the local candidate. Deployed TEST acceptance is notification trigger/handoff only, never inbox or code retrieval/redemption.
 <!-- /rule -->
 
 1. In [Azure](https://portal.azure.com/), select the production subscription.

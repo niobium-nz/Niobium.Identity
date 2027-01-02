@@ -37,28 +37,19 @@ public sealed class TOTPKeyOptionsTests
         }
     }
 
-    private static void CheckContinuity(IHost issue, IHost verify)
+    private static void CheckContinuity(IHost previous, IHost current)
     {
-        byte[]? before = issue.Services.GetRequiredService<DeliveredLoginProofPolicy>().KeyFor(App);
-        byte[]? after = verify.Services.GetRequiredService<DeliveredLoginProofPolicy>().KeyFor(App);
-        Assert.IsNotNull(before);
-        Assert.IsNotNull(after);
-        Login row = new()
-        {
-            PartitionKey = Login.BuildPartitionKey(AuthenticationKind.Email, App.ToKey()),
-            RowKey = "synthetic",
-        };
-        DateTimeOffset now = DateTimeOffset.UtcNow;
-        string? code = row.Issue(before, now, inspectInTest: false);
-        Assert.IsNotNull(code);
-        Assert.IsTrue(code.Length == 8 && code.All(char.IsAsciiDigit));
-        Assert.IsTrue(row.IsActive(row.Challenge, now));
-        Assert.IsTrue(row.TryConsume(after, code));
-        Assert.IsFalse(row.IsActive(row.Challenge, now));
+        var before = previous.Services.GetRequiredService<DeliveredLoginProofPolicy>();
+        var after = current.Services.GetRequiredService<DeliveredLoginProofPolicy>();
+        var login = new DeliveredLoginKey(Login.BuildPartitionKey(AuthenticationKind.Email, App.ToKey()), "synthetic@example.invalid");
+        var proof = before.Establish(login, DateTimeOffset.UtcNow);
+        Assert.IsNotNull(proof);
+        Assert.IsTrue(proof.Code.Length == 6 && proof.Code.All(char.IsAsciiDigit));
+        Assert.AreEqual(LoginLifecycleProof.Match, after.Check(login, proof.OperationId, proof.Code, proof.ProtectedVerifier));
     }
 
     [TestMethod]
-    public async Task LegacyChallengeSurvivesKeyRenameOverlapAndRollback()
+    public async Task DeliveredChallengeSurvivesKeyRenameOverlapAndRollback()
     {
         string value = FreshMaterial();
         using var previous = KeyHost(null, value);
@@ -115,20 +106,6 @@ public sealed class TOTPKeyOptionsTests
         using var newHost = KeyHost(FreshMaterial(), null);
         var previous = oldHost.Services.GetRequiredService<DeliveredLoginProofPolicy>();
         var current = newHost.Services.GetRequiredService<DeliveredLoginProofPolicy>();
-        // The registered eight-digit path and the separately composed six-digit
-        // policy both use the setting. Exercise each with synthetic, in-memory data.
-        byte[]? oldKey = previous.KeyFor(App);
-        byte[]? newKey = current.KeyFor(App);
-        Assert.IsNotNull(oldKey);
-        Assert.IsNotNull(newKey);
-        Login oldRow = new()
-        {
-            PartitionKey = Login.BuildPartitionKey(AuthenticationKind.Email, App.ToKey()),
-            RowKey = "synthetic",
-        };
-        string? oldCode = oldRow.Issue(oldKey, DateTimeOffset.UtcNow, inspectInTest: false);
-        Assert.IsNotNull(oldCode);
-        Assert.IsFalse(oldRow.TryConsume(newKey, oldCode));
         CheckContinuity(newHost, newHost);
 
         var login = new DeliveredLoginKey(Login.BuildPartitionKey(AuthenticationKind.Email, App.ToKey()),

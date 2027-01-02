@@ -98,9 +98,7 @@ The future actual calling
 lifecycle must preserve the same established ID/deadline and ordinary composed
 message semantics across attempts. The scalar projection snapshots the
 current body but cannot prove the provenance of its input or those durable
-invariants by itself. The components are not registered or invoked by the
-current application; actual broker selection, startup, delivery and end-to-end acceptance remain
-separate.
+invariants by itself. The components alone establish no actual broker selection, startup or delivery evidence. The local coordinated implementation registers the typed owning path; actual acceptance is separately governed by the trigger-only decision.
 
 The combined
 [fictional compatibility test](../../src/Niobium.Identity.API.Core.Tests/DeliveredNotificationCompatibilityTests.cs)

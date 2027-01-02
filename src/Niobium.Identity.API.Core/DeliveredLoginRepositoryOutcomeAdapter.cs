@@ -86,8 +86,8 @@ internal sealed class DeliveredLoginRepositoryOutcomeAdapter
         // that representation separately. A malformed column is never absence.
         Guid? prior = forMigration && read.Outcome == LoginLifecycleReadOutcome.Present &&
             row is not null && (!row.TryGetValue(nameof(Login.Credentials), out var stored) || stored is string) &&
-            CanonicalFields(row, [nameof(Login.Challenge)]) &&
-            row.TryGetValue(nameof(Login.Challenge), out var value) && value is Guid id && id != Guid.Empty
+            CanonicalFields(row, ["Challenge"]) &&
+            row.TryGetValue("Challenge", out var value) && value is Guid id && id != Guid.Empty
             ? id : null;
         return (read, prior);
     }

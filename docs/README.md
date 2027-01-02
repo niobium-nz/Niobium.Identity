@@ -16,16 +16,16 @@ python3 scripts/doc_context.py --task 'retry a Profile create' src/Niobium.Ident
 <!-- tasks -->
 | Task | Rule | First check |
 | --- | --- | --- |
-| [Request and redeem an email challenge](email-registration.md#rule-email) | `email` | [EmailRegistrationTests.cs](../src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs) |
+| [Request and redeem an email challenge](email-registration.md#rule-email) | `email` | [TOTPKeyOptionsTests.cs](../src/Niobium.Identity.API.Core.Tests/TOTPKeyOptionsTests.cs) |
 | [Check production verification email delivery](production-email-setup.md#rule-notification) | `notification` | [test_notification_sender.py](../scripts/test_notification_sender.py) |
 | [Change login handlers and signed assertions](authentication/authentication-contract.md#rule-login) | `login` | [PasswordLoginRequestHandlerTests.cs](../src/Niobium.Identity.API.Core.Tests/PasswordLoginRequestHandlerTests.cs) |
-| [Separate Identity assertions from service token exchange](authentication/architecture.md#rule-exchange) | `exchange` | [EmailRegistrationTests.cs](../src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs) |
-| [Choose application IDs and account links](profile-applications.md#rule-applications) | `applications` | [EmailRegistrationTests.cs](../src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs) |
+| [Separate Identity assertions from service token exchange](authentication/architecture.md#rule-exchange) | `exchange` | [ProfileAuthorizationTests.cs](../src/Niobium.Identity.API.Core.Tests/ProfileAuthorizationTests.cs) |
+| [Choose application IDs and account links](profile-applications.md#rule-applications) | `applications` | [ProfileAuthorizationTests.cs](../src/Niobium.Identity.API.Core.Tests/ProfileAuthorizationTests.cs) |
 | [Read, create and merge Profile rows](profile-applications.md#rule-profile) | `profile` | [ProfileEndpointTests.cs](../src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs) |
 | [Authorize direct users and trusted Profile clients](authentication/profile-authorization-implementation.md#rule-grants) | `grants` | [ProfileAuthorizationTests.cs](../src/Niobium.Identity.API.Core.Tests/ProfileAuthorizationTests.cs) |
 | [Call Profile from a backend](authentication/profile-workload-trust.md#rule-workload) | `workload` | [ProfileAuthorizationTests.cs](../src/Niobium.Identity.API.Core.Tests/ProfileAuthorizationTests.cs) |
 | [Keep Identity deployment and data in one environment](identity-profile-environments.md#rule-environment) | `environment` | [ProfileEnvironmentTests.cs](../src/Niobium.Identity.API.Core.Tests/ProfileEnvironmentTests.cs) |
-| [Preserve stored keys and public contracts](model-contracts.md#rule-models) | `models` | [EmailRegistrationTests.cs](../src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs) |
+| [Preserve stored keys and public contracts](model-contracts.md#rule-models) | `models` | [ProfileEndpointTests.cs](../src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs) |
 | [Build, test and update dependencies](development/build-and-test.md#rule-build) | `build` | [Niobium.Identity.API.Core.Tests.csproj](../src/Niobium.Identity.API.Core.Tests/Niobium.Identity.API.Core.Tests.csproj) |
 | [Verify release readiness across services](authentication/rollout-and-acceptance.md#rule-rollout) | `rollout` | [test_identity_environment.py](../scripts/test_identity_environment.py) |
 | [Hand off independent PR approval and delivery](pr-approval-handoff.md#rule-review) | `review` | [test_identity_environment.py](../scripts/test_identity_environment.py) |

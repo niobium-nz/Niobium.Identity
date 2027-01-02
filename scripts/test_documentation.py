@@ -98,7 +98,7 @@ class DocumentationTests(unittest.TestCase):
             with self.subTest(field=field):
                 self.assertRegex(guide, r"`(?:[A-Z][A-Za-z0-9]*\.)?" + re.escape(field) + r"`")
         self.assertIn("not a live-data inventory", guide)
-        self.assertIn("held, not current registered route", guide)
+        self.assertIn("local source candidate, not deployed", guide)
         self.assertIn("not necessarily invalidated", guide)
         for path in ("docs/development/deployment-settings.md", "docs/email-registration.md",
                      "docs/model-contracts.md", "docs/authentication/rollout-and-acceptance.md",
@@ -110,8 +110,8 @@ class DocumentationTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn("key-cutover", {r["id"] for r in context.lookup(self.routes, phrase)})
         for path in ("src/Niobium.Identity.API.Core/PasswordLoginRequestHandler.cs",
-                     "src/Niobium.Identity.API.Core/Login.Email.cs",
-                     "src/Niobium.Identity.API.Core/EmailRegistration.cs",
+                     "src/Niobium.Identity.API.Core/Login.cs",
+                     "src/Niobium.Identity.API.Core/TOTPLoginLifecycle.cs",
                      "src/Niobium.Identity.API.Core/DeliveredLoginRepositoryStore.cs",
                      "src/Niobium.Identity.API.Core/DeliveredLoginRepositoryOutcomeAdapter.cs",
                      "docs/development/repository-contracts.md",
@@ -287,7 +287,7 @@ class DocumentationTests(unittest.TestCase):
             "scripts/request_test_email.py": {"messaging-reuse", "environment"},
             "scripts/test_request_test_email.py": {"messaging-reuse", "environment"},
             "src/Niobium.Identity.API.Core/ProfileRepository.cs": {"repository-reuse", "profile", "reuse-design"},
-            "src/Niobium.Identity.API.Core/EmailRegistration.cs": {"repository-reuse", "email"},
+            "src/Niobium.Identity.API.Core/DeliveredLoginRepositoryStore.cs": {"repository-reuse", "email"},
             "src/Niobium.Identity.API.Core.Tests/TOTPKeyOptionsTests.cs": {"email"},
             "src/Niobium.Identity.API.Core/Authenticator.cs": {"repository-reuse"},
             "src/Niobium.Identity.API.Core/AppLoginHttp.cs": {"login"},
