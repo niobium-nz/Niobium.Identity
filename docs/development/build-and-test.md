@@ -62,9 +62,7 @@ The [email](../../src/Niobium.Identity.API.Core.Tests/EmailRegistrationTests.cs)
 and [Profile](../../src/Niobium.Identity.API.Core.Tests/ProfileEndpointTests.cs)
 storage cases use local development storage and disposable tables. Without
 `IDENTITY_AZURITE=true` these cases can be inconclusive. Inspect the results
-for skips. Report build, tests and any gaps separately. The [azd prepackage hook](../../azure.yaml)
-projects the explicit delivery descriptor for the selected existing hosted tier
-before running a solution test command without setting this flag. The [PR checks](../pr-approval-handoff.md)
+for skips. Report build, tests and any gaps separately. The local v2 [azd prepackage hook](../../azure.yaml) runs the solution tests without setting this flag; it no longer projects a tier-specific descriptor. The [PR checks](../pr-approval-handoff.md)
 include the full verify job.
 
 ## Selected package verification - #38
@@ -74,22 +72,9 @@ inspect the artifact actually selected for deployment. The
 [Server project](../../src/Niobium.Identity.API.Server/Niobium.Identity.API.Server.csproj)
 publishes with the .NET SDK alone. The [PR verification job](../../.github/workflows/verify.yml)
 runs a clean Release publish without deployment settings, then checks the generated
-assembly, worker index, root prefix and four HTTP trigger contracts. To reproduce it,
-publish the server project into a new directory and run
-`python3 scripts/verify_identity_publish.py --unconfigured-publish <directory>`.
-This check rejects a directory containing a deployment descriptor. It does not
-start a Functions host, send an email or qualify an artifact for deployment.
-The [Azure workflow](../../.github/workflows/azure-deploy.yml) has used a
-separate selected ZIP in each tier since #56. Its [hooks](../../azure.yaml)
-project the non-secret descriptor and verify the configured resources.
-The [package check](../../scripts/identity_selected_package.py) calls
-[the verifier](../../scripts/verify_identity_publish.py) on that exact ZIP
-at selection and again through deployment. It checks the projected bytes,
-permissions, assembly, root HTTP prefix, isolated worker metadata and
-all four current routes. A missing or stale projection fails this check.
-Keep the selected-package checks mandatory until the coordinated consumer
-cutover changes the route and delivery contracts. Historical release
-evidence below describes the project targets then in effect.
+assembly, worker index, root prefix and three exact HTTP trigger contracts. To reproduce it, publish the server project into a new directory and run `python3 scripts/verify_identity_publish.py --unconfigured-publish <directory>`. This unconfigured check rejects a retired descriptor or alias at the publish root; the selected ZIP check rejects them at any member path. Neither the directory check nor local SDK output starts a Functions host, sends a message or qualifies a native deployment.
+
+The [Azure workflow](../../.github/workflows/azure-deploy.yml) has used a separate exact selected ZIP in each tier since #56. In the local v2 candidate, prepackage runs solution tests; predeploy checks ordinary effective Table/Notification workload and resources. [Package evidence](../../scripts/identity_selected_package.py) uses explicit v2 context, verifies the same selected ZIP at every phase and rejects a retired descriptor or legacy mode. Keep all deployment, review and consumer gates mandatory. Historical release evidence below describes the then-current v1 targets, not the local v2 candidate. The still-inactive legacy Core writer is retired in the separately reviewed next slice before any activation.
 
 The historical #53 merged-main [native TEST packaging evidence](https://github.com/niobium-nz/Niobium.Identity/actions/runs/52360544298)
 records successful installation using `Azure/setup-azd@v2` with `latest`.
@@ -236,39 +221,26 @@ and #56 separately qualified the corresponding route in PROD. Each exact
 new native comparison must independently qualify the installed flags, hook
 order and outcome.
 
-The current [publish verifier](../../scripts/verify_identity_publish.py)
-retains the ordinary one-directory interface and all its current descriptor,
-worker, host and assembly checks. The shared
-[current function metadata validation](../../scripts/verify_functions_metadata.py)
-checks the actual declared fields of all four existing required HTTP
-triggers, rejecting competing case spellings of interpreted fields,
-including case-equivalent required function names. Extra unrelated function
-entries remain compatible; this is not a closed inventory of all routes or the future #45 route contract.
-
-The explicit offline mode accepts one selected ZIP, the exact already
-established non-secret projection file, and the package SHA256 recorded
-at selection. For a local invented fixture only:
+The local v2 source candidate [publish verifier](../../scripts/verify_identity_publish.py) retains bounded worker, host and assembly checks and requires the exact closed three HTTP triggers. It rejects the retired delivery descriptor and aliases. The SDK directory-only check remains unconfigured metadata evidence, not deployment proof. The explicit v2 mode accepts one selected ZIP and the SHA256 recorded at selection; the old v1 descriptor-dependent interface is not a fallback.
 
 ```text
-python3 scripts/verify_identity_publish.py --package <selected-zip> <expected-projection-file> <expected-sha256>
+python3 scripts/verify_identity_publish.py --package-v2 <selected-zip> <expected-sha256>
 ```
 
 It uses ordinary held regular files, nonblocking open on POSIX and
 before/after file identity checks, and verifies the complete digest before
-and after metadata inspection, the exact projection bytes and worker-readable
-descriptor mode, an indexed nonempty assembly (assembly content is not decoded),
+and after metadata inspection, no retired descriptor, an indexed nonempty assembly (assembly content is not decoded),
 and bounded host/worker/function metadata. The conservative indexed ZIP contract rejects ambiguous or duplicate
 paths, special/encrypted entries, unsupported archive forms, unexpected
-layout/descriptor metadata, and mismatched or malformed manifests. It
+layout or retired descriptor, and mismatched or malformed manifests. It
 checks the local-record layout, including ordinary streaming descriptors,
 and requires the stdlib directory start to agree with the exact prechecked
-central offset. The four inspected metadata/descriptor entries must be
+central offset. The three inspected metadata entries must be
 exact complete stored or DEFLATE streams, with matching expanded size and
 CRC; it does not extract or invoke the assembly, contact a host or decode
 unrelated payloads. Its fixed input bounds (512 MiB archive, 1 GiB indexed
 expanded size, 8 MiB central directory, 10,000 entries, 512 UTF-8 bytes per
-path, 255 per component and 16 components, 64 KiB metadata, 1 KiB
-non-secret descriptor, and at most twice those respective limits for
+path, 255 per component and 16 components, 64 KiB metadata, and at most twice that limit for
 the compressed bytes of each inspected entry) are verifier limits. They and the ordinary
 ZIP layout must be qualified against the actual selected native package;
 there is no claim that a historical artifact has this exact size or shape.
@@ -278,8 +250,7 @@ all-content security scan, host indexing, or provider/deployment acceptance.
 The [invented selected archive tests](../../scripts/test_selected_identity_package.py),
 [metadata tests](../../scripts/test_functions_metadata.py) and
 [existing directory tests](../../scripts/test_verify_identity_publish.py)
-exercise ordinary and streaming synthetic ZIPs, exact digest/descriptor
-binding, missing/malformed routes, bounded inputs, file/path ambiguity,
+exercise ordinary and streaming synthetic ZIPs, exact digest and retired-descriptor rejection, missing/malformed routes, bounded inputs, file/path ambiguity,
 and fixed refusal/receipt output. They perform no actual deployment or
 provider operation.
 
@@ -345,21 +316,10 @@ or next selected native package.
    Create one fresh private per-run/attempt directory and choose one
    ordinary, absent absolute path ending in `.zip`. The intended
    documented selection is `azd package niobiumidentity --output-path <explicit-zip> --no-prompt`.
-   Preserve the service prepackage projection and solution tests. When the package
-   command returns successfully, require that exact newly created file,
-   not a glob, staging directory, postpackage temporary path or second
-   publish. Bind its size, ordinary file identity and SHA256 to the
-   exact source revision, service, job, tier, run and attempt, and the
-   SHA256 of the existing generated non-secret projection. Require its
-   exact existing canonical stage field to match that tier at every
-   selection/gate without duplicating the deployment-owned projection's
-   full resource/workload schema. Run the selected-package verifier
-   against that same physical file/projection/digest. Retain
-   fixed receipt metadata, not descriptor contents or a raw deployment
-   package.
+   Preserve the service prepackage solution tests. The candidate is descriptor-free. Require the exact newly created file, not a glob, staging directory, postpackage temporary path or second publish. Bind size, ordinary file identity and SHA256 to the source, service, job, tier, run, attempt and explicit v2 contract. Check the exact same selected bytes at every phase. Keep deployment-owned resource/workload verification independent and mandatory before upload. Retain fixed receipt metadata, not the raw deployment package.
 3. Preserve the existing package-before-provision ordering, optional
    provisioning decision, grant reconciliation/verification, current
-   registration readiness checks and project predeploy descriptor and
+   registration readiness checks and project predeploy ordinary workload and
    resource verification. The current **Detect infra changes** steps for
    both TEST and PROD explicitly include the Azure workflow path, so
    #56 workflow change selected the existing provisioning and grant
@@ -368,7 +328,7 @@ or next selected native package.
    PROD releases used legacy packaging; #56's corresponding selected PROD
    route had a separate exact normal release-impact decision. TEST
    package qualification alone is not consent for a changed PROD operation. If the current
-   selected descriptor no longer matches after the existing checks,
+   selected bytes or configured workload no longer match after the existing checks,
    refuse this candidate rather than silently rebuilding or renewing
    the selected artifact.
 4. The intended ordinary consumption is
@@ -379,8 +339,8 @@ or next selected native package.
    Its workflow gate, existing project predeploy commands followed by
    a project evidence gate, and service predeploy gate require positive
    same-run/source/attempt/job/tier records in that exact order.
-   TEST requires `test-required`, its test environment and job; PROD
-   requires `prod-required`, its prod environment and job and an exact
+   TEST requires `test-v2-required`, its test environment and job; PROD
+   requires `prod-v2-required`, its prod environment and job and an exact
    main ref. The same shared shell has one named package/deploy route
    for each of these modes and no legacy fallback. Neither context can
    be relabelled as the other, even with identical selected bytes or
@@ -397,10 +357,10 @@ or next selected native package.
    actual native terminal/effect evidence before any further action;
    do not retry, rebuild or use an implicit fallback.
    Require native fixed receipts for the successful first package,
-   existing checks, final same artifact/projection verification, absence
+   existing checks, final same artifact and independent ordinary workload verification, absence
    of a second packaging phase, successful normal ZIP upload and post-command same file
    identity/digest. The CLI opens the file by path, not the verifier's
-   retained descriptor: private per-job custody, no intervening writer,
+   held file handle: private per-job custody, no intervening writer,
    before/after identity checks and actual native hook qualification
    are necessary. Do not claim continuous adversarial exclusion,
    provider-side ZIP digest attestation, or acceptance from local SHA
@@ -410,27 +370,23 @@ or next selected native package.
    refusal and diagnose the actual evidence; do not use an implicit
    package/deploy fallback. Independently qualify both ordinary native
    selected-artifact paths for every new material comparison. The selected ZIP check now
-   owns deployment validation. Coordinate descriptor retirement and the
-   environment-neutral artifact with #36/#37/#43 and route changes
-   with #45, preserving authorization and readiness. Two exact
-   per-tier selected ZIPs are not yet one reusable cross-tier package.
+   owns deployment validation. The local source candidate retires descriptor projection while preserving authorization and readiness. Its explicit v2 contract requires native exact per-tier evidence; identical source does not prove one reusable cross-tier artifact. Coordinate #36/#37/#43 with #45 consumer acceptance before publication.
 
 The [evidence tests](../../scripts/test_identity_selected_package.py)
 use only invented CLI output, files and package metadata. They exercise
 exact phase ordering and tier/source/attempt binding, independent
-projection-stage matching, cross-tier refusal, missing/legacy/unknown
+v2-contract and retired-descriptor refusal, cross-tier refusal, missing/legacy/unknown
 mode refusal and local developer context. The actual common Publish
 shell is also evaluated with private inert command stubs for each
 tier's provision/verify branch and preflight refusal: one named package,
 one same-path deploy, existing grant/registration order and cleanup,
 no implicit fallback. Neither these stubs nor the existing fictional
-resource/projection tests invoke the actual azd or a provider. They
+resource-binding tests invoke the actual azd or a provider. They
 retain the source checks for mandatory project/service hooks. The prepared private state directory remains on the
 ephemeral hosted runner; cleanup removes only the matching checkout
-marker, not an arbitrary path or unrelated file. No raw package or
-descriptor contents are uploaded.
+marker, not an arbitrary path or unrelated file. No raw package contents are uploaded.
 
-The deployed #56 workflow preserved the existing Server.csproj mandatory
+Historically deployed #56 (v1) preserved the existing Server.csproj mandatory
 Python check, service prepackage tests/projection, project predeploy
 resource/descriptor checks, workflow-change provisioning detector,
 registration/grant ordering and distinct TEST no-code and PROD sender
@@ -439,7 +395,7 @@ ZIPs, installed CLI/flags and ordinary successful native releases in both
 tiers. Do not infer provider-side digest attestation, actual email
 delivery, effective per-instance runtime mode or broader credential and
 authority acceptance. Those releases predate the startup and Publish changes above.
-The packaged descriptor still awaits consumer migration.
+The separate local v2 candidate and the remaining Core retirement/consumer protected gate require independent current native acceptance; no v1 descriptor or reader can be used as fallback.
 
 ## Upgrade framework dependencies
 

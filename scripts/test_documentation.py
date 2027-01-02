@@ -161,7 +161,7 @@ class DocumentationTests(unittest.TestCase):
                 self.assertNotEqual(rows[0][4], rows[1][4])
         workflow = (ROOT / ".github/workflows/azure-deploy.yml").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r"^\s*IDENTITY_SELECTED_PACKAGE_MODE: '([^']+)'$", workflow, re.M),
-                         ["test-required", "prod-required"])
+                         ["test-v2-required", "prod-v2-required"])
         self.assertIn("selected ZIP", guide)
         self.assertNotIn("not an active workflow", guide)
 

@@ -12,12 +12,14 @@ import zipfile
 import zlib
 
 from verify_identity_publish import (
-    DESCRIPTOR_MODE, MAX_DESCRIPTOR_BYTES, MAX_PACKAGE_BYTES, PublishError,
-    decode_json, file_epoch, held_regular, require, sha256_file, verify_package,
+    MAX_PACKAGE_BYTES, PublishError,
+    decode_json, file_epoch, held_regular, require, sha256_file, verify_package_v2,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-PROJECTION = "src/Niobium.Identity.API.Server/identity-email-delivery.generated.json"
+RETIRED_PROJECTION = "src/Niobium.Identity.API.Server/identity-email-delivery.generated.json"
+RETIRED_RUNTIME = "identity-email-delivery.json"
+CONTRACT = "identity-selected-package-v2"
 MARKER = ".identity-selected-package-qualification.json"
 PACKAGE = "identity.zip"
 VERSION = "1.41.0"
@@ -27,7 +29,7 @@ COMMIT = "d277f37ccfe19749cae4b21bd72fc0fbf19c4f5c"
 BINARY_SHA256 = "47280b59b6d3b34436f42b426ab1001e65244cca216be3f48248fba2013310ce"
 SERVICE = "niobiumidentity"
 MODE = "IDENTITY_SELECTED_PACKAGE_MODE"
-REQUIRED_MODES = {"test-required": "test", "prod-required": "prod"}
+REQUIRED_MODES = {"test-v2-required": "test", "prod-v2-required": "prod"}
 DIRECTORY = "IDENTITY_SELECTED_PACKAGE_DIR"
 BINARY = "IDENTITY_SELECTED_PACKAGE_AZD"
 RECORD_LIMIT = 8192
@@ -231,7 +233,7 @@ def prepare(root, env, *, binding=run_binding, probe=probe_cli):
     probe(binary, state)
     check(identity(binary, BINARY_LIMIT) == before and private_directory(state) == directory
           and absent(state / PACKAGE) and absent(state / "prepared.json"))
-    context = {"binding": binding(root, env), "tier": tier, "directory": directory, "state": str(state),
+    context = {"contract": CONTRACT, "binding": binding(root, env), "tier": tier, "directory": directory, "state": str(state),
                "binary": str(binary), "binaryIdentity": before, "version": VERSION, "commit": COMMIT}
     write_record(state / "prepared.json", context)
     write_record(marker, context)
@@ -247,8 +249,8 @@ def context_for(root, env, *, binding=run_binding):
     state, directory = private_state(env)
     context = read_record(root / MARKER)
     check(context == read_record(state / "prepared.json")
-          and set(context) == {"binding", "tier", "directory", "state", "binary", "binaryIdentity", "version", "commit"})
-    check(context["tier"] == tier and context["binding"] == binding(root, env) and context["directory"] == directory
+          and set(context) == {"contract", "binding", "tier", "directory", "state", "binary", "binaryIdentity", "version", "commit"})
+    check(context["contract"] == CONTRACT and context["tier"] == tier and context["binding"] == binding(root, env) and context["directory"] == directory
           and context["state"] == str(state) and context["version"] == VERSION and context["commit"] == COMMIT)
     binary = exact_path(env[BINARY])
     check(context["binary"] == str(binary) and context["binaryIdentity"]["sha256"] == BINARY_SHA256
@@ -256,35 +258,23 @@ def context_for(root, env, *, binding=run_binding):
     return state, context
 
 
-def projection_tier(path, expected, tier):
-    # The ordinary projection hook still owns the descriptor's full schema,
-    # resource and workload validation. Independently bind only its exact
-    # existing tier field to the selected bytes/epoch and private job context.
-    with held_regular(path, MAX_DESCRIPTOR_BYTES, DESCRIPTOR_MODE) as (file, size):
-        info = os.fstat(file.fileno())
-        check(info.st_uid == os.getuid() and list(file_epoch(info)) == expected["epoch"])
-        raw = file.read(MAX_DESCRIPTOR_BYTES + 1)
-        check(len(raw) == size and hashlib.sha256(raw).hexdigest() == expected["sha256"])
-        value = decode_json(raw, MAX_DESCRIPTOR_BYTES)
-        check(type(value) is dict and value.get("stage") == tier
-              and all(key == "stage" or key.casefold() != "stage" for key in value))
-
-
 def selection_for(root, state, context, existing=None):
     package = state / PACKAGE
-    projection = root / PROJECTION
+    # Reject stale v1 source projection, including a case alias or symlink,
+    # rather than quietly accepting a package from the previous contract.
+    server = root / RETIRED_PROJECTION
+    check(absent(server) and (not server.parent.exists() or all(
+        entry.name.casefold() not in (server.name.casefold(), RETIRED_RUNTIME) for entry in server.parent.iterdir())))
     selected = {
+        "contract": CONTRACT,
         "contextSha256": hashlib.sha256(canonical(context)).hexdigest(),
         "package": identity(package, MAX_PACKAGE_BYTES, owner=True),
-        "projection": identity(projection, MAX_DESCRIPTOR_BYTES, DESCRIPTOR_MODE, owner=True),
     }
     check(not stat.S_IMODE(selected["package"]["epoch"][2]) & 0o022)
     if existing is not None:
         check(selected == existing)
-    projection_tier(projection, selected["projection"], context["tier"])
-    verify_package(package, projection, selected["package"]["sha256"])
-    check(identity(package, MAX_PACKAGE_BYTES, owner=True) == selected["package"]
-          and identity(projection, MAX_DESCRIPTOR_BYTES, DESCRIPTOR_MODE, owner=True) == selected["projection"])
+    verify_package_v2(package, selected["package"]["sha256"])
+    check(identity(package, MAX_PACKAGE_BYTES, owner=True) == selected["package"])
     return selected
 
 
@@ -301,7 +291,7 @@ def selected_phase(root, env, action, *, binding=run_binding):
         write_record(state / "selection.json", selected)
         receipt = hashlib.sha256(canonical(selected)).hexdigest()
         print(f"Identity exact selected package SHA256 {selected['package']['sha256']}; "
-              f"bytes {selected['package']['epoch'][3]}; projection SHA256 {selected['projection']['sha256']}; "
+              f"bytes {selected['package']['epoch'][3]}; contract {CONTRACT}; "
               f"selection receipt SHA256 {receipt}.")
         return
     check(action in PHASES)

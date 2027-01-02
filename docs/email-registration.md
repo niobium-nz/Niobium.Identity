@@ -18,7 +18,7 @@ a new sender from the current procedure.
 <a id="rule-email"></a>
 
 <!-- rule:email -->
-Accept any nonempty App GUID independently of Profile grants. Bind each proof to the same Login row, app and challenge. Consume with the exact ETag before resolving the user. Check legacy address spelling first and reject replay. Never store readable codes outside the current isolated TEST inspection fixture. Keep the descriptor bound to its configured workload until consumer migration. Follow shared messaging guidance for the corrected delivery design.
+Accept any nonempty App GUID independently of Profile grants. Bind each proof to the same Login row, app and challenge. Consume with the exact ETag before resolving the user. Check legacy address spelling first and reject replay. No new runtime may store readable codes; historical deployed TEST inspection is retired by the owner and must not be used. The v2 source candidate uses ordinary configured workload binding without a packaged descriptor; do not deploy until coordinated consumer and protected gate migration. Follow shared messaging guidance for the corrected delivery design.
 <!-- /rule -->
 
 1. Select an app your service supports in this environment. Bind it to the
@@ -250,72 +250,19 @@ owners. Ordinary invoice notification tests use their existing recipient.
 
 ### Configured delivery and consumer presentation
 
-The custom adapter and packaged descriptor below describe the current accepted
-implementation. Review [the shared messaging target](development/messaging-reuse.md)
-before extending either; these are not a reusable framework standard.
+The earlier [immutable custom sender and descriptor design](https://github.com/niobium-nz/Niobium.Identity/blob/04e9f0ec40531630882e95dc320708cbb774e8ce/docs/email-registration.md#configured-delivery-and-consumer-presentation) records the previously deployed operator-assisted TEST and mailbox PROD implementation. It is historical, not an available test acceptance route.
 
-The same runtime creates and verifies challenges in both tiers and invokes
-the configured delivery adapter only after a successful existing conditional
-persist. The adapter does not decide Login keys, the verification policy,
-user identity, credential lifetime or authorization. The operator-assisted
-adapter completes without sending a message; the mailbox adapter retains
-the existing Notification command and managed identity. Pending challenges,
-stored keys, readable TEST fixture fields and production non-readable proof
-formats are unchanged. There is no Login migration. The TEST queue grant
-prepares the shared sender without changing the current TEST login path.
+The **local v2 source candidate** uses the same ordinary typed Notification broker composition in both tiers. The inactive legacy Core writer still awaits the separate mandatory retirement slice; no source publication or activation is eligible yet. There is no tier-specific runtime file, fixture-reader capability or presentation selected by a deployment descriptor. The [predeploy binding verifier](../scripts/verify_delivery_binding.py) still checks enabled AzureCloud tenant/subscription, exact Function attachment and named user-assigned workload, the matching active Notification queue and all expected effective ordinary Table/Notification settings. The [existing resource verifier](../scripts/check_identity_environment.py) and direct sender assignment check remain. These control-plane checks do not prove provider submission or receipt.
 
-The source [per-tier non-secret descriptors](../config/email-delivery) are
-reviewed deployment configuration. Existing native deployment inputs select
-one descriptor in the [prepackage hook](../azure.yaml), binding it to the
-existing Function's independently verified non-secret workload client ID. The
-read-only metadata check requires the enabled AzureCloud account to match the
-configured tenant/subscription before reading resources. It confirms the
-existing infrastructure declaration of a system-assigned identity plus exactly
-one user-assigned identity, verifies that user-assigned attachment against its
-named resource, client and principal, and checks the matching active
-Notification queue in each tier. The delivery descriptor uses the
-user-assigned workload. After deployment, verify the [direct sender
-assignment](development/messaging-reuse.md#verify-access-to-the-existing-notification-queue).
-A package check alone cannot prove effective access or delivery.
-The .NET project copies the projected file as `identity-email-delivery.json`.
-On POSIX the projection explicitly sets mode `0644` on this one non-secret
-file before atomic replacement: a deployment worker is not the packaging
-account. The deployment checks the selected ZIP for a regular file with that mode
-and the exact projected bytes. A missing descriptor fails deployment.
-Local .NET publish does not require one.
-This corrects the observed TEST startup access-denied errors on this file;
-normal private key, secret and other file modes are not changed.
-The predeploy hook repeats this metadata binding without rewriting the descriptor.
-A refused projection reports only its fixed check category (deployment input,
-metadata read/match or descriptor selection/output); it never prints response
-values, resource identifiers or provider error text.
-This hosted packaging path expects existing matched resources (as in the current
-TEST and PROD); a first new environment is provisioned separately by its normal
-reviewed infrastructure process. There is no new appsettings write, infrastructure
-provision or secret projection required for this change. The worker checks the packaged client ID against the configured workload.
-A missing, mismatched or ambiguous descriptor fails startup when a workload
-is configured. Deployment validates the package against the selected tier.
-Local tooling without a hosted
-descriptor has no configured delivery adapter and cannot gain an isolated
-inspection capability from mutable configuration. After packaging, remove
-the generated untracked descriptor before running a non-hosted local app.
+The [selected package verifier](../scripts/verify_identity_publish.py) requires explicit v2 mode and rejects the retired descriptor or its aliases, retains the exact source/run/job/tier/phase/package and native tool checks, and verifies the three exact HTTP triggers. The directory-only SDK preflight is not release proof. No actual new TEST/PROD package or route is claimed; coordinate consumer fixtures and continuous protected checks first. The old descriptor and reader must not be recreated to pass a check.
 
-The supported presentation hints for consuming services are **operator-assisted**
-and **check-mailbox**, selected from their reviewed, matching deployment
-configuration. These are display instructions only: they confer no
-authorization, cannot select the Identity runtime adapter, and carry no
-verification material. Do not guess delivery from an issuer hostname or
-provide a new public endpoint solely for this hint.
-
-The [standing TEST direction](pr-approval-handoff.md#standing-test-direction)
-applies to legitimate testing without individual owner approval. The existing operator-assisted mode is
-chosen for this deployment. The approved [corrected design](development/messaging-reuse.md) requires a real isolated TEST delivery test; this is pending implementation and consumer migration.
+The owner-approved [trigger-only integration acceptance](https://github.com/niobium-nz/Niobium.Identity/issues/43#issuecomment-8296636122) verifies initiation through the expected Notification handoff, never inbox receipt or real code retrieval/redemption. Full actual code verification and downstream authorization remain isolated unit/in-memory test obligations.
 
 ### Production delivery
 
 Follow the [production email setup guide](production-email-setup.md) for
 the Azure principal, queue scope, per-app template and Resend checks.
-The current TEST deployment uses Login inspection and receives no production queue grant. The corrected design must use matching TEST resources only.
+The historical TEST deployment used Login inspection and receives no production queue grant. The new same-composition candidate must use matching TEST resources only; deployed code inspection is retired.
 
 The approved production Identity host uses its managed identity to send
 `NotifyCommand` to `niobiumnotify-sb-prod.servicebus.windows.net`, queue

@@ -1,10 +1,10 @@
-name: Request one TEST login email (receipt unverified)
+name: Request one TEST login notification trigger (receipt unverified)
 
 on:
   workflow_dispatch:
     inputs:
       ready:
-        description: 'TEST app login and Notification are ready. Recipient checked the inbox baseline. No other send is pending.'
+        description: 'TEST app and Notification handoff are ready. Approved TEST destination configured. No other request pending.'
         type: boolean
         required: true
         default: false
@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Request delivery once and leave inbox confirmation to the recipient
+      - name: Request notification handoff once; no receipt or code retrieval
         env:
           AZURE_ENV_NAME: test
           AZURE_RESOURCE_GROUP: rg-niobium-identity-test

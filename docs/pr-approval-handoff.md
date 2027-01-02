@@ -38,7 +38,7 @@ apply to documentation changes too.
 
 The [manual TEST login email request](development/messaging-reuse.md#request-one-test-login-email-from-ci)
 is independent of deployment. It runs only on a fresh confirmed dispatch
-from `main` after TEST readiness and leaves inbox receipt unverified.
+from `main` after TEST readiness, records notification handoff only and leaves receipt and login completion unverified. No real code or inbox retrieval.
 
 The older [Azure Pipelines definition](../azure-pipelines.yml) targets
 `master` and an earlier project name. Use the GitHub checks below for

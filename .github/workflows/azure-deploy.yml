@@ -73,7 +73,7 @@ jobs:
           AZURE_LOCATION: 'westus2'
           AZURE_RESOURCE_GROUP: 'rg-niobium-identity-test'
           AZURE_ENV_NAME: 'test'
-          IDENTITY_SELECTED_PACKAGE_MODE: 'test-required'
+          IDENTITY_SELECTED_PACKAGE_MODE: 'test-v2-required'
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID || secrets.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID || secrets.AZURE_SUBSCRIPTION_ID }}
           CUSTOM_DOMAIN_NAME: ${{ secrets.CUSTOM_DOMAIN_NAME }}
@@ -104,7 +104,7 @@ jobs:
             if [[ -n "$setting" ]]; then export "$setting"; fi
           done <<< "$registration"
           case "$IDENTITY_SELECTED_PACKAGE_MODE" in
-            test-required|prod-required)
+            test-v2-required|prod-v2-required)
               if [[ -e infra/main.bicepparam.backup || -L infra/main.bicepparam.backup ]]; then
                 echo 'Unexpected parameter backup before Publish.' >&2
                 exit 1
@@ -149,7 +149,7 @@ jobs:
           unset "${!APPSETTING_KV_@}"
           python3 scripts/email_registration.py --verify
           case "$IDENTITY_SELECTED_PACKAGE_MODE" in
-            test-required|prod-required)
+            test-v2-required|prod-v2-required)
               python3 scripts/identity_selected_package.py workflow-predeploy
               "$IDENTITY_SELECTED_PACKAGE_AZD" deploy niobiumidentity --from-package "$IDENTITY_SELECTED_PACKAGE_DIR/identity.zip" --no-prompt
               python3 scripts/identity_selected_package.py complete
@@ -219,7 +219,7 @@ jobs:
           AZURE_LOCATION: 'westus2'
           AZURE_RESOURCE_GROUP: 'rg-niobium-identity-prod'
           AZURE_ENV_NAME: 'prod'
-          IDENTITY_SELECTED_PACKAGE_MODE: 'prod-required'
+          IDENTITY_SELECTED_PACKAGE_MODE: 'prod-v2-required'
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID || secrets.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID || secrets.AZURE_SUBSCRIPTION_ID }}
           CUSTOM_DOMAIN_NAME: ${{ secrets.CUSTOM_DOMAIN_NAME }}

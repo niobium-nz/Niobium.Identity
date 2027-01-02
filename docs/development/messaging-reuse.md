@@ -15,7 +15,7 @@ required future pattern. [Identity #44](https://github.com/niobium-nz/Niobium.Id
 <a id="rule-messaging-reuse"></a>
 
 <!-- rule:messaging-reuse -->
-Identity owns generic login/TOTP orchestration; Notification owns rendering and provider delivery; Niobium owns typed broker transport and lifecycle. Configure matching TEST or PROD resources through deployment options, not source-level tier switches. Inject test doubles in local tests; verify actual isolated TEST delivery separately. Preserve stable business and envelope identity, expiry and sensitive-data handling. Use shared capability issues rather than adding another application transport.
+Identity owns generic login/TOTP orchestration; Notification owns rendering and provider delivery; Niobium owns typed broker transport and lifecycle. Configure matching TEST or PROD resources through deployment options, not source-level tier switches. Inject test doubles in local tests; verify actual isolated TEST notification trigger/handoff only, not inbox receipt or real code retrieval/redemption. Preserve stable business and envelope identity, expiry and sensitive-data handling. Use shared capability issues rather than adding another application transport.
 <!-- /rule -->
 
 ## Ownership and verified existing patterns
@@ -26,7 +26,7 @@ Identity owns generic login/TOTP orchestration; Notification owns rendering and 
 | Notification | Existing `NotifyCommand` contract, app/channel template, rendering, provider submission and delivery lifecycle. |
 | Niobium | Shared typed broker registration, transport, stable envelope semantics and shared message lifetime capability. |
 | Deployment | Matching per-environment transport options, workload and resource selection. No new service-specific infrastructure to hide a missing common API. |
-| Tests | Isolated injected fake broker for unit tests; real matching TEST integration is a separate deployed check. |
+| Tests | Isolated injected fake broker for full owning and consumer tests; real matching TEST integration separately checks initiation through notification handoff. |
 
 Use the [framework's responsibilities and registration](https://github.com/niobium-nz/Niobium/blob/9c260d0e150417006d35b238654dfc393b803179/docs/messaging.md#responsibilities-and-registration),
 [contract-derived queue routing](https://github.com/niobium-nz/Niobium/blob/9c260d0e150417006d35b238654dfc393b803179/docs/messaging.md#confirmed-routing-convention)
@@ -289,53 +289,18 @@ Azure CLI subscription, repeat this read-only check using
 `python3 scripts/check_notification_sender.py test` or
 `python3 scripts/check_notification_sender.py prod`.
 
-This prepares access only. The TEST package still uses the existing
-inspection fixture. No probe sends a message. Verify the new route,
-per-app template, actual delivery and mailbox receipt separately.
-Follow the [operator guide](../production-email-setup.md) for grant
-reconciliation. Keep production verification read-only.
+This prepares access only. The historically deployed TEST package used inspection, now retired by owner direction; the local v2 source candidate uses the ordinary shared broker. No readiness probe sends a message. Verify the configured route, per-app template and matching sender, then separately request one notification handoff without claiming provider or mailbox receipt.
 
 ## Request one TEST login email from CI
 
 [The manual workflow](../../.github/workflows/request-test-email.yml)
 implements the request half of [#43](https://github.com/niobium-nz/Niobium.Identity/issues/43#issuecomment-8143531854).
-A passing request leaves **receipt unverified**. Keep it separate from the
-[deployment readiness probe](../../scripts/email_registration.py), which
-retries address-free requests. The new app-scoped route must be live on
-TEST before dispatch. The existing operator-assisted package cannot run
-this integration.
+A passing request is the documented Notification trigger/handoff only: **receipt unverified; login not completed**. The owner-approved [#43 decision](https://github.com/niobium-nz/Niobium.Identity/issues/43#issuecomment-8296636122) does not require inbox access, real code retrieval or redemption. Keep this separate from the [deployment readiness probe](../../scripts/email_registration.py), which retries address-free requests. The new app-scoped route must be live on TEST before any dispatch.
 
-1. Verify the reviewed TEST deployment and its public route, the workload's
-   TEST Notification queue access, the selected app's `EmailVerification`
-   template and the expected sender. Keep deployments and other sends
-   to this mailbox out of the observation window.
-2. In this repository's `test` environment, use the existing
-   `CUSTOM_DOMAIN_NAME` secret, set `TEST_IDENTITY_APP_ID` to the selected
-   logical app GUID as a variable and set the `TEST_NOTIFICATION_RECIPIENT`
-   secret to one approved reusable TEST mailbox. Follow Notification's
-   [recipient convention](https://github.com/niobium-nz/Niobium.Notification/blob/7ba6eb7d7da104a0f552d54f712cc1f647248b5a/docs/delivery-and-operations.md#real-test-integration).
-   Configure these inputs separately for Identity. Verify their scope
-   privately and exclude same-name repository or organization defaults.
-   No address, URL, app or code is a dispatch input.
-3. Have the recipient check the inbox baseline privately. Once no earlier
-   delivery is pending, select `main`, confirm readiness and dispatch once.
-   [The runner](../../scripts/request_test_email.py) checks the TEST origin
-   against the deployment map, then posts the single email entry with
-   `credential` omitted to `/applications/{app}/auth`. It checks for a
-   non-cacheable 202 with the email method prompt. It follows no redirects
-   and never resends, reads a Login or signs in. An existing account works.
-4. The recipient must independently confirm exactly one fresh message
-   from the expected sender with the expected template and six ASCII digits,
-   including any leading zeros. Use the dispatch time as a conservative
-   start for the ten-minute window. End the check on expiry. A stale,
-   ambiguous, missing or malformed message cannot pass. Report the run,
-   acceptance and receipt outcomes separately. Keep addresses, message
-   content, codes and screenshots out of evidence.
-5. The job serializes requests in this repository. The private observation
-   continues after the job exits. Never queue another dispatch during that
-   window or rerun an uncertain send. Check for delayed delivery first.
-   A fresh manual dispatch still observes the one-minute cooldown and
-   five-send hourly limit per app and address.
+1. Verify the reviewed TEST deployment and its public typed route, the workload's matching active TEST Notification queue access, the selected app's `EmailVerification` template and expected sender. No request may be pending or in an uncertain state.
+2. In this repository's `test` environment, use the existing `CUSTOM_DOMAIN_NAME` secret, `TEST_IDENTITY_APP_ID` variable and `TEST_NOTIFICATION_RECIPIENT` secret for one approved TEST destination. Verify scope privately; exclude same-name defaults. No address, URL, app or code is a dispatch input. This local source change does not establish those values or authorize a new actual send.
+3. Select `main`, confirm readiness and dispatch once. [The runner](../../scripts/request_test_email.py) checks the TEST origin and posts the single email entry without credential; it requires exact 202, no-store, bounded email method prompt and no assertion. No redirects, retry, Login read, code redemption or continued sign-in. A 202 is the accepted handoff, not external provider receipt.
+4. Record exact run/accepted handoff outcome only. Never read a mailbox, obtain or redeem a real code, or treat this as actual login/registration/session/role proof. On unknown outcome, stop: no automatic rerun. Full owning login and downstream results belong in isolated fake/captured broker tests.
 
 [Offline tests](../../scripts/test_request_test_email.py) replace HTTPS
 with a local double. They cover the single request, TEST isolation,

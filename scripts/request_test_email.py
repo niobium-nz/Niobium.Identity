@@ -1,4 +1,4 @@
-"""Request one real TEST email. Never retry, redeem, read a Login or claim inbox receipt."""
+"""Request one TEST notification trigger. Never retry, redeem, read a Login or claim inbox receipt."""
 import http.client
 import json
 import os
@@ -61,8 +61,8 @@ def main():
         request_once(os.environ)
     except Exception:
         # Neither provider diagnostics nor response fields may reach the runner log.
-        sys.exit("TEST email request not confirmed. Receipt unverified. Check privately before any new dispatch.")
-    print("TEST email request accepted. Receipt unverified. Confirm the new message privately before expiry.")
+        sys.exit("TEST notification request not confirmed. Receipt unverified. No automatic retry.")
+    print("TEST notification request accepted for handoff. Receipt unverified; login not completed.")
 
 
 if __name__ == "__main__":

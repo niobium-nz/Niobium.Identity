@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from verify_identity_publish import PublishError, verify, verify_unconfigured_publish
+from verify_identity_publish import PublishError, verify_unconfigured_publish
 from test_functions_metadata import current_functions
 
 HOST = {"version": "2.0", "extensions": {"http": {"routePrefix": ""}}}
@@ -16,7 +16,7 @@ CHALLENGE = FUNCTIONS[0]
 
 
 class PublishMetadataTests(unittest.TestCase):
-    def check(self, host=None, worker=None, functions=None, assembly=True, descriptor=True, descriptor_mode=0o644, check=verify):
+    def check(self, host=None, worker=None, functions=None, assembly=True, descriptor=False, descriptor_mode=0o644, check=verify_unconfigured_publish):
         with tempfile.TemporaryDirectory() as scratch:
             directory = Path(scratch)
             for name, value in (("host.json", HOST if host is None else host),
@@ -63,19 +63,13 @@ class PublishMetadataTests(unittest.TestCase):
             self.check(descriptor=False, assembly=False, check=verify_unconfigured_publish)
 
     def test_unconfigured_publish_rejects_projected_artifact(self):
-        with self.assertRaisesRegex(PublishError, "Unexpected deployment descriptor"):
+        with self.assertRaisesRegex(PublishError, "Retired Identity delivery descriptor"):
             self.check(descriptor=True, check=verify_unconfigured_publish)
 
-    def test_missing_published_descriptor_refuses(self):
-        with self.assertRaisesRegex(PublishError, "descriptor is absent or unreadable"):
-            self.check(descriptor=False)
-
-    @unittest.skipUnless(os.name == "posix", "Unix worker file permissions")
-    def test_published_descriptor_must_be_worker_readable_not_broadly_writable(self):
-        for mode in (0o600, 0o640, 0o666, 0o777):
-            with self.assertRaisesRegex(PublishError, "descriptor is absent or unreadable"):
-                self.check(descriptor_mode=mode)
-        self.check(descriptor_mode=0o644)
+    def test_retired_descriptor_refuses_independent_of_mode(self):
+        for mode in (0o600, 0o644, 0o666):
+            with self.assertRaises(PublishError):
+                self.check(descriptor=True, descriptor_mode=mode)
 
     def test_duplicate_keys_and_oversize_refuse_before_manifest_selection(self):
         from verify_identity_publish import read_json
