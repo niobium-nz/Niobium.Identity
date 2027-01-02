@@ -50,6 +50,26 @@ public sealed partial class TOTPLoginLifecycleTests
     }
 
     [TestMethod]
+    public async Task Registered_function_forwards_the_app_scoped_typed_handler()
+    {
+        using var issuer = IsolatedIssuer();
+        using LoginIssuer fixture = new(issuer);
+        var function = new Niobium.Identity.API.Server.Authenticate(
+            new AppScopedAuthenticator(fixture.Subject, _ => fixture.Email.NewWorker()));
+        var delivery = Post(EmailBody(false));
+        var prompted = await function.RunAsync(delivery, App, default);
+        Assert.AreEqual(202, ((IStatusCodeActionResult)prompted).StatusCode);
+        Assert.AreEqual("no-store", delivery.HttpContext.Response.Headers.CacheControl.ToString());
+        Assert.AreEqual(JsonSerializer.Serialize(new { method = "email" }),
+            JsonSerializer.Serialize(((JsonResult)prompted).Value));
+        Assert.IsFalse(delivery.HttpContext.Response.Headers.ContainsKey("Authorization"));
+        var malformed = Post(EmailBody(false));
+        var refused = await function.RunAsync(malformed, Guid.Empty, default);
+        Assert.AreEqual(400, ((IStatusCodeActionResult)refused).StatusCode);
+        Assert.IsFalse(malformed.HttpContext.Response.Headers.ContainsKey("Authorization"));
+    }
+
+    [TestMethod]
     public async Task AppLoginHttpAdmitsOneCompleteModeBeforeAnyAccountOrDeliveryAccess()
     {
         using var issuer = IsolatedIssuer();

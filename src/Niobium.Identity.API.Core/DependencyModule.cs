@@ -38,13 +38,9 @@ namespace Niobium.Identity.API
                 .ValidateOnStart();
 
             builder.Services.AddSingleton<ProfileServiceAuthorizor>();
-            builder.Services.AddTransient<IAuthenticator, Authenticator>();
             builder.Services.AddSingleton(TimeProvider.System);
-            // Both the deployed handler and the app-scoped factory share this worker's limiter.
+            // The typed app-scoped factory shares this worker's limiter.
             builder.Services.AddSingleton<DeliveredLoginProofPolicy>();
-            builder.Services.AddTransient<IEmailRegistration, EmailRegistration>();
-            builder.Services.AddTransient<ILoginRequestHandler, EmailLoginRequestHandler>();
-            builder.Services.AddTransient<ILoginRequestHandler, PasswordLoginRequestHandler>();
             builder.Services.AddDomain<AuthenticationDomain, User>();
 
             builder.Services.AddTransient<ProfileRepository>();
@@ -65,6 +61,7 @@ namespace Niobium.Identity.API
 
             services.AddTransient<PasswordLoginRequestHandler>();
             services.AddTransient<InteractiveAppLogin>();
+            services.AddTransient<IAuthenticator, AppScopedAuthenticator>();
             services.AddTransient<IDeliveredLoginChannel, DeliveredNotificationChannel>();
             services.AddTransient<Func<CancellationToken, TOTPLoginLifecycle>>(sp =>
             {

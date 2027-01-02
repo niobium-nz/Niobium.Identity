@@ -12,7 +12,6 @@ using Microsoft.Extensions.Options;
 using Moq;
 using Niobium.Database.StorageTable;
 using Niobium.Identity.API.Server;
-using Niobium.Notification;
 using Niobium.Platform.Identity;
 
 namespace Niobium.Identity.API.Core.Tests;
@@ -50,13 +49,6 @@ public sealed class EmailRegistrationTests
             if (Offline) throw new IOException();
             Sends++;
             LastCode = code;
-            NotifyCommand command = JsonSerializer.Deserialize<NotifyCommand>(
-                NotificationEmailCodeSender.Build(application, mailbox, challenge, code).Body.ToString(), JsonSerializerOptions.Web)!;
-            Assert.AreEqual(application, command.Tenant);
-            Assert.AreEqual("EmailVerification", command.Channel);
-            Assert.AreEqual(mailbox, command.Destination);
-            Assert.AreEqual(code, command.Parameters["VerificationCode"].ToString());
-            Assert.AreEqual($"identity-email-{challenge:N}", command.ID);
             return Task.CompletedTask;
         }
     }
@@ -68,7 +60,7 @@ public sealed class EmailRegistrationTests
         Mock<IEmailRegistration> service = new(MockBehavior.Strict);
         service.Setup(m => m.RequestAsync(app, Address, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new EmailChallengeResult(EmailChallengeStatus.Accepted, id));
-        EmailChallenges endpoint = new(service.Object);
+        HistoricalEmailChallengeFixture endpoint = new(service.Object);
         async Task<IActionResult> Send(string payload, string query = "", string media = "application/json")
         {
             DefaultHttpContext context = new();
@@ -299,7 +291,7 @@ public sealed class EmailRegistrationTests
         });
 
     [TestMethod]
-    public Task Test_login_inspection_completes_real_email_handlers_for_two_apps_without_sending_mail()
+    public Task Historical_legacy_fixture_checks_two_apps_without_sending_mail()
         => WithLoginTablesAsync(async (logins, users, loginTable, userTable) =>
         {
             Guid first = Guid.NewGuid(), second = Guid.NewGuid();
@@ -307,7 +299,7 @@ public sealed class EmailRegistrationTests
             using DeliveredLoginProofPolicy policy = new(Options.Create(Settings()));
             Transport sender = new(test: true);
             EmailRegistration registration = new(new(() => logins), new(() => users), sender, new(true), policy, new Clock());
-            EmailChallenges challenges = new(registration);
+            HistoricalEmailChallengeFixture challenges = new(registration);
 
             // Exercise the framework's actual assertion builder and consumer validator with an ephemeral key.
             using RSA key = RSA.Create(2048);
@@ -329,9 +321,9 @@ public sealed class EmailRegistrationTests
                     domain.Initialize(partition, row);
                     return domain;
                 });
-            Authenticate authenticate = new(new Authenticator(new(() => domains.Object),
+            Authenticator authenticate = new(new(() => domains.Object),
                 [new EmailLoginRequestHandler(registration),
-                 new PasswordLoginRequestHandler(new(() => logins), new Mock<IConfigurationProvider>(MockBehavior.Strict).Object)]));
+                 new PasswordLoginRequestHandler(new(() => logins), new Mock<IConfigurationProvider>(MockBehavior.Strict).Object)]);
 
             async Task<Guid> SignIn(Guid app, Guid other, Guid previous)
             {
@@ -369,14 +361,14 @@ public sealed class EmailRegistrationTests
                 async Task Denied(Guid selected)
                 {
                     var context = Request(selected);
-                    var error = await Assert.ThrowsAsync<ApplicationException>(() => authenticate.RunAsync(context.Request, default));
+                    var error = await Assert.ThrowsAsync<ApplicationException>(() => authenticate.AuthenticateAsync(context.Request, default));
                     Assert.AreEqual(Niobium.InternalError.AuthenticationRequired, error.ErrorCode);
                     Assert.IsFalse(context.Response.Headers.ContainsKey("Authorization"));
                 }
 
                 await Denied(other);
                 var login = Request(app);
-                IActionResult result = await authenticate.RunAsync(login.Request, default);
+                IActionResult result = await authenticate.AuthenticateAsync(login.Request, default);
                 Assert.IsInstanceOfType<OkResult>(result);
                 string bearer = login.Response.Headers.Authorization.Single()!;
                 Assert.IsTrue(bearer.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase));

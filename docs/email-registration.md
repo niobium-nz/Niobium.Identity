@@ -1,5 +1,7 @@
 # Verified email registration and sign-in
 
+**Coordinated source candidate, not deployed.** The current candidate registers the typed app-scoped POST, the shared ordinary Notification broker and the existing Profile routes. The legacy deployed evidence below refers to immutable historical source. The owner-approved [trigger-only acceptance](https://github.com/niobium-nz/Niobium.Identity/issues/43#issuecomment-8296636122) retires deployed code inspection/redemption, with full isolated verification tests. Package/fixture and protected rollout are separately required; no actual new route or provider receipt is claimed.
+
 Niobium.Identity verifies control of an email address for one logical
 application. The consumer owns the browser, account selection, OAuth
 transaction and any later business registration. Invoicing uses its selected
@@ -25,7 +27,7 @@ Accept any nonempty App GUID independently of Profile grants. Bind each proof to
    `Content-Type: application/json` and one field,
    `{"email":"person@example.invalid"}`. The example is synthetic. Never
    send client credentials, a profile ID, a user ID or a delivery override.
-   The [challenge endpoint](../src/Niobium.Identity.API.Server/EmailChallenges.cs)
+   The [challenge endpoint](https://github.com/niobium-nz/Niobium.Identity/blob/04e9f0ec40531630882e95dc320708cbb774e8ce/src/Niobium.Identity.API.Server/EmailChallenges.cs)
    rejects an Authorization header, query string, body over 1024 bytes and
    duplicate or unknown fields. It sets `Cache-Control: no-store`.
    Use a bare ASCII mailbox. The current Notification destination limit is

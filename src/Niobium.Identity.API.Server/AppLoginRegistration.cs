@@ -14,7 +14,7 @@ internal static class AppLoginRegistration
 {
     private sealed class Registration;
 
-    // Held for the coordinated route and consumer cutover. The active host still uses its descriptor.
+    // The same configured real broker is selected in every ordinary application host.
     internal static TBuilder AddAppLogin<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
         var services = builder.Services;

@@ -1,5 +1,7 @@
 # Reuse Notification and framework typed messaging
 
+**Coordinated source candidate, not deployed.** The current candidate registers the typed app-scoped POST, the shared ordinary Notification broker and the existing Profile routes. The legacy deployed evidence below refers to immutable historical source. The owner-approved [trigger-only acceptance](https://github.com/niobium-nz/Niobium.Identity/issues/43#issuecomment-8296636122) retires deployed code inspection/redemption, with full isolated verification tests. Package/fixture and protected rollout are separately required; no actual new route or provider receipt is claimed.
+
 This is the corrected owner design, not a new delivery activation. The
 [existing Identity configuration and presentation](../email-registration.md#configured-delivery-and-consumer-presentation)
 describes the current deployed custom sender and the separately packaged
@@ -40,8 +42,8 @@ sensitive message contents through a logging fake.
 
 The target uses the same application composition with supplied options
 selecting the corresponding isolated TEST and PROD Notification resources.
-The current [Identity sender](../../src/Niobium.Identity.API.Server/NotificationEmailCodeSender.cs),
-`IEmailCodeSender` and [descriptor](../../src/Niobium.Identity.API.Server/EmailDeliveryDescriptor.cs)
+The current [Identity sender](https://github.com/niobium-nz/Niobium.Identity/blob/04e9f0ec40531630882e95dc320708cbb774e8ce/src/Niobium.Identity.API.Server/NotificationEmailCodeSender.cs),
+`IEmailCodeSender` and [descriptor](https://github.com/niobium-nz/Niobium.Identity/blob/04e9f0ec40531630882e95dc320708cbb774e8ce/src/Niobium.Identity.API.Server/EmailDeliveryDescriptor.cs)
 are the implementation being evaluated for replacement, not mandatory
 new templates. The separately tracked implementation must preserve
 authorization and verified resource selection. See [deployment settings](deployment-settings.md)

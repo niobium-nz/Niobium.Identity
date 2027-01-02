@@ -303,12 +303,10 @@ class DocumentationTests(unittest.TestCase):
             "infra/main.bicep": {"messaging-reuse", "environment", "deployment-settings"},
             "infra/function-app.bicep": {"messaging-reuse", "environment", "deployment-settings"},
             "scripts/check_identity_environment.py": {"messaging-reuse", "environment"},
-            "src/Niobium.Identity.API.Server/NotificationEmailCodeSender.cs": {"notification", "messaging-reuse", "reuse-design"},
-            "src/Niobium.Identity.API.Core/DeliveredNotificationChannel.cs": {"messaging-reuse"},
+            "src/Niobium.Identity.API.Core/DeliveredNotificationChannel.cs": {"notification", "messaging-reuse", "reuse-design"},
             "src/Niobium.Identity.API.Core.Tests/DeliveredNotificationChannelTests.cs": {"messaging-reuse"},
-            "src/Niobium.Identity.API.Server/AppLoginRegistration.cs": {"messaging-reuse", "environment", "login"},
+            "src/Niobium.Identity.API.Server/AppLoginRegistration.cs": {"email", "messaging-reuse", "environment", "login"},
             "src/Niobium.Identity.API.Core.Tests/AppLoginCompositionTests.cs": {"messaging-reuse", "environment", "login"},
-            "src/Niobium.Identity.API.Server/EmailDeliveryDescriptor.cs": {"email", "messaging-reuse"},
             "src/Niobium.Identity.API.Server/Program.cs": {"environment", "build", "reuse-design"},
         }
         for path, expected in cases.items():

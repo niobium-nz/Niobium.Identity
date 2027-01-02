@@ -316,13 +316,13 @@ def main():
     try:
         if len(sys.argv) == 2:
             verify(Path(sys.argv[1]))
-            print("Verified Identity publish descriptor readability, host prefix, worker index and four required HTTP trigger contracts.")
+            print("Verified Identity publish descriptor readability, host prefix, worker index and three required HTTP trigger contracts.")
         elif len(sys.argv) == 3 and sys.argv[1] == "--unconfigured-publish":
             verify_unconfigured_publish(Path(sys.argv[2]))
             print("Verified unconfigured Identity publish: assembly, worker and HTTP trigger contracts. Not release evidence.")
         elif len(sys.argv) == 5 and sys.argv[1] == "--package":
             digest = verify_package(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4])
-            print("Verified selected Identity package SHA256 " + digest + " and descriptor/worker/four HTTP trigger contracts.")
+            print("Verified selected Identity package SHA256 " + digest + " and descriptor/worker/three HTTP trigger contracts.")
         else:
             require(False)
     except PublishError as exc:

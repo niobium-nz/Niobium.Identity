@@ -1,5 +1,7 @@
 # Authentication, assertions and token exchange
 
+**Coordinated source candidate, not deployed.** The current candidate registers the typed app-scoped POST, the shared ordinary Notification broker and the existing Profile routes. The legacy deployed evidence below refers to immutable historical source. The owner-approved [trigger-only acceptance](https://github.com/niobium-nz/Niobium.Identity/issues/43#issuecomment-8296636122) retires deployed code inspection/redemption, with full isolated verification tests. Package/fixture and protected rollout are separately required; no actual new route or provider receipt is claimed.
+
 [Documentation index](README.md) | [Architecture](architecture.md)
 
 <a id="observed-authentication-api-not-a-new-oauth-endpoint"></a>
@@ -42,7 +44,7 @@ registered handlers can throw on rejected credentials. Invalid Base64 can
 also throw during decoding. Check host error handling for exceptions before
 assuming an HTTP status. The Channel client reads the response headers.
 
-The [challenge Function](../../src/Niobium.Identity.API.Server/EmailChallenges.cs)
+The [challenge Function](https://github.com/niobium-nz/Niobium.Identity/blob/04e9f0ec40531630882e95dc320708cbb774e8ce/src/Niobium.Identity.API.Server/EmailChallenges.cs)
 sets `Cache-Control: no-store`. The [assertion response helper](https://github.com/niobium-nz/Niobium/blob/59ca77572d04ce58fc0ed1384420fce05dbbc494/Niobium.Platform.Identity/HttpRequestExtensions.cs#L9-L13)
 sets and exposes `Authorization` without setting a cache directive.
 Verify the issuer response separately from the consumer's `/token` cache

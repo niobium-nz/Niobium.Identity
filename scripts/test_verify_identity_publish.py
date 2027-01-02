@@ -32,9 +32,10 @@ class PublishMetadataTests(unittest.TestCase):
                     nonsecret.chmod(descriptor_mode)
             check(directory)
 
-    def test_exact_existing_trigger_metadata(self):
+    def test_exact_typed_trigger_metadata(self):
         self.check()
-        self.check(functions=FUNCTIONS + [{"name": "UnrelatedExistingDependency"}])
+        with self.assertRaises(PublishError):
+            self.check(functions=FUNCTIONS + [{"name": "UnrelatedExistingDependency"}])
 
     def test_missing_and_divergent_package_route_refuse(self):
         for host in ({}, {"version": "2.0", "extensions": {"http": {"routePrefix": "api"}}}):

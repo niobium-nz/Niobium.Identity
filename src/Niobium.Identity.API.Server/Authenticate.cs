@@ -8,8 +8,8 @@ namespace Niobium.Identity.API.Server
     {
         [Function(nameof(Authenticate))]
         public async Task<IActionResult> RunAsync(
-            [HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", Route = Constants.DefaultIDTokenEndpoint)]
-            HttpRequest req,
-            CancellationToken cancellationToken) => await authenticator.AuthenticateAsync(req, cancellationToken);
+            [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "applications/{application:guid}/auth")]
+            HttpRequest req, Guid application,
+            CancellationToken cancellationToken) => await authenticator.AuthenticateAsync(req, application, cancellationToken);
     }
 }

@@ -2,11 +2,10 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Azure.Functions.Worker;
 
 namespace Niobium.Identity.API.Server
 {
-    public sealed class EmailChallenges(IEmailRegistration registration)
+    internal sealed class HistoricalEmailChallengeFixture(IEmailRegistration registration)
     {
         private const int MaximumBody = 1024;
         private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -16,9 +15,8 @@ namespace Niobium.Identity.API.Server
             UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         };
 
-        [Function(nameof(EmailChallenges))]
         public async Task<IActionResult> RunAsync(
-            [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "applications/{application:guid}/email-challenges")] HttpRequest request,
+            HttpRequest request,
             Guid application, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(request);
