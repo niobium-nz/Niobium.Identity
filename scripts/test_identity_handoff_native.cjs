@@ -3,6 +3,7 @@ const test=require("node:test");
 const assert=require("node:assert/strict");
 const {selectDeploymentReceipt,REFUSAL}=require("./identity_handoff_native.cjs");
 const REPO="niobium-nz/Niobium.Identity", source="a".repeat(40);
+const API="https://api.github.com/repos/"+REPO;
 const runId=123, attempt=2, jobId=45, artifactId=67, deploymentId=89;
 const jobUrl="https://github.com/"+REPO+"/actions/runs/"+runId+"/job/"+jobId;
 
@@ -11,6 +12,7 @@ function fixture() {
     main:{name:"main",protected:true,commit:{sha:source}},
     run:{id:runId,run_attempt:attempt,head_sha:source,head_branch:"main",
       path:".github/workflows/azure-deploy.yml",event:"push",status:"completed",conclusion:"success",
+      run_started_at:"2027-01-02T00:00:00Z",updated_at:"2027-01-02T00:10:00Z",
       repository:{id:9,full_name:REPO},head_repository:{id:9,full_name:REPO}},
     jobs:{total_count:1,jobs:[{id:jobId,run_id:runId,head_sha:source,run_attempt:attempt,
       html_url:jobUrl,status:"completed",conclusion:"success",steps:[
@@ -19,8 +21,8 @@ function fixture() {
     artifact:{id:artifactId,name:"identity-v2-deployment-"+runId+"-"+attempt+"-"+source,
       expired:false,size_in_bytes:512,digest:"sha256:"+"b".repeat(64),
       workflow_run:{id:runId,head_sha:source,head_branch:"main",repository_id:9,head_repository_id:9}},
-    deployments:[{id:deploymentId,environment:"test",sha:source}],
-    statuses:[{id:99,environment:"test",state:"success",log_url:jobUrl,target_url:jobUrl}],
+    deployments:[{id:deploymentId,environment:"test",sha:source,created_at:"2027-01-02T00:01:00Z",repository_url:API,url:API+"/deployments/"+deploymentId}],
+    statuses:[{id:99,environment:"test",state:"success",log_url:jobUrl,target_url:jobUrl,created_at:"2027-01-02T00:02:00Z",repository_url:API,deployment_url:API+"/deployments/"+deploymentId,url:API+"/deployments/"+deploymentId+"/statuses/99"}],
     reads:[]
   };
   const get=(name,verify=()=>{})=>async args=>{
@@ -49,7 +51,7 @@ test("exact current main run/attempt, unique successful named job and active nat
     job:String(jobId),deployment:String(deploymentId),deploymentStatus:"99",artifact:String(artifactId),
     size:512,digest:"b".repeat(64)});
   assert.ok(Object.isFrozen(result));
-  assert.deepEqual(f.state.reads,["main","run","jobs","artifacts","artifact","deployments","statuses","run","main"]);
+  assert.deepEqual(f.state.reads,["main","run","jobs","artifacts","artifact","deployments","statuses","run","main","deployments","statuses"]);
 });
 test("manual text cannot substitute source/run or native receipt",async()=>{
   for(const change of [
@@ -104,5 +106,35 @@ test("current source or run attempt changing during native selection refuses",as
       return result;
     };
     await assert.rejects(selectDeploymentReceipt(f),{message:REFUSAL});
+  }
+});
+
+
+test("native chronological currentness must not sort opaque IDs or accept foreign parent",async()=>{
+  for(const change of [
+    f=>{f.state.deployments.unshift({...f.state.deployments[0],id:10,sha:"b".repeat(40),url:API+"/deployments/10",created_at:"2027-01-02T00:03:00Z"});},
+    f=>{f.state.statuses.unshift({...f.state.statuses[0],id:10,url:API+"/deployments/"+deploymentId+"/statuses/10",created_at:"2027-01-02T00:03:00Z",state:"inactive"});},
+    f=>{f.state.statuses.push({...f.state.statuses[0],id:100,url:API+"/deployments/"+deploymentId+"/statuses/100"});},
+    f=>{f.state.statuses[0].deployment_url=API+"/deployments/10";},
+    f=>{delete f.state.statuses[0].deployment_url;},
+    f=>{f.state.deployments[0].created_at="2027-01-01T23:59:00Z";},
+    f=>{f.state.statuses[0].created_at="2027-01-02T00:11:00Z";},
+    f=>{f.state.statuses[0].created_at="2027-01-02T00:00:30Z";},
+  ]){
+    const f=fixture();change(f);await assert.rejects(selectDeploymentReceipt(f),{message:REFUSAL});
+  }
+  const f=fixture();f.state.statuses.push({...f.state.statuses[0],id:1000,url:API+"/deployments/"+deploymentId+"/statuses/1000",created_at:"2027-01-02T00:01:30Z",state:"pending"});
+  assert.equal((await selectDeploymentReceipt(f)).deploymentStatus,"99");
+});
+
+test("native current deployment, status and complete page remain exact on final fence",async()=>{
+  for(const method of ["listDeployments","listDeploymentStatuses"]){
+    for(const mode of ["drift","page"]){
+      const f=fixture();let count=0;const original=f.github.rest.repos[method];
+      f.github.rest.repos[method]=async args=>{const result=await original(args);if(++count===2){
+        if(mode==="page")result.headers={link:"invented-next"};else result.data[0].created_at="2027-01-02T00:03:00Z";
+      }return result;};
+      await assert.rejects(selectDeploymentReceipt(f),{message:REFUSAL});
+    }
   }
 });

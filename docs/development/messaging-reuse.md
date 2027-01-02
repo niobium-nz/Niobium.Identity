@@ -300,7 +300,11 @@ A passing request is the documented Notification trigger/handoff only: **receipt
 3. Select protected `main` and the exact successful current-main TEST
    deployment run ID, confirm readiness and dispatch once. The local A4b
    source uses only the fixed repository's native current protected-main readback and read-only run/attempt,
-   job, artifact and current TEST deployment/status metadata; the manual
+   job, artifact and current TEST deployment/status metadata. The complete
+   native newest-first list, strict UTC timestamps, exact repository and
+   deployment parent URLs and owning run interval select currentness;
+   opaque numeric IDs are never used as time. Recheck both lists before
+   returning the selection; the manual
    environment does not create a new deployment and shares the owning
    `test-deploy` lock. The independently selected receipt archive is
    bounded and checked against native original byte digest and exact

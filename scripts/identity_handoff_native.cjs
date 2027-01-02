@@ -2,12 +2,13 @@
 // Future read-only owning-workflow adapter. Tests supply a fictional github.
 // No status writes, deployment, credentials, notification or artifact download here.
 const REPO = "niobium-nz/Niobium.Identity";
+const API = "https://api.github.com/repos/" + REPO;
 const PATH = ".github/workflows/azure-deploy.yml";
 const MAX_ZIP = 16384;
 const REFUSAL = "Identity TEST deployment receipt selection refused.";
 const positive = x => Number.isSafeInteger(x) && x > 0;
-const sha = x => typeof x === "string" && /^[0-9a-f]{40}$/.test(x);
-const digest = x => typeof x === "string" && /^sha256:[0-9a-f]{64}$/.test(x);
+const sha = x => typeof x === "string" && x.length===40 && /^[0-9a-f]{40}$/.test(x);
+const digest = x => typeof x === "string" && x.length===71 && /^sha256:[0-9a-f]{64}$/.test(x);
 function requireValue(ok) { if (!ok) throw new Error(REFUSAL); }
 function exactRows(body, field, max) {
   requireValue(body && Array.isArray(body[field]) && Number.isSafeInteger(body.total_count) &&
@@ -36,13 +37,37 @@ function nativeRun(run, runId, source) {
     run.status==="completed" && run.conclusion==="success" &&
     run.repository?.full_name===REPO && run.head_repository?.full_name===REPO &&
     positive(run.repository.id) && run.repository.id===run.head_repository.id);
+  requireValue(nativeClock(run.run_started_at)<=nativeClock(run.updated_at));
   return run.run_attempt;
 }
+function nativeClock(value) {
+  requireValue(typeof value==="string" && value.length===20 && /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/.test(value)
+    && Number.isFinite(Date.parse(value)) && new Date(value).toISOString()===value.slice(0,-1)+".000Z");
+  return Date.parse(value);
+}
 function boundedNativeList(value,max) {
-  // No silent truncation; exactly full pages aren't sufficient.
+  // Native API ordering, not opaque numeric ID ordering, determines current.
+  // Reject incomplete/ambiguous chronological pages rather than sorting.
   requireValue(Array.isArray(value) && value.length>0 && value.length<max &&
     value.every(row=>row && positive(row.id)) && new Set(value.map(row=>row.id)).size===value.length);
-  return [...value].sort((a,b)=>b.id-a.id);
+  const times=value.map(row=>nativeClock(row.created_at));
+  requireValue(times.every((time,i)=>i===0||times[i-1]>time));
+  return value;
+}
+function nativeDeployment(deployments,statuses,source,run,job) {
+  requireValue(deployments.every(row=>row.environment==="test" && row.repository_url===API && row.url===API+"/deployments/"+row.id));
+  const current=deployments[0];
+  requireValue(current.sha===source && nativeClock(current.created_at)>=nativeClock(run.run_started_at));
+  requireValue(statuses.every(row=>row.deployment_url===current.url && row.repository_url===API
+    && row.url===current.url+"/statuses/"+row.id && nativeClock(row.created_at)>=nativeClock(current.created_at)));
+  const status=statuses[0],links=[status.log_url,status.target_url].filter(x=>x!==undefined && x!==null && x!=="");
+  requireValue(status.state==="success" && status.environment==="test" && nativeClock(status.created_at)<=nativeClock(run.updated_at)
+    && links.length>0 && links.every(link=>link===job.html_url));
+  return {current,status};
+}
+function exactPage(reply) {
+  requireValue(reply && !reply.headers?.link);
+  return boundedNativeList(reply.data,100);
 }
 
 async function selectDeploymentReceipt({github, context, requestedRun}) {
@@ -96,21 +121,18 @@ async function selectDeploymentReceipt({github, context, requestedRun}) {
 
     // Native current environment status must independently associate the
     // same exact job. A same-source status without run/job identity is not enough.
-    const {data:nativeDeployments}=await github.rest.repos.listDeployments({...repo,environment:"test",per_page:100});
-    const deployments=boundedNativeList(nativeDeployments,100);
-    requireValue(deployments.every(row=>row.environment==="test"));
-    const current=deployments[0];
-    requireValue(current.sha===context.sha);
-    const {data:rawStatuses}=await github.rest.repos.listDeploymentStatuses({...repo,deployment_id:current.id,per_page:100});
-    const statuses=boundedNativeList(rawStatuses,100);
-    const status=statuses[0];
-    const links=[status.log_url,status.target_url].filter(x=>x!==undefined && x!==null && x!=="");
-    requireValue(status.state==="success" && status.environment==="test" &&
-      links.length>0 && links.every(link=>link===job.html_url));
+    const deployments=exactPage(await github.rest.repos.listDeployments({...repo,environment:"test",per_page:100}));
+    const statuses=exactPage(await github.rest.repos.listDeploymentStatuses({...repo,deployment_id:deployments[0].id,per_page:100}));
+    const {current,status}=nativeDeployment(deployments,statuses,context.sha,run,job);
     const {data:readback}=await github.rest.actions.getWorkflowRun({...repo,run_id:runId});
     const {data:mainAgain}=await github.rest.repos.getBranch({...repo,branch:"main"});
     requireValue(nativeRun(readback,runId,context.sha)===attempt &&
-      readback.repository.id===run.repository.id && protectedMain(mainAgain,context.sha));
+      readback.repository.id===run.repository.id && readback.run_started_at===run.run_started_at && readback.updated_at===run.updated_at
+      && protectedMain(mainAgain,context.sha));
+    const againDeployments=exactPage(await github.rest.repos.listDeployments({...repo,environment:"test",per_page:100}));
+    const againStatuses=exactPage(await github.rest.repos.listDeploymentStatuses({...repo,deployment_id:current.id,per_page:100}));
+    requireValue(JSON.stringify(againDeployments)===JSON.stringify(deployments) && JSON.stringify(againStatuses)===JSON.stringify(statuses));
+    nativeDeployment(againDeployments,againStatuses,context.sha,readback,job);
     return Object.freeze({schema:1,repository:REPO,source:context.sha,run:String(runId),attempt:String(attempt),
       job:String(job.id),deployment:String(current.id),deploymentStatus:String(status.id),
       artifact:String(artifact.id),size:artifact.size_in_bytes,digest:artifact.digest.slice(7)});

@@ -72,6 +72,10 @@ class DocumentationTests(unittest.TestCase):
                 self.assertEqual(path.read_text(encoding="utf-8"), expected,
                                  "Review changes and run python3 scripts/generate_docs.py")
         self.assertLessEqual((ROOT / "AGENTS.md").stat().st_size, 12288)
+        agent = self.docs["AGENTS.md"]
+        self.assertIn("Deployed TEST acceptance stops at notification handoff", agent)
+        self.assertIn("never retrieve email or codes", agent)
+        self.assertNotIn("inspect only their exact Login rows", agent)
 
     def test_vault_inputs_keep_the_complete_github_name_in_both_environments(self):
         guide = self.docs["docs/development/deployment-settings.md"]
